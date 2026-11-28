@@ -707,72 +707,77 @@ main(int argc, const char *argv[])
 			BOOL found = NO;
 			int status = 0;
 			for (ORMQuery *query in [ORMQuery queriesInModel:model]) {
-				if (query.kind != ORMQueryForm || ([args count] > 3 && ![query.name isEqualToString:[args objectAtIndex:3]])) {
-					continue;
-				}
-				found = YES;
-				NSString *reason = nil;
-				ORMFormDocument *form = [ORMFormDocument documentForForm:query model:model mapping:mapping reason:&reason];
-				if (form == nil) {
-					fprintf(stderr, "ormtool: %s: %s\n", [query.name UTF8String], [reason UTF8String]);
-					status = 1;
-					continue;
-				}
-				/* A form without what the model has in it is not written:
-				 * an app built on it would lack those elements. */
-				if ([form.missing count] > 0) {
-					for (NSString *missing in form.missing) {
-						fprintf(stderr, "ormtool: %s: error: %s\n", [query.name UTF8String], [missing UTF8String]);
+				/* Each form's own pool: on GNUstep what one form's planning
+				 * autoreleased otherwise lives until the last, gigabytes
+				 * for a model of fifty forms. */
+				@autoreleasepool {
+					if (query.kind != ORMQueryForm || ([args count] > 3 && ![query.name isEqualToString:[args objectAtIndex:3]])) {
+						continue;
 					}
-					for (NSString *note in form.notes) {
-						fprintf(stderr, "ormtool: %s: note: %s\n", [query.name UTF8String], [note UTF8String]);
+					found = YES;
+					NSString *reason = nil;
+					ORMFormDocument *form = [ORMFormDocument documentForForm:query model:model mapping:mapping reason:&reason];
+					if (form == nil) {
+						fprintf(stderr, "ormtool: %s: %s\n", [query.name UTF8String], [reason UTF8String]);
+						status = 1;
+						continue;
 					}
-					status = 1;
-					continue;
-				}
-				/* The first flow that shows it, its ways on in its
-				 * document. */
-				BOOL shown = NO;
-				for (ORMFlow *flow in flows) {
-					for (ORMFlowScreen *screen in flow.screens) {
-						if (!shown && [screen.formId isEqualToString:query.identifier]) {
-							[form setFlow:flow screen:screen];
-							shown = YES;
+					/* A form without what the model has in it is not written:
+					 * an app built on it would lack those elements. */
+					if ([form.missing count] > 0) {
+						for (NSString *missing in form.missing) {
+							fprintf(stderr, "ormtool: %s: error: %s\n", [query.name UTF8String], [missing UTF8String]);
+						}
+						for (NSString *note in form.notes) {
+							fprintf(stderr, "ormtool: %s: note: %s\n", [query.name UTF8String], [note UTF8String]);
+						}
+						status = 1;
+						continue;
+					}
+					/* The first flow that shows it, its ways on in its
+					 * document. */
+					BOOL shown = NO;
+					for (ORMFlow *flow in flows) {
+						for (ORMFlowScreen *screen in flow.screens) {
+							if (!shown && [screen.formId isEqualToString:query.identifier]) {
+								[form setFlow:flow screen:screen];
+								shown = YES;
+							}
 						}
 					}
+					form.action = [actions objectForKey:query.name];
+					form.messages = messages;
+					NSString *path = [directory stringByAppendingPathComponent:[query.name stringByAppendingPathExtension:@"xhtml"]];
+					NSData *data = [[form document] XMLDataWithOptions:NSXMLNodePrettyPrint];
+					if (![data writeToFile:path atomically:YES]) {
+						fprintf(stderr, "ormtool: cannot write %s\n", [path UTF8String]);
+						return 1;
+					}
+					/* What an app runs it with, beside it: the plans its names
+					 * stand for (ORMRuntime's ORMForm). */
+					NSString *tablePath = [directory stringByAppendingPathComponent:[query.name stringByAppendingPathExtension:@"ormform"]];
+					NSData *table = [NSPropertyListSerialization dataWithPropertyList:[form tablePropertyList]
+					                                                           format:NSPropertyListXMLFormat_v1_0
+					                                                          options:0
+					                                                            error:NULL];
+					if (![table writeToFile:tablePath atomically:YES]) {
+						fprintf(stderr, "ormtool: cannot write %s\n", [tablePath UTF8String]);
+						return 1;
+					}
+					ORMPrint([NSString stringWithFormat:@"%@: %@, %@\n", query.name, path, tablePath]);
+					for (NSString *note in form.notes) {
+						ORMPrint([NSString stringWithFormat:@"note: %@\n", note]);
+					}
+					for (NSString *check in form.checkedWhereSubmitted) {
+						ORMPrint([NSString stringWithFormat:@"checked where submitted: %@\n", check]);
+					}
+					ORMPrint([NSString stringWithFormat:@"\nform:read\n%@\n", [[form readPlan] text]]);
+					for (NSString *name in [form choiceNames]) {
+						ORMQueryPlan *choices = [form choicesPlanNamed:name] ?: [form choicesPlanNamed:name given:@{}];
+						ORMPrint([NSString stringWithFormat:@"\nform:choices/%@\n%@\n", name, [choices text]]);
+					}
+					ORMPrint(@"\n");
 				}
-				form.action = [actions objectForKey:query.name];
-				form.messages = messages;
-				NSString *path = [directory stringByAppendingPathComponent:[query.name stringByAppendingPathExtension:@"xhtml"]];
-				NSData *data = [[form document] XMLDataWithOptions:NSXMLNodePrettyPrint];
-				if (![data writeToFile:path atomically:YES]) {
-					fprintf(stderr, "ormtool: cannot write %s\n", [path UTF8String]);
-					return 1;
-				}
-				/* What an app runs it with, beside it: the plans its names
-				 * stand for (ORMRuntime's ORMForm). */
-				NSString *tablePath = [directory stringByAppendingPathComponent:[query.name stringByAppendingPathExtension:@"ormform"]];
-				NSData *table = [NSPropertyListSerialization dataWithPropertyList:[form tablePropertyList]
-				                                                           format:NSPropertyListXMLFormat_v1_0
-				                                                          options:0
-				                                                            error:NULL];
-				if (![table writeToFile:tablePath atomically:YES]) {
-					fprintf(stderr, "ormtool: cannot write %s\n", [tablePath UTF8String]);
-					return 1;
-				}
-				ORMPrint([NSString stringWithFormat:@"%@: %@, %@\n", query.name, path, tablePath]);
-				for (NSString *note in form.notes) {
-					ORMPrint([NSString stringWithFormat:@"note: %@\n", note]);
-				}
-				for (NSString *check in form.checkedWhereSubmitted) {
-					ORMPrint([NSString stringWithFormat:@"checked where submitted: %@\n", check]);
-				}
-				ORMPrint([NSString stringWithFormat:@"\nform:read\n%@\n", [[form readPlan] text]]);
-				for (NSString *name in [form choiceNames]) {
-					ORMQueryPlan *choices = [form choicesPlanNamed:name] ?: [form choicesPlanNamed:name given:@{}];
-					ORMPrint([NSString stringWithFormat:@"\nform:choices/%@\n%@\n", name, [choices text]]);
-				}
-				ORMPrint(@"\n");
 			}
 			if (!found) {
 				fprintf(stderr, "ormtool: %s\n", [args count] > 3 ? "no form of that name" : "the model has no forms");
