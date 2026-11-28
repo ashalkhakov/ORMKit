@@ -2250,18 +2250,22 @@ ORMNoneGiven(ORMFormField *from, NSArray<ORMFormField *> *fields)
 	 * is submitted. */
 	NSSet *facts = [NSSet setWithArray:[[_form subschemaInModel:_model].factTypes valueForKey:@"identifier"]];
 	for (ORMQuery *rule in [ORMQuery queriesInModel:_model]) {
-		if (rule.kind != ORMQueryConstraint) {
-			continue;
-		}
-		NSArray *ruleFacts = [rule subschemaInModel:_model].factTypes;
-		NSSet *through = [NSSet setWithArray:[ruleFacts valueForKey:@"identifier"]];
-		if ([through intersectsSet:facts] && [self concernsTheAnchor:ruleFacts]) {
-			NSString *text = [ORMVerbalizer plainTextOfSentences:[_verbalizer sentencesForQuery:rule]];
-			text = [text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
-			/* Over the form's own values: a bind, checked as it is filled in;
-			 * else where it is submitted. */
-			if (![self bindRule:rule text:text]) {
-				[self check:text of:rule.identifier];
+		/* Each rule's own pool: its subschema's sets and arrays, a
+		 * million over a model's forms, go with it. */
+		@autoreleasepool {
+			if (rule.kind != ORMQueryConstraint) {
+				continue;
+			}
+			NSArray *ruleFacts = [rule subschemaInModel:_model].factTypes;
+			NSSet *through = [NSSet setWithArray:[ruleFacts valueForKey:@"identifier"]];
+			if ([through intersectsSet:facts] && [self concernsTheAnchor:ruleFacts]) {
+				NSString *text = [ORMVerbalizer plainTextOfSentences:[_verbalizer sentencesForQuery:rule]];
+				text = [text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+				/* Over the form's own values: a bind, checked as it is filled in;
+				 * else where it is submitted. */
+				if (![self bindRule:rule text:text]) {
+					[self check:text of:rule.identifier];
+				}
 			}
 		}
 	}

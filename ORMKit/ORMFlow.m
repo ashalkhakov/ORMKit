@@ -367,27 +367,32 @@ ORMFlowGivable(ORMQuery *form)
 	NSMutableDictionary *screens = [NSMutableDictionary dictionary];
 	NSMutableDictionary<NSString *, ORMFormDocument *> *documents = [NSMutableDictionary dictionary];
 	for (ORMFlowScreen *screen in _screens) {
-		ORMQuery *query = [self queryOf:screen inModel:model];
-		if (query == nil) {
-			if (screen.formId == nil && screen.queryId == nil) {
-				[wrong addObject:[NSString stringWithFormat:@"%@ is a placeholder, no form or list an app can open.", ORMFlowScreenName(screen)]];
-			}
-			continue;
-		}
-		NSMutableDictionary *entry = [NSMutableDictionary dictionaryWithObject:ORMFlowScreenName(screen) forKey:@"name"];
-		if (screen.formId != nil) {
-			NSString *reason = nil;
-			ORMFormDocument *document = [ORMFormDocument documentForForm:query model:model mapping:mapping reason:&reason];
-			if (document == nil) {
-				[wrong addObject:[NSString stringWithFormat:@"%@ is no form to open: %@", ORMFlowScreenName(screen), reason ?: @"?"]];
+		/* Each screen's own pool: what making its form's document
+		 * autoreleased goes with it (on GNUstep it lived until the end);
+		 * the document itself is kept, for the transitions below. */
+		@autoreleasepool {
+			ORMQuery *query = [self queryOf:screen inModel:model];
+			if (query == nil) {
+				if (screen.formId == nil && screen.queryId == nil) {
+					[wrong addObject:[NSString stringWithFormat:@"%@ is a placeholder, no form or list an app can open.", ORMFlowScreenName(screen)]];
+				}
 				continue;
 			}
-			[documents setObject:document forKey:screen.identifier];
-			[entry setObject:query.name ?: @"" forKey:@"form"];
-		} else {
-			[entry setObject:query.name ?: @"" forKey:@"list"];
+			NSMutableDictionary *entry = [NSMutableDictionary dictionaryWithObject:ORMFlowScreenName(screen) forKey:@"name"];
+			if (screen.formId != nil) {
+				NSString *reason = nil;
+				ORMFormDocument *document = [ORMFormDocument documentForForm:query model:model mapping:mapping reason:&reason];
+				if (document == nil) {
+					[wrong addObject:[NSString stringWithFormat:@"%@ is no form to open: %@", ORMFlowScreenName(screen), reason ?: @"?"]];
+					continue;
+				}
+				[documents setObject:document forKey:screen.identifier];
+				[entry setObject:query.name ?: @"" forKey:@"form"];
+			} else {
+				[entry setObject:query.name ?: @"" forKey:@"list"];
+			}
+			[screens setObject:entry forKey:screen.identifier];
 		}
-		[screens setObject:entry forKey:screen.identifier];
 	}
 	/* A node of a screen's form, by the element it is: its key for the
 	 * anchor. */
