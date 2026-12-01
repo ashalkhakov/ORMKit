@@ -1311,18 +1311,8 @@ ORMThrough(ORMPlanPath *path, ORMPlanCondition *beyond)
 		NSArray *parts = holder != nil ? [_places absorbedParts:attribute.role.identifier on:holder] : nil;
 		if ([parts count] > 0 && !attribute.isValue && [attribute.steps count] == 0 && [attribute.values count] == 0
 		    && attribute.comparison == nil && attribute.comparedNode == nil && [self isAlone:attribute]) {
-			NSMutableSet *seen = [NSMutableSet set];
-			for (NSArray *keys in [_places identifyingPartsOfAbsorbed:attribute.objectType base:attribute.role.identifier on:holder]) {
-				NSString *key = [keys firstObject];
-				if (key != nil && ![seen containsObject:key]) {
-					[seen addObject:key];
-					[conditions addObject:[ORMPlanCondition notNull:[ORMPlanPath pathFrom:nil keys:@[ key ]]]];
-				}
-			}
-			if ([seen count] == 0) {
-				ORMCDProperty *firstPart = [[parts firstObject] lastObject];
-				[conditions addObject:[ORMPlanCondition notNull:[ORMPlanPath pathFrom:nil keys:@[ firstPart.name ]]]];
-			}
+			[conditions addObjectsFromArray:[self presenceOfAbsorbed:attribute.objectType base:attribute.role.identifier entity:holder
+			                                                    from:[ORMPlanPath pathFrom:nil keys:@[]]]];
 			continue;
 		}
 		BOOL related = [property isKindOfClass:[ORMCDRelationship class]];
@@ -2436,21 +2426,34 @@ ORMLinkDown(ORMQueryNode *node)
 		}
 	}
 	if ([conditions count] == 0) {
-		/* Played: its parts are there, each that identifies it (a distance
-		 * with no unit is none). */
-		NSMutableArray *present = [NSMutableArray array];
-		NSMutableSet *seen = [NSMutableSet set];
-		for (NSArray *keys in [_places identifyingPartsOfAbsorbed:node.objectType base:base on:entity]) {
-			NSString *key = [keys firstObject];
-			if (key != nil && ![seen containsObject:key]) {
-				[seen addObject:key];
-				[present addObject:[ORMPlanCondition notNull:[at.path pathByAddingKey:key]]];
-			}
-		}
-		return [present count] > 0 ? ORMAllOf(present)
-		                           : [ORMPlanCondition notNull:[at.path pathByAddingKey:firstPart.name]];
+		/* Played: it is there. */
+		return ORMAllOf([self presenceOfAbsorbed:node.objectType base:base entity:entity from:at.path]);
 	}
 	return ORMAllOf(conditions);
+}
+
+/* That an absorbed object type is there, from the path to the object that
+ * absorbs it: its parts that identify it, each set (a distance with no
+ * unit is none); its first part where none does. */
+- (NSArray<ORMPlanCondition *> *)presenceOfAbsorbed:(ORMObjectType *)type
+                                               base:(NSString *)base
+                                             entity:(ORMCDEntity *)entity
+                                               from:(ORMPlanPath *)path
+{
+	NSMutableArray *present = [NSMutableArray array];
+	NSMutableSet *seen = [NSMutableSet set];
+	for (NSArray *keys in [_places identifyingPartsOfAbsorbed:type base:base on:entity]) {
+		NSString *key = [keys firstObject];
+		if (key != nil && ![seen containsObject:key]) {
+			[seen addObject:key];
+			[present addObject:[ORMPlanCondition notNull:[path pathByAddingKey:key]]];
+		}
+	}
+	if ([present count] == 0) {
+		ORMCDProperty *firstPart = [[[_places absorbedParts:base on:entity] firstObject] lastObject];
+		[present addObject:[ORMPlanCondition notNull:[path pathByAddingKey:firstPart.name]]];
+	}
+	return present;
 }
 
 /* Through an absorbed object type to an entity that absorbs it too: a plan
