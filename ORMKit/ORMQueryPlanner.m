@@ -1304,12 +1304,13 @@ ORMThrough(ORMPlanPath *path, ORMPlanCondition *beyond)
 		ORMCDProperty *property = [self propertyOfNode:attribute above:NULL];
 		ORMQueryNode *outside = [self outsideOf:attribute among:own];
 		/* An object type absorbed into the node's entity, said only to be
-		 * ("was at some Usage"): its parts are there, each that identifies
-		 * it, as -absorbed:... has it. */
+		 * ("was at some Usage"), and the same object as no other node (one
+		 * of its label would be an equality of its parts): its parts are
+		 * there, each that identifies it, as -absorbed:... has it. */
 		ORMCDEntity *holder = property == nil ? [_places entityOf:node.objectType] : nil;
 		NSArray *parts = holder != nil ? [_places absorbedParts:attribute.role.identifier on:holder] : nil;
 		if ([parts count] > 0 && !attribute.isValue && [attribute.steps count] == 0 && [attribute.values count] == 0
-		    && attribute.comparison == nil && attribute.comparedNode == nil && outside == nil) {
+		    && attribute.comparison == nil && attribute.comparedNode == nil && [self isAlone:attribute]) {
 			NSMutableSet *seen = [NSMutableSet set];
 			for (NSArray *keys in [_places identifyingPartsOfAbsorbed:attribute.objectType base:attribute.role.identifier on:holder]) {
 				NSString *key = [keys firstObject];
