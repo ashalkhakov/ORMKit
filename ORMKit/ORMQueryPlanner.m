@@ -1262,7 +1262,22 @@ ORMThrough(ORMPlanPath *path, ORMPlanCondition *beyond)
             bounds:(NSMutableArray *)bounds
         equalities:(NSMutableArray *)equalities
 {
+	return [self readMember:node own:own conditions:conditions bounds:bounds equalities:equalities links:NO];
+}
+
+/* The same; of a node on the member's links down (links), its steps but
+ * the link. */
+- (BOOL)readMember:(ORMQueryNode *)node
+               own:(NSSet *)own
+        conditions:(NSMutableArray *)conditions
+            bounds:(NSMutableArray *)bounds
+        equalities:(NSMutableArray *)equalities
+             links:(BOOL)links
+{
 	for (ORMQueryStep *step in node.steps) {
+		if (links && [step isSubtyping]) {
+			continue;
+		}
 		if (step.readOperator != ORMQueryAnd || step.countComparison != nil) {
 			return NO;
 		}
@@ -1288,8 +1303,24 @@ ORMThrough(ORMPlanPath *path, ORMPlanCondition *beyond)
 		}
 		ORMCDProperty *property = [self propertyOfNode:attribute above:NULL];
 		ORMQueryNode *outside = [self outsideOf:attribute among:own];
+		/* An object type absorbed into the node's entity, said only to be
+		 * ("was at some Usage"), and the same object as no other node (one
+		 * of its label would be an equality of its parts): its parts are
+		 * there, each that identifies it, as -absorbed:... has it. */
+		ORMCDEntity *holder = property == nil ? [_places entityOf:node.objectType] : nil;
+		NSArray *parts = holder != nil ? [_places absorbedParts:attribute.role.identifier on:holder] : nil;
+		if ([parts count] > 0 && !attribute.isValue && [attribute.steps count] == 0 && [attribute.values count] == 0
+		    && attribute.comparison == nil && attribute.comparedNode == nil && [self isAlone:attribute]) {
+			[conditions addObjectsFromArray:[self presenceOfAbsorbed:attribute.objectType base:attribute.role.identifier entity:holder
+			                                                    from:[ORMPlanPath pathFrom:nil keys:@[]]]];
+			continue;
+		}
 		BOOL related = [property isKindOfClass:[ORMCDRelationship class]];
-		if (property == nil || (related && (((ORMCDRelationship *)property).toMany || outside == nil))
+		/* A to-one said only to be, the same object as nothing else: is
+		 * set ("is in some UsageUnit"). */
+		BOOL merely = related && outside == nil && !((ORMCDRelationship *)property).toMany && attribute.comparison == nil
+			&& attribute.comparedNode == nil && [attribute.steps count] == 0 && [attribute.values count] == 0;
+		if (property == nil || (related && !merely && (((ORMCDRelationship *)property).toMany || outside == nil))
 		    || [attribute.steps count] > 0 || ![self isOne:attribute among:own]) {
 			return NO;
 		}
@@ -1313,17 +1344,34 @@ ORMThrough(ORMPlanPath *path, ORMPlanCondition *beyond)
 	return YES;
 }
 
+/* A node's one link down to a subtype; nil where it has none, or more. */
+static ORMQueryStep *
+ORMLinkDown(ORMQueryNode *node)
+{
+	ORMQueryStep *link = nil;
+	for (ORMQueryStep *step in node.steps) {
+		if ([step isSubtyping]) {
+			if (link != nil) {
+				return nil;
+			}
+			link = step;
+		}
+	}
+	return link;
+}
+
 /* The subtype a member is, by its links down ("is Event", "is
  * MeteredEvent", "is FillUp2"), one object: each node on the way has that
- * one step, says nothing else, and is alone; the subtype has an entity of
- * its own (else its supertype's would not tell it apart). The member
- * itself where it has no such links; nil where the links are not that.
- * The nodes on the way put in chain. */
+ * one link, says nothing else of itself, and is alone; the subtype has an
+ * entity of its own (else its supertype's would not tell it apart). A node
+ * on the way may have other steps, to its attributes (an Event "was at
+ * some Usage": what an absorbed MeteredEvent is), read as the member's
+ * (-readMember:...links:). The member itself where it has no such links;
+ * nil where the links are not that. The nodes on the way put in chain. */
 - (ORMQueryNode *)innerOf:(ORMQueryNode *)member chain:(NSMutableArray *)chain
 {
 	ORMQueryNode *inner = member;
-	while ([inner.steps count] == 1 && [[inner.steps firstObject] isSubtyping]) {
-		ORMQueryStep *link = [inner.steps firstObject];
+	for (ORMQueryStep *link = ORMLinkDown(inner); link != nil; link = ORMLinkDown(inner)) {
 		ORMQueryNode *next = [link.nodes count] == 1 ? [link.nodes firstObject] : nil;
 		if (next == nil || link.readOperator != ORMQueryAnd || link.countComparison != nil || inner.comparison != nil
 		    || [inner.values count] > 0 || ![next.objectType isSubtypeOf:inner.objectType] || ![self isAlone:next]) {
@@ -1338,13 +1386,18 @@ ORMThrough(ORMPlanPath *path, ORMPlanCondition *beyond)
 	return inner;
 }
 
-/* The member's nodes, by id: those on its links down, the subtype's, and
- * all below it, and its values. */
+/* The member's nodes, by id: those on its links down and below their
+ * other steps, the subtype's, and all below it, and its values. */
 - (NSMutableSet *)nodesOf:(ORMQueryNode *)inner chain:(NSArray *)chain
 {
 	NSMutableSet *own = [NSMutableSet set];
 	for (ORMQueryNode *each in chain) {
 		[own addObject:each.identifier];
+		for (ORMQueryStep *step in each.steps) {
+			for (ORMQueryNode *below in [step isSubtyping] ? @[] : step.nodes) {
+				[self addNodesOf:below to:own];
+			}
+		}
 	}
 	[self addNodesOf:inner to:own];
 	return own;
@@ -1447,6 +1500,11 @@ ORMThrough(ORMPlanPath *path, ORMPlanCondition *beyond)
 	NSMutableArray *equalities = [NSMutableArray array];
 	if (![self readMember:inner own:own conditions:conditions bounds:bounds equalities:equalities]) {
 		return nil;
+	}
+	for (ORMQueryNode *link in chain) {
+		if (![self readMember:link own:own conditions:conditions bounds:bounds equalities:equalities links:YES]) {
+			return nil;
+		}
 	}
 	/* What is computed of the member, from its attributes alone: a column
 	 * of the bag, compared or aggregated as an attribute is. */
@@ -2368,21 +2426,34 @@ ORMThrough(ORMPlanPath *path, ORMPlanCondition *beyond)
 		}
 	}
 	if ([conditions count] == 0) {
-		/* Played: its parts are there, each that identifies it (a distance
-		 * with no unit is none). */
-		NSMutableArray *present = [NSMutableArray array];
-		NSMutableSet *seen = [NSMutableSet set];
-		for (NSArray *keys in [_places identifyingPartsOfAbsorbed:node.objectType base:base on:entity]) {
-			NSString *key = [keys firstObject];
-			if (key != nil && ![seen containsObject:key]) {
-				[seen addObject:key];
-				[present addObject:[ORMPlanCondition notNull:[at.path pathByAddingKey:key]]];
-			}
-		}
-		return [present count] > 0 ? ORMAllOf(present)
-		                           : [ORMPlanCondition notNull:[at.path pathByAddingKey:firstPart.name]];
+		/* Played: it is there. */
+		return ORMAllOf([self presenceOfAbsorbed:node.objectType base:base entity:entity from:at.path]);
 	}
 	return ORMAllOf(conditions);
+}
+
+/* That an absorbed object type is there, from the path to the object that
+ * absorbs it: its parts that identify it, each set (a distance with no
+ * unit is none); its first part where none does. */
+- (NSArray<ORMPlanCondition *> *)presenceOfAbsorbed:(ORMObjectType *)type
+                                               base:(NSString *)base
+                                             entity:(ORMCDEntity *)entity
+                                               from:(ORMPlanPath *)path
+{
+	NSMutableArray *present = [NSMutableArray array];
+	NSMutableSet *seen = [NSMutableSet set];
+	for (NSArray *keys in [_places identifyingPartsOfAbsorbed:type base:base on:entity]) {
+		NSString *key = [keys firstObject];
+		if (key != nil && ![seen containsObject:key]) {
+			[seen addObject:key];
+			[present addObject:[ORMPlanCondition notNull:[path pathByAddingKey:key]]];
+		}
+	}
+	if ([present count] == 0) {
+		ORMCDProperty *firstPart = [[[_places absorbedParts:base on:entity] firstObject] lastObject];
+		[present addObject:[ORMPlanCondition notNull:[path pathByAddingKey:firstPart.name]]];
+	}
+	return present;
 }
 
 /* Through an absorbed object type to an entity that absorbs it too: a plan
