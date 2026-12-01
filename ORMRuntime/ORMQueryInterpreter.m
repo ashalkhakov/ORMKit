@@ -409,6 +409,9 @@ ORMProbeKey(id value)
 	/* The some (or maybe) binding each variable to a member of a collection
 	 * of the object read, or of another such member, by the variable. */
 	NSDictionary<NSString *, ORMPlanCondition *> *_binders;
+	/* For each all, whether each operand names none of the variables the
+	 * operands before it bind (-operandsAloneOf:). */
+	NSMapTable<ORMPlanCondition *, NSArray<NSNumber *> *> *_operandsAlone;
 	id<ORMCursor> _cursor;
 }
 
@@ -1760,6 +1763,29 @@ ORMTupleIsAlso(NSArray *tuple, NSArray<NSArray *> *also)
 
 #pragma mark Rows
 
+/* For each operand of an all: whether it names none of the variables the
+ * operands before it bind (nor binds one of them again), so that its ways are the same whichever of
+ * theirs it is added to. Worked out once for each all. */
+- (NSArray<NSNumber *> *)operandsAloneOf:(ORMPlanCondition *)condition
+{
+	NSArray *alone = [_operandsAlone objectForKey:condition];
+	if (alone != nil) {
+		return alone;
+	}
+	NSMutableArray *made = [NSMutableArray array];
+	NSMutableSet *bound = [NSMutableSet set];
+	for (ORMPlanCondition *operand in condition.operands) {
+		[made addObject:@(![[operand freeVariables] intersectsSet:bound] && ![[operand boundVariables] intersectsSet:bound])];
+		[bound unionSet:[operand boundVariables]];
+	}
+	if (_operandsAlone == nil) {
+		_operandsAlone = [NSMapTable mapTableWithKeyOptions:NSPointerFunctionsStrongMemory | NSPointerFunctionsObjectPointerPersonality
+		                                       valueOptions:NSPointerFunctionsStrongMemory];
+	}
+	[_operandsAlone setObject:made forKey:condition];
+	return made;
+}
+
 /* The ways the condition holds of the object: the variables it binds (each
  * member that meets a some's conditions, each alternative of an or), added
  * to those bound; none when it does not hold. */
@@ -1768,15 +1794,40 @@ ORMTupleIsAlso(NSArray *tuple, NSArray<NSArray *> *also)
 	switch (condition.kind) {
 	case ORMPlanAnd: {
 		NSArray *ways = @[ bindings ];
+		NSArray<NSNumber *> *alone = [self operandsAloneOf:condition];
+		NSUInteger i = 0;
 		for (ORMPlanCondition *operand in condition.operands) {
 			NSMutableArray *next = [NSMutableArray array];
-			for (NSDictionary *way in ways) {
-				[next addObjectsFromArray:[self bindingsOf:operand object:object bindings:way]];
+			if ([ways count] > 1 && [[alone objectAtIndex:i] boolValue]) {
+				/* What it names none of the operands before it binds: its
+				 * ways worked out once, each added to each way so far
+				 * (a check of the object, once and not for every way). */
+				NSArray<NSDictionary *> *own = [self bindingsOf:operand object:object bindings:bindings];
+				for (NSDictionary *way in ways) {
+					for (NSDictionary *each in own) {
+						if ([each count] == [bindings count]) {
+							[next addObject:way];
+							continue;
+						}
+						NSMutableDictionary *both = [NSMutableDictionary dictionaryWithDictionary:way];
+						for (NSString *variable in each) {
+							if ([bindings objectForKey:variable] == nil) {
+								[both setObject:[each objectForKey:variable] forKey:variable];
+							}
+						}
+						[next addObject:both];
+					}
+				}
+			} else {
+				for (NSDictionary *way in ways) {
+					[next addObjectsFromArray:[self bindingsOf:operand object:object bindings:way]];
+				}
 			}
 			if ([next count] == 0) {
 				return @[];
 			}
 			ways = next;
+			i++;
 		}
 		return ways;
 	}

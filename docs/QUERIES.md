@@ -423,7 +423,11 @@ planned and run otherwise, as databases unnest a correlated subquery
     (`DistanceUnit1 is mileageDistanceUnit.code`);
   - **down subtypes**: a member reached as its supertype and taken down
     to a subtype by links alone (`Record is of that Vehicle`, `is Event`,
-    `is FillUp2`), the bag the subtype's;
+    `is FillUp2`), the bag the subtype's; through a subtype defined by
+    what it is said to be and absorbed (`is MeteredEvent`, an Event that
+    was at some Usage: the Event's link down and its Usage said to be
+    there), what that says a condition of the bag (`mileageQuantity is
+    set`);
   - **through what is absorbed**: the member's attributes through an
     object type absorbed into it (`was at Distance2`, `has Quantity2`:
     `mileageQuantity`), and a unary of it a condition (`filled the
@@ -440,6 +444,11 @@ planned and run otherwise, as databases unnest a correlated subquery
 - **A window is made once in a run.** Its partition is the same for every
   batch (every page) whose objects are of it: a batch reads only the
   partitions not yet made.
+- **What names nothing bound before it is asked once.** Of an `all`, a
+  conjunct naming none of the variables the conjuncts before it bind
+  ("some fill-up of the vehicle has a volume", beside "some earlier
+  full one") is worked out once for the object and added to each way
+  they bind, not asked again for each.
 - **An equality is a lookup.** An exists (a count, an aggregate) over a
   collection, with a conjunct `x.key = v` whose v names nothing the
   condition binds, takes its members from an index of the collection by

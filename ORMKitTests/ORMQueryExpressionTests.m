@@ -881,6 +881,140 @@
 	XCTAssertEqualObjects([self sorted:[self rowsOf:odata over:context]], expected, @"%@", [odata requestText]);
 }
 
+/* The one before down a subtype defined by what it is said to be (a
+ * metered event: an event that was at some distance), which an event
+ * absorbs: its link down is the event's distance said to be there, beside
+ * the link on to the fill-up. Still a window, partitioned by vehicle and
+ * unit, not a bag of each fill-up and each earlier one; and an existence
+ * of an earlier one, a window's count. A service is an event at no
+ * distance, a repair no event. */
+- (void)testTheOneBeforeDownADefinedSubtype
+{
+	ORMEditor *editor = [self newEditor];
+	NSString *text = @"Quantity is a value type.\n"
+	                 @"Portable data type: Numeric: Decimal\n"
+	                 @"Vehicle(.id) is an entity type.\n"
+	                 @"DistanceUnit(.code) is an entity type.\n"
+	                 @"Record(.id) is of Vehicle\n"
+	                 @"Each Record is of exactly one Vehicle.\n"
+	                 @"Each Event is a Record.\n"
+	                 @"Each Repair is a Record.\n"
+	                 @"Each Service is an Event.\n"
+	                 @"Distance has Quantity\n"
+	                 @"Each Distance has exactly one Quantity.\n"
+	                 @"Distance is in DistanceUnit\n"
+	                 @"Each Distance is in exactly one DistanceUnit.\n"
+	                 @"For each Quantity and DistanceUnit, at most one Distance has that Quantity and is in that DistanceUnit.\n"
+	                 @"This association with Quantity and DistanceUnit provides the preferred identification scheme for Distance.\n"
+	                 @"Event was at Distance\n"
+	                 @"Each Event was at at most one Distance.\n"
+	                 @"MeteredEvent is an entity type.\n"
+	                 @"Each MeteredEvent is by definition an Event that was at some Distance.\n"
+	                 @"FillUp is an entity type.\n"
+	                 @"Each FillUp is a MeteredEvent.\n"
+	                 @"Trip is an entity type.\n"
+	                 @"Each Trip is a MeteredEvent.\n"
+	                 @"FillUp filled the tank\n"
+	                 @"\n"
+	                 @"Query MeteredEventRule:\n"
+	                 @"Derivation of MeteredEvent:\n"
+	                 @"Event (shown)\n"
+	                 @"  + was at Distance\n"
+	                 @"\n"
+	                 @"Query Before:\n"
+	                 @"FillUp1 (shown)\n"
+	                 @"  + was at Distance1\n"
+	                 @"    + has Quantity1\n"
+	                 @"    + is in DistanceUnit1 (shown)\n"
+	                 @"  + is of Vehicle\n"
+	                 @"    + Record is of that Vehicle\n"
+	                 @"      + is Event\n"
+	                 @"        + is MeteredEvent\n"
+	                 @"          + is FillUp2\n"
+	                 @"            + filled the tank\n"
+	                 @"            + was at Distance2\n"
+	                 @"              + has Quantity2 < Quantity1\n"
+	                 @"              + is in DistanceUnit1\n"
+	                 @"  Previous = max(Quantity2) for FillUp1 (shown)\n"
+	                 @"\n"
+	                 @"Query Later:\n"
+	                 @"FillUp1 (shown)\n"
+	                 @"  + was at Distance1\n"
+	                 @"    + has Quantity1\n"
+	                 @"  + is of Vehicle\n"
+	                 @"    + Record is of that Vehicle\n"
+	                 @"      + is Event\n"
+	                 @"        + is MeteredEvent\n"
+	                 @"          + is FillUp2\n"
+	                 @"            + was at Distance2\n"
+	                 @"              + has Quantity2 < Quantity1\n"
+	                 @"\n";
+	NSArray *failures = nil;
+	XCTAssertTrue([[[ORMSentenceEditor alloc] initWithEditor:editor] addFromText:text failures:&failures], @"%@", failures);
+	ORMModel *model = editor.model;
+	ORMQueryPlanner *planner = [[ORMQueryPlanner alloc] initWithModel:model mapping:nil];
+	ORMQueryPlan *plan = [planner planForQuery:[self query:@"Before" in:model]];
+	XCTAssertEqualObjects(plan.notes, @[]);
+	XCTAssertTrue([[plan text] rangeOfString:@"max of Quantity2 in bag1 where Vehicle is vehicle.id, DistanceUnit1 is "].location
+	                  != NSNotFound, @"%@", [plan text]);
+	XCTAssertTrue([[plan text] rangeOfString:@"SUBQUERY"].location == NSNotFound, @"%@", [plan text]);
+	ORMQueryPlan *later = [planner planForQuery:[self query:@"Later" in:model]];
+	XCTAssertEqualObjects(later.notes, @[]);
+	XCTAssertTrue([[later text] rangeOfString:@"count of "].location != NSNotFound, @"%@", [later text]);
+	XCTAssertTrue([[later text] rangeOfString:@"SUBQUERY"].location == NSNotFound, @"%@", [later text]);
+	ORMPopulationStore *store = [[ORMPopulationStore alloc] initWithModel:model coreData:planner.coreData];
+	NSError *error = nil;
+	NSManagedObjectContext *context = [store newContextWithError:&error];
+	XCTAssertNotNil(context, @"%@", error);
+	/* Id, vehicle, kind, quantity, unit, full. */
+	NSArray *records = @[ @[ @1, @1, @"FillUp", @1000, @"km", @YES ], @[ @2, @1, @"Repair" ], @[ @3, @1, @"FillUp", @1300, @"mi", @YES ],
+		                  @[ @4, @1, @"FillUp", @1500, @"km", @YES ], @[ @5, @1, @"FillUp", @1200, @"km", @NO ],
+		                  @[ @6, @1, @"FillUp", @2000, @"km", @YES ], @[ @7, @2, @"FillUp", @500, @"km", @YES ],
+		                  @[ @8, @1, @"Trip", @1500, @"km" ], @[ @9, @1, @"FillUp", @1400, @"mi", @YES ], @[ @10, @1, @"Service" ] ];
+	ORMCDEntity *event = [planner.coreData entityNamed:@"Event"];
+	NSString *quantity = nil;
+	NSString *unit = nil;
+	for (ORMCDProperty *property in event.properties) {
+		quantity = [property.name hasSuffix:@"Quantity"] ? property.name : quantity;
+		unit = [property.name hasSuffix:@"DistanceUnit"] ? property.name : unit;
+	}
+	XCTAssertNotNil(quantity);
+	XCTAssertNotNil(unit);
+	[context performBlockAndWait:^{
+		NSMutableDictionary *made = [NSMutableDictionary dictionary];
+		for (NSArray *each in @[ @[ @"Vehicle", @"id", @1 ], @[ @"Vehicle", @"id", @2 ], @[ @"DistanceUnit", @"code", @"km" ],
+		                         @[ @"DistanceUnit", @"code", @"mi" ] ]) {
+			NSManagedObject *object = [NSEntityDescription insertNewObjectForEntityForName:each[0] inManagedObjectContext:context];
+			[object setValue:each[2] forKey:each[1]];
+			[made setObject:object forKey:each[2]];
+		}
+		for (NSArray *each in records) {
+			NSManagedObject *record = [NSEntityDescription insertNewObjectForEntityForName:each[2] inManagedObjectContext:context];
+			[record setValue:each[0] forKey:@"id"];
+			[record setValue:[made objectForKey:each[1]] forKey:@"vehicle"];
+			if ([each count] > 3) {
+				[record setValue:[NSDecimalNumber numberWithInteger:[each[3] integerValue]] forKey:quantity];
+				[record setValue:[made objectForKey:each[4]] forKey:unit];
+			}
+			if ([each count] > 5) {
+				[record setValue:each[5] forKey:@"filledTheTank"];
+			}
+		}
+		NSError *saved = nil;
+		XCTAssertTrue([context save:&saved], @"%@", saved);
+	}];
+	ORMQueryInterpreter *interpreter = [[ORMQueryInterpreter alloc] initWithModel:[planner.coreData managedObjectModel]];
+	for (NSArray *each in @[ @[ plan, @[ @"4 km 1000", @"5 km 1000", @"6 km 1500", @"9 mi 1300" ] ],
+	                         @[ later, @[ @"3", @"4", @"5", @"6", @"9" ] ] ]) {
+		ORMQueryResult *result = [interpreter executePlan:each[0] inContext:context error:&error];
+		XCTAssertNotNil(result, @"%@", error);
+		XCTAssertEqualObjects([self sorted:result.rows], each[1], @"%@", [each[0] text]);
+		ORMQueryOData *odata = [ORMQueryOData requestForPlan:each[0] coreData:planner.coreData error:&error];
+		XCTAssertNotNil(odata, @"%@", error);
+		XCTAssertEqualObjects([self sorted:[self rowsOf:odata over:context]], each[1], @"%@", [odata requestText]);
+	}
+}
+
 /* A derivation stored, of the one before: worked out at save over a
  * window of the vehicle's fill-ups, read from the context with what it
  * has not saved; a fill-up moved changes those of every fill-up of its
