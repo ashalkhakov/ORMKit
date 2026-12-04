@@ -100,6 +100,8 @@ static NSString * const ORMSchemaNamespace = @"http://www.w3.org/2001/XMLSchema"
 - (ORMQueryPart *)partWithId:(NSString *)identifier step:(BOOL)isStep;
 @end
 
+static ORMQueryPlan *ORMFlaggedPlan(ORMQueryPlan *plan, NSArray<ORMPlanColumn *> *columns);
+
 @implementation ORMFormDocument
 {
 	ORMModel *_model;
@@ -921,6 +923,14 @@ ORMListsBeneath(ORMQueryPart *part, NSSet<NSString *> *listed)
 	if ([columns count] == 0 || plan.entityName == nil) {
 		return plan;
 	}
+	return ORMFlaggedPlan(plan, columns);
+}
+
+/* The plan with the flags' columns after its own; a union's each variant
+ * so (docs/QUERIES.md, Alternatives that list one node). */
+static ORMQueryPlan *
+ORMFlaggedPlan(ORMQueryPlan *plan, NSArray<ORMPlanColumn *> *columns)
+{
 	ORMQueryPlan *flagged = [ORMQueryPlan planReading:plan.entityName
 	                                            where:plan.condition
 	                                          columns:[plan.columns arrayByAddingObjectsFromArray:columns]
@@ -928,6 +938,13 @@ ORMListsBeneath(ORMQueryPart *part, NSSet<NSString *> *listed)
 	                                            notes:plan.notes
 	                                      definitions:plan.definitions];
 	flagged.rowSorts = plan.rowSorts;
+	if ([plan.variants count] > 0) {
+		NSMutableArray *variants = [NSMutableArray array];
+		for (ORMQueryPlan *variant in plan.variants) {
+			[variants addObject:ORMFlaggedPlan(variant, columns)];
+		}
+		flagged.variants = variants;
+	}
 	return flagged;
 }
 

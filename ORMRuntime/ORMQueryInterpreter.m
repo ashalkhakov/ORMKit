@@ -2265,20 +2265,51 @@ ORMFetchAsked(NSFetchRequest *fetch)
 
 #pragma mark The cursor
 
-@interface ORMQueryCursor ()
+@interface ORMQueryCursor () <ORMPageSource>
 @property (nonatomic, strong) ORMPlanRun *run;
 @property (nonatomic, strong) ORMPageReader *reader;
+/* A union's: its variants' pages together. */
+@property (nonatomic, strong) ORMUnionReader *unionReader;
 @end
 
 @implementation ORMQueryCursor
 
 - (BOOL)atEnd
 {
+	if (self.unionReader != nil) {
+		return self.unionReader.atEnd;
+	}
 	return self.reader != nil ? self.reader.atEnd : self.run.atEnd;
+}
+
+/* A page given before it returns (the store's), as a union reads its
+ * variants. */
+- (void)nextPage:(NSUInteger)size completion:(void (^)(ORMQueryResult *page, NSError *error))completion
+{
+	NSError *error = nil;
+	ORMQueryResult *page = [self nextPage:size error:&error];
+	completion(page, error);
 }
 
 - (ORMQueryResult *)nextPage:(NSUInteger)size error:(NSError **)error
 {
+	if (self.unionReader != nil) {
+		__block ORMQueryResult *page = nil;
+		__block NSError *failed = nil;
+		__block BOOL answered = NO;
+		[self.unionReader nextPage:size completion:^(ORMQueryResult *result, NSError *why) {
+			page = result;
+			failed = why;
+			answered = YES;
+		}];
+		if (!answered) {
+			failed = ORMInterpreterError(@"The store answered later than it was asked.");
+		}
+		if (page == nil && error != NULL) {
+			*error = failed;
+		}
+		return page;
+	}
 	/* What the last page read may have changed since. */
 	[self.run.reads removeAllObjects];
 	if (self.reader == nil) {
@@ -2363,6 +2394,22 @@ ORMHasNoParameters(ORMQueryPlan *plan, NSError **error)
 	if (!ORMHasNoParameters(plan, error)) {
 		return nil;
 	}
+	/* A union: its variants read in turn. */
+	if ([plan.variants count] > 0) {
+		NSMutableArray *cursors = [NSMutableArray array];
+		for (ORMQueryPlan *variant in plan.variants) {
+			ORMQueryCursor *each = [self cursorForPlan:variant inContext:context error:error];
+			if (each == nil) {
+				return nil;
+			}
+			[cursors addObject:each];
+		}
+		ORMQueryCursor *cursor = [[ORMQueryCursor alloc] init];
+		cursor.unionReader = [[ORMUnionReader alloc] initWithVariants:cursors columnTitles:[plan.columns valueForKey:@"title"]
+		                                            sortColumns:[plan rowSortColumns]
+		                                           outerColumns:plan.outerColumns];
+		return cursor;
+	}
 	ORMPlanRun *run = [self runOf:plan bindings:@{} equal:@[] inContext:context reads:[NSMutableDictionary dictionary]
 	                        error:error];
 	if (run == nil) {
@@ -2400,7 +2447,8 @@ ORMHasNoParameters(ORMQueryPlan *plan, NSError **error)
 		return nil;
 	}
 	ORMQueryResult *result = [[ORMQueryResult alloc] init];
-	result.objects = objects;
+	/* A union's objects once each, as its variants met them. */
+	result.objects = [plan.variants count] > 0 ? [[NSOrderedSet orderedSetWithArray:objects] array] : objects;
 	result.columnTitles = [plan.columns valueForKey:@"title"];
 	result.rows = rows;
 	return result;
@@ -2413,6 +2461,28 @@ ORMHasNoParameters(ORMQueryPlan *plan, NSError **error)
 {
 	if (!ORMHasNoParameters(plan, error)) {
 		return nil;
+	}
+	/* A union: each variant asked of the objects, its rows together, none
+	 * twice; the objects any keeps, in the objects' order. */
+	if ([plan.variants count] > 0) {
+		NSMutableSet *held = [NSMutableSet set];
+		NSMutableOrderedSet *rows = [NSMutableOrderedSet orderedSet];
+		for (ORMQueryPlan *variant in plan.variants) {
+			ORMQueryResult *each = [self executePlan:variant ofObjects:objects inContext:context error:error];
+			if (each == nil) {
+				return nil;
+			}
+			[held addObjectsFromArray:each.objects];
+			[rows addObjectsFromArray:each.rows];
+		}
+		NSMutableArray *kept = [NSMutableArray array];
+		for (NSManagedObject *object in objects) {
+			if ([held containsObject:object]) {
+				[kept addObject:object];
+			}
+		}
+		NSArray *together = [plan.outerColumns count] > 0 ? ORMOuterRows([rows array], plan.outerColumns) : [rows array];
+		return [ORMQueryResult resultWithObjects:kept columnTitles:[plan.columns valueForKey:@"title"] rows:together];
 	}
 	ORMPlanRun *run = [self runOf:plan bindings:@{} equal:@[] inContext:context reads:[NSMutableDictionary dictionary]
 	                        error:error];
@@ -2500,6 +2570,17 @@ ORMHasNoParameters(ORMQueryPlan *plan, NSError **error)
 
 - (NSString *)programForPlan:(ORMQueryPlan *)plan error:(NSError **)error
 {
+	if ([plan.variants count] > 0) {
+		NSMutableArray *programs = [NSMutableArray array];
+		for (ORMQueryPlan *variant in plan.variants) {
+			NSString *program = [self programForPlan:variant error:error];
+			if (program == nil) {
+				return nil;
+			}
+			[programs addObject:program];
+		}
+		return [programs componentsJoinedByString:@"\nand\n"];
+	}
 	ORMPlanRun *run = [self runOf:plan bindings:@{} equal:@[] inContext:nil reads:nil error:error];
 	return run != nil ? [run programText] : nil;
 }
@@ -2602,17 +2683,54 @@ ORMPredicateLiteral(id value)
 
 - (BOOL)asksOfOneObject:(ORMQueryPlan *)plan reason:(NSString **)reason
 {
-	return [self runAskingOneObject:plan reason:reason] != nil;
+	/* A union (docs/QUERIES.md, Alternatives that list one node): where
+	 * each variant is. */
+	for (ORMQueryPlan *variant in plan.variants) {
+		if (![self asksOfOneObject:variant reason:reason]) {
+			return NO;
+		}
+	}
+	return [plan.variants count] > 0 || [self runAskingOneObject:plan reason:reason] != nil;
 }
 
 - (BOOL)plan:(ORMQueryPlan *)plan holdsOf:(id)object
 {
+	/* A union: where a variant of the object's entity does. */
+	if ([plan.variants count] > 0) {
+		for (ORMQueryPlan *variant in plan.variants) {
+			NSEntityDescription *entity = [[[[object entity] managedObjectModel] entitiesByName] objectForKey:variant.entityName];
+			if (entity != nil && [[object entity] isKindOfEntity:entity] && [self plan:variant holdsOf:object]) {
+				return YES;
+			}
+		}
+		return NO;
+	}
 	ORMPlanRun *run = [self runAskingOneObject:plan reason:NULL];
 	return run != nil && (plan.condition == nil || [run holds:plan.condition object:object bindings:@{}]);
 }
 
 - (NSPredicate *)predicateForPlan:(ORMQueryPlan *)plan reason:(NSString **)reason
 {
+	/* A union: any variant's, each reading what it does (else asked of the
+	 * object: -plan:holdsOf:). */
+	if ([plan.variants count] > 0) {
+		NSMutableArray *each = [NSMutableArray array];
+		for (ORMQueryPlan *variant in plan.variants) {
+			if (![variant.entityName isEqualToString:plan.entityName ?: @""]) {
+				if (reason != NULL) {
+					*reason = [NSString stringWithFormat:@"an alternative reads %@ only, which one predicate does not say",
+					                                     variant.entityName];
+				}
+				return nil;
+			}
+			NSPredicate *predicate = [self predicateForPlan:variant reason:reason];
+			if (predicate == nil) {
+				return nil;
+			}
+			[each addObject:predicate];
+		}
+		return [NSCompoundPredicate orPredicateWithSubpredicates:each];
+	}
 	ORMPlanRun *run = [[ORMPlanRun alloc] init];
 	run.interpreter = self;
 	run.plan = plan;

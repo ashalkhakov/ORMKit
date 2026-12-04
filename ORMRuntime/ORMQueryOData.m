@@ -129,8 +129,10 @@ ORMODataError(NSString *text)
 
 @end
 
-@interface ORMQueryODataCursor ()
+@interface ORMQueryODataCursor () <ORMPageSource>
 - (instancetype)initWithRequest:(ORMQueryOData *)request transport:(id<ODataTransport>)transport serviceRoot:(NSURL *)root;
+/* A union's: its variants' cursors, their pages together. */
+- (instancetype)initWithUnion:(ORMUnionReader *)reader;
 /* What the request's filter is narrowed by besides: a page's groups, for
  * a bag. */
 @property (nonatomic, strong) ODataExpression *extraFilter;
@@ -1263,10 +1265,15 @@ ORMJSONCompare(id left, NSString *comparison, id right)
 	NSMutableSet<NSString *> *_bagRows;
 	/* The collections read for each page's owners, not expanded. */
 	NSMutableArray<ORMODataGraft *> *_grafts;
+	/* A union's: a request for each variant. */
+	NSArray<ORMQueryOData *> *_variants;
 }
 
 + (instancetype)requestForPlan:(ORMQueryPlan *)plan model:(NSManagedObjectModel *)model error:(NSError **)error
 {
+	if ([plan.variants count] > 0) {
+		return [self requestForUnion:plan model:model error:error];
+	}
 	ORMQueryOData *request = [[self alloc] init];
 	request->_plan = plan;
 	request->_managed = model;
@@ -1291,6 +1298,30 @@ ORMJSONCompare(id left, NSString *comparison, id right)
 		}
 		return nil;
 	}
+	return request;
+}
+
+/* A union (-[ORMQueryPlan variants]): a request for each variant, their
+ * rows put together as the interpreter puts them (ORMUnionReader). */
++ (instancetype)requestForUnion:(ORMQueryPlan *)plan model:(NSManagedObjectModel *)model error:(NSError **)error
+{
+	ORMQueryOData *request = [[self alloc] init];
+	request->_plan = plan;
+	request->_managed = model;
+	request->_entityName = plan.entityName;
+	request->_notes = [NSMutableArray arrayWithArray:plan.notes ?: @[]];
+	NSMutableArray *variants = [NSMutableArray array];
+	for (ORMQueryPlan *variant in plan.variants) {
+		ORMQueryOData *each = [self requestForPlan:variant model:model error:error];
+		if (each == nil) {
+			return nil;
+		}
+		for (NSString *note in each.notes) {
+			[request note:note];
+		}
+		[variants addObject:each];
+	}
+	request->_variants = variants;
 	return request;
 }
 
@@ -1968,6 +1999,11 @@ ORMMemberCondition(ORMPlanCondition *condition, NSString *variable, NSString *in
 
 - (BOOL)isComplete
 {
+	for (ORMQueryOData *variant in _variants) {
+		if (![variant isComplete]) {
+			return NO;
+		}
+	}
 	return _entityName != nil && [_notes count] == 0;
 }
 
@@ -3045,6 +3081,9 @@ ORMJoinedVariables(ORMPlanCondition *condition, BOOL inside, NSMutableSet *varia
 
 - (NSString *)queryText
 {
+	if (_variants != nil) {
+		return [[_variants valueForKey:@"queryText"] componentsJoinedByString:@"\n"];
+	}
 	NSMutableArray *items = [NSMutableArray array];
 	for (NSArray<NSString *> *item in [_options queryItemsWithError:NULL] ?: @[]) {
 		[items addObject:[item componentsJoinedByString:@"="]];
@@ -3065,6 +3104,15 @@ ORMRequestLine(NSString *path, ODataQueryOptions *options)
 
 - (NSString *)requestText
 {
+	if (_variants != nil) {
+		NSMutableString *text = [NSMutableString string];
+		for (NSUInteger i = 0; i < [_variants count]; i++) {
+			[text appendFormat:@"alternative %lu:\n%@", (unsigned long)i + 1, [[_variants objectAtIndex:i] requestText]];
+		}
+		NSArray *sorts = [_plan rowSortColumns];
+		[text appendString:[sorts count] > 0 ? @"their rows merged in the order, none twice\n" : @"their rows one after another, none twice\n"];
+		return text;
+	}
 	if (_collectionPath == nil) {
 		return @"";
 	}
@@ -3194,6 +3242,21 @@ ORMRequestLine(NSString *path, ODataQueryOptions *options)
 
 - (ORMQueryODataCursor *)cursorWithTransport:(id<ODataTransport>)transport serviceRoot:(NSURL *)serviceRoot
 {
+	if (_variants != nil) {
+		NSMutableArray *cursors = [NSMutableArray array];
+		for (ORMQueryOData *variant in _variants) {
+			ORMQueryODataCursor *each = [variant cursorWithTransport:transport serviceRoot:serviceRoot];
+			if (each == nil) {
+				return nil;
+			}
+			[cursors addObject:each];
+		}
+		ORMUnionReader *reader = [[ORMUnionReader alloc] initWithVariants:cursors
+		                                                     columnTitles:[_plan.columns valueForKey:@"title"]
+		                                                      sortColumns:[_plan rowSortColumns]
+		                                                     outerColumns:_plan.outerColumns];
+		return [[ORMQueryODataCursor alloc] initWithUnion:reader];
+	}
 	/* A run of its own: windows made of what the service had before are
 	 * not this one's. */
 	[_rows forgetWindows];
@@ -3284,6 +3347,16 @@ ORMJSONValues(id json, NSArray<NSString *> *path)
 	/* Each graft's members read in this run, by its owner's key, by the
 	 * graft's place among the request's. */
 	NSMutableDictionary<NSNumber *, NSMutableDictionary *> *_grafted;
+	/* A union's, reading its variants' cursors. */
+	ORMUnionReader *_union;
+}
+
+- (instancetype)initWithUnion:(ORMUnionReader *)reader
+{
+	if ((self = [super init])) {
+		_union = reader;
+	}
+	return self;
 }
 
 - (instancetype)initWithRequest:(ORMQueryOData *)request transport:(id<ODataTransport>)transport serviceRoot:(NSURL *)root
@@ -3299,6 +3372,9 @@ ORMJSONValues(id json, NSArray<NSString *> *path)
 
 - (BOOL)atEnd
 {
+	if (_union != nil) {
+		return _union.atEnd;
+	}
 	return _reader != nil && _reader.atEnd;
 }
 
@@ -3921,6 +3997,14 @@ ORMWithGraft(id json, NSUInteger depth, ORMODataGraft *graft, NSDictionary *memb
 
 - (void)nextPage:(NSUInteger)size completion:(void (^)(ORMQueryResult *page, NSError *error))completion
 {
+	if (_union != nil) {
+		ORMQueryODataCursor *held = self;
+		[_union nextPage:size completion:^(ORMQueryResult *page, NSError *error) {
+			completion(page, error);
+			(void)held;
+		}];
+		return;
+	}
 	if (_reader == nil) {
 		_reader = [[ORMPageReader alloc] initWithInput:[self cursor] evaluator:_request
 		                                  columnTitles:[_request.plan.columns valueForKey:@"title"]];

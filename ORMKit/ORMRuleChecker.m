@@ -45,6 +45,8 @@ ORMRowValueText(id value)
 	return [value description];
 }
 
+static ORMQueryPlan *ORMCountingPlan(ORMQueryPlan *plan);
+
 @implementation ORMRuleChecker
 {
 	ORMQueryPlanner *_planner;
@@ -151,7 +153,9 @@ ORMRowValueText(id value)
 }
 
 /* The objects a value calculation finds more than one value for: its plan,
- * its column counting the values instead. */
+ * its column counting the values instead. A union's (docs/QUERIES.md,
+ * Alternatives that list one node): each variant's, an object's values
+ * theirs together. */
 - (NSArray<ORMRuleViolation *> *)moreThanOneValueOf:(ORMQuery *)calculation
                                           inContext:(NSManagedObjectContext *)context
                                         interpreter:(ORMQueryInterpreter *)interpreter
@@ -165,40 +169,99 @@ ORMRowValueText(id value)
 		                                                 [plan.notes componentsJoinedByString:@" "] ?: @"?"]];
 		return @[];
 	}
-	ORMPlanValue *value = computed.value;
-	ORMPlanValue *count = [ORMPlanValue aggregate:@"distinct" of:value.column in:value.bag where:value.groupColumn
-	                                           is:value.groupPath];
-	NSMutableArray *columns = [NSMutableArray arrayWithArray:plan.columns];
-	[columns replaceObjectAtIndex:[columns count] - 1
-	                   withObject:[ORMPlanColumn columnTitled:computed.title node:computed.nodeId value:count]];
-	ORMQueryPlan *counting = [ORMQueryPlan planReading:plan.entityName where:plan.condition columns:columns sorts:@[]
-	                                             notes:@[] definitions:plan.definitions];
-	__block ORMQueryResult *result = nil;
-	__block NSError *failed = nil;
-	[context performBlockAndWait:^{
-		result = [interpreter executePlan:counting inContext:context error:&failed];
-	}];
-	if (result == nil) {
-		if (error != NULL) {
-			*error = failed;
+	/* For each object, by its row's other columns: how many values each
+	 * variant finds, and the one where it finds one. */
+	NSMutableArray *keys = [NSMutableArray array];
+	NSMutableDictionary<NSArray *, NSMutableArray<NSNumber *> *> *counts = [NSMutableDictionary dictionary];
+	NSMutableDictionary<NSArray *, NSMutableSet *> *ones = [NSMutableDictionary dictionary];
+	NSArray *titles = nil;
+	for (ORMQueryPlan *each in [plan.variants count] > 0 ? plan.variants : @[ plan ]) {
+		ORMQueryPlan *counting = ORMCountingPlan(each);
+		if (counting == nil) {
+			[_unchecked addObject:[NSString stringWithFormat:@"%@: its value is no aggregate of a bag.", calculation.name]];
+			return @[];
 		}
-		return nil;
+		__block ORMQueryResult *result = nil;
+		__block NSError *failed = nil;
+		[context performBlockAndWait:^{
+			result = [interpreter executePlan:counting inContext:context error:&failed];
+		}];
+		if (result == nil) {
+			if (error != NULL) {
+				*error = failed;
+			}
+			return nil;
+		}
+		titles = titles ?: result.columnTitles;
+		for (NSArray *row in result.rows) {
+			NSArray *key = [row subarrayWithRange:NSMakeRange(0, [row count] - 2)];
+			NSNumber *found = [row objectAtIndex:[row count] - 2];
+			id one = [row lastObject];
+			if (![found isKindOfClass:[NSNumber class]]) {
+				continue;
+			}
+			if ([counts objectForKey:key] == nil) {
+				[keys addObject:key];
+				[counts setObject:[NSMutableArray array] forKey:key];
+				[ones setObject:[NSMutableSet set] forKey:key];
+			}
+			[[counts objectForKey:key] addObject:found];
+			if ([found unsignedIntegerValue] == 1 && one != [NSNull null]) {
+				[[ones objectForKey:key] addObject:one];
+			}
+		}
 	}
 	NSMutableArray *found = [NSMutableArray array];
-	for (NSArray *row in result.rows) {
-		NSNumber *values = [row lastObject];
-		if (![values isKindOfClass:[NSNumber class]] || [values unsignedIntegerValue] < 2 || [found count] >= limit) {
+	for (NSArray *key in keys) {
+		if ([found count] >= limit) {
+			break;
+		}
+		/* Exact where each variant finds one value at most (those values
+		 * apart), or one variant alone finds any; else at least the most
+		 * any finds, which may share values with another's. */
+		NSArray *each = [counts objectForKey:key];
+		NSUInteger most = [[each valueForKeyPath:@"@max.unsignedIntegerValue"] unsignedIntegerValue];
+		NSUInteger singles = [[ones objectForKey:key] count];
+		NSUInteger finding = 0;
+		for (NSNumber *count in each) {
+			finding += [count unsignedIntegerValue] > 0 ? 1 : 0;
+		}
+		BOOL exact = most <= 1 || finding <= 1;
+		NSUInteger values = most <= 1 ? singles : MAX(most, singles);
+		if (values < 2) {
 			continue;
 		}
 		ORMRuleViolation *violation = [[ORMRuleViolation alloc] init];
 		violation.rule = calculation;
-		violation.values = row;
-		violation.text = [NSString stringWithFormat:@"%@: %@ %@ has %@ values.", calculation.name,
-		                                            [result.columnTitles firstObject], ORMRowValueText([row firstObject]),
-		                                            values];
+		violation.values = [key arrayByAddingObject:@(values)];
+		violation.text = [NSString stringWithFormat:@"%@: %@ %@ has %@%lu values.", calculation.name, [titles firstObject],
+		                                            ORMRowValueText([key firstObject]), exact ? @"" : @"at least ",
+		                                            (unsigned long)values];
 		[found addObject:violation];
 	}
 	return found;
+}
+
+/* A value calculation's plan, its computed column counting its values
+ * (distinct) and then giving the one where there is one (value); nil where
+ * its last column computes no aggregate of a bag. */
+static ORMQueryPlan *
+ORMCountingPlan(ORMQueryPlan *plan)
+{
+	ORMPlanColumn *computed = [plan.columns lastObject];
+	ORMPlanValue *value = computed.value;
+	if (value.bag == nil) {
+		return nil;
+	}
+	NSMutableArray *columns = [NSMutableArray arrayWithArray:plan.columns];
+	[columns removeLastObject];
+	for (NSString *function in @[ @"distinct", @"value" ]) {
+		ORMPlanValue *each = [ORMPlanValue aggregate:function of:value.column in:value.bag where:value.groupColumn
+		                                          is:value.groupPath];
+		[columns addObject:[ORMPlanColumn columnTitled:computed.title node:computed.nodeId value:each]];
+	}
+	return [ORMQueryPlan planReading:plan.entityName where:plan.condition columns:columns sorts:@[] notes:@[]
+	                     definitions:plan.definitions];
 }
 
 @end

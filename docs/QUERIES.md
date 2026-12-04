@@ -198,6 +198,7 @@ identified (a name, a state, a country).
 | `+ is Professor` | a subtype link, from the supertype or from the subtype |
 | `Session + has Cinema` | a link fact type: from an objectifying type to a player of its fact, or back; planned as the objectified fact type's entity's relationship |
 | `City1` | a label: nodes of one object type with the same label are the same object |
+| `+ Car1 (shown) is owned by that Person` `+ or works at Garage` `+ keeps Car1 (shown)` | alternatives that list the same node (by its label): one column, the rows of each alternative together ([below](#alternatives-that-list-one-node)) |
 | `Country2 <> Country1` | a condition comparing two nodes of the same object type |
 | `Length = Kilometres2 - Kilometres1 > 100 (shown)` | a value node: computed from nodes before it, under the node it is for, listed and compared as a node is ([EXPRESSIONS.md](EXPRESSIONS.md)) |
 | `Previous = max(Moment2) for FillUp1` | an aggregate as a value node, for the node it is under or above: compared with (`+ was at Moment3 = Previous`), used in arithmetic |
@@ -284,6 +285,61 @@ On GNUstep, evaluating a subquery's bare key paths in memory needs
 gnustep-patches' `predicate-subquery` as revised on 2026-10-03. With it,
 they mean the fetched object's paths; before it, GNUstep evaluated them
 against the member.
+
+## Alternatives that list one node
+
+Alternatives that each list a node of the same label list one node, the
+object either reaches: "who drives a car: its owner, or whoever works at
+the garage it is kept at" lists each person and each car they drive, by
+one way or the other.
+
+```
+Person (shown)
+  + Car1 (shown) is owned by that Person
+  + or works at Garage
+    + keeps Car1 (shown)
+```
+
+Such a query is planned as one plan for each alternative, the other
+alternatives left out (`-[ORMQuery variantsInModel:notes:]`), and split
+again where an alternative has alternatives of its own that do the same.
+Each lists the same columns, in the same order; the query's plan is their
+union (`variants`): the interpreter reads each in turn, and gives each row
+once. Over OData it is a request for each variant (`ORMQueryOData`), their
+rows put together the same way: both cursors read their variants through
+one `ORMUnionReader` (ORMCursor.h). Where the query sorts, each variant's rows come in the union's
+order (`rowSorts`, by column; a variant sorted otherwise sorts its own by
+them), and the cursor merges them a page at a time, the least row first.
+A variant whose columns are not the others' is not run, with a note; nor
+one whose entity is apart from the others' (the union reads the one each
+is, or inherits).
+
+Only alternatives reached through plain steps are split so. Under a not,
+nothing is listed, and they are not. Under one maybe, the union's columns
+of what is under it are its `outerColumns`: a row with none of them (the
+outer join's none) is given only where no variant gives a row with some
+and the other columns the same, so it waits till the variants are read.
+Under more than one maybe, or a count, the query is not run, with a note.
+
+Alternatives that say a node of one label without listing it (or under a
+not) each find their own: "works at a garage that keeps or services a
+car" is any car of either, not one car both find. Each alternative's node
+gets its own label before the query is planned, unless a node outside the
+alternatives has that label too: then it is that node's object, met again.
+
+Asked of one object (a constraint's rule, [RULES.md](RULES.md)), a union
+holds where any variant does: its predicate is theirs, or'd, where each
+reads the union's entity; else it is asked in memory, each variant of the
+object's entity.
+
+A calculation may compute its node so ("a car's driver: its owner, or
+whoever works at the garage it is kept at"): each variant computes the
+node of its label that it has. A value calculation's check takes an
+object's values from each variant together: two variants each finding one,
+apart, are two values; where two each find several, which they may share,
+it says "at least" the most either finds.
+A derivation rule may say a fact type so: its columns are the roles, one
+node of each label ([DERIVATION.md](DERIVATION.md#planning-through-one)).
 
 ## FORML
 

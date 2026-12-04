@@ -30,6 +30,8 @@
  *                                         has no $root), its rows put in the
  *                                         filter by -filterJoining:error:
  *   columns, order                        $select and $expand, $orderby
+ *   a union (variants)                    a request for each, their rows
+ *                                         together (ORMUnionReader)
  *
  * What OData cannot say (an aggregate of the members meeting conditions; a
  * join whose objects depend on each object read) is noted. A name ODataKit's builders refuse (one that is no identifier, a
