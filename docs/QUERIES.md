@@ -305,7 +305,9 @@ alternatives left out (`-[ORMQuery variantsInModel:notes:]`), and split
 again where an alternative has alternatives of its own that do the same.
 Each lists the same columns, in the same order; the query's plan is their
 union (`variants`): the interpreter reads each in turn, and gives each row
-once. A variant whose columns are not the others' is not run, with a note.
+once; where the query sorts, the union's rows are sorted once all are read
+(`rowSorts`, by column). A variant whose columns are not the others' is not
+run, with a note.
 A derivation rule may say a fact type so: its columns are the roles, one
 node of each label ([DERIVATION.md](DERIVATION.md#planning-through-one)).
 
@@ -714,7 +716,10 @@ calculation of a node's values for each object of its root type, with its
 
 - **A union of alternatives as a request:** a plan with variants
   ([Alternatives that list one node](#alternatives-that-list-one-node)) is
-  run by the interpreter; `ORMQueryOData` refuses it, saying so.
+  run by the interpreter; `ORMQueryOData` refuses it, saying so. Nor is
+  one asked of one object, or said as one predicate (a constraint's rule,
+  a calculation's check): its own condition is none, so it is refused, and
+  the rule listed as not checked.
 - **An absorbed object type met again out of scope:** its parts are
   compared only where both occurrences are in scope. Out of scope, the label
   is dropped, with a note.

@@ -1451,6 +1451,19 @@
 	                 @"Person (shown)\n"
 	                 @"  + not drives Car\n"
 	                 @"\n"
+	                 @"Query Sorted:\n"
+	                 @"Person (shown, descending)\n"
+	                 @"  + Car1 (shown) is owned by that Person\n"
+	                 @"  + or works at Garage\n"
+	                 @"    + keeps Car1 (shown)\n"
+	                 @"\n"
+	                 @"Query NoCar:\n"
+	                 @"It is impossible that:\n"
+	                 @"Person (shown)\n"
+	                 @"  + Car1 (shown) is owned by that Person\n"
+	                 @"  + or works at Garage\n"
+	                 @"    + keeps Car1 (shown)\n"
+	                 @"\n"
 	                 @"Query DriverDrives:\n"
 	                 @"It is impossible that:\n"
 	                 @"Trip (shown)\n"
@@ -1505,6 +1518,34 @@
 	XCTAssertEqualObjects([self sorted:[interpreter executePlan:again inContext:context error:&error].rows], derived, @"%@", error);
 	XCTAssertNil([ORMQueryOData requestForPlan:rule coreData:planner.coreData error:&error], @"a union is not asked");
 	XCTAssertTrue([error.localizedDescription containsString:@"union"], @"%@", error);
+
+	/* A union sorted: its rows, all read, in order; a page at a time too. */
+	ORMQueryPlan *sorted = [planner planForQuery:[self query:@"Sorted" in:model]];
+	XCTAssertEqual([sorted.variants count], 2u, @"%@", [sorted text]);
+	NSArray *descending = @[ @"Dee c1", @"Bob c2", @"Ann c1" ];
+	NSMutableArray *order = [NSMutableArray array];
+	for (NSArray *row in [interpreter executePlan:sorted inContext:context error:&error].rows) {
+		[order addObject:[row componentsJoinedByString:@" "]];
+	}
+	XCTAssertEqualObjects(order, descending, @"%@", [sorted text]);
+	ORMQueryCursor *cursor = [interpreter cursorForPlan:sorted inContext:context error:&error];
+	[order removeAllObjects];
+	while (cursor != nil && ![cursor atEnd]) {
+		for (NSArray *row in [cursor nextPage:1 error:&error].rows) {
+			[order addObject:[row componentsJoinedByString:@" "]];
+		}
+	}
+	XCTAssertEqualObjects(order, descending, @"%@", error);
+	XCTAssertEqual([[ORMQueryPlan planWithPropertyList:[sorted propertyList] error:NULL].rowSorts count], 1u);
+
+	/* A union is not asked of one object (a constraint's, as a predicate)
+	 * yet: its own condition is none, and every object would meet it. */
+	ORMQueryPlan *noCar = [planner planForQuery:[self query:@"NoCar" in:model]];
+	XCTAssertEqual([noCar.variants count], 2u, @"%@", [noCar text]);
+	NSString *notOne = nil;
+	XCTAssertNil([interpreter predicateForPlan:noCar reason:&notOne]);
+	XCTAssertTrue([notOne containsString:@"union"], @"%@", notOne);
+	XCTAssertFalse([interpreter asksOfOneObject:noCar reason:NULL]);
 
 	/* Through it: the entered facts, or either alternative; with not,
 	 * none of them. */

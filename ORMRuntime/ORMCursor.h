@@ -57,6 +57,11 @@ typedef void (^ORMBindRead)(NSArray *values, void (^done)(id answer, NSError *er
                          read:(ORMBindRead)read;
 @end
 
+/* Rows sorted by the sort columns (@[ column index, ascending ] each), as a
+ * page reader sorts them: a missing value first, values of one kind by
+ * their own order. */
+void ORMSortRows(NSMutableArray<NSArray *> *rows, NSArray<NSArray *> *sortColumns);
+
 /* Pages of the input's objects and their rows, no tuple twice. */
 @interface ORMPageReader : NSObject
 - (instancetype)initWithInput:(id<ORMCursor>)input

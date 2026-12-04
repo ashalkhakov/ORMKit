@@ -165,6 +165,13 @@ ORMRowValueText(id value)
 		                                                 [plan.notes componentsJoinedByString:@" "] ?: @"?"]];
 		return @[];
 	}
+	/* A union's values are its variants', which one count of the bag does
+	 * not say yet (docs/QUERIES.md, Alternatives that list one node). */
+	if ([plan.variants count] > 0) {
+		[_unchecked addObject:[NSString stringWithFormat:@"%@: it is a union of alternatives, which is not checked yet.",
+		                                                 calculation.name]];
+		return @[];
+	}
 	ORMPlanValue *value = computed.value;
 	ORMPlanValue *count = [ORMPlanValue aggregate:@"distinct" of:value.column in:value.bag where:value.groupColumn
 	                                           is:value.groupPath];

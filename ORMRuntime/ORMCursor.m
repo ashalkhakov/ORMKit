@@ -254,15 +254,15 @@
 	completion([ORMQueryResult resultWithObjects:objects columnTitles:_titles rows:rows], nil);
 }
 
-/* Two rows, @[ object, row ] each, in the sort columns' order: a missing
- * value first, values of one kind by their own order. */
+/* Two rows in the sort columns' order (@[ column index, ascending ] each):
+ * a missing value first, values of one kind by their own order. */
 static NSInteger
-ORMCompareOwnedRows(NSArray *a, NSArray *b, void *context)
+ORMCompareRows(NSArray *a, NSArray *b, void *context)
 {
 	for (NSArray *by in (__bridge NSArray *)context) {
 		NSUInteger index = [[by firstObject] unsignedIntegerValue];
-		id x = [[a lastObject] objectAtIndex:index];
-		id y = [[b lastObject] objectAtIndex:index];
+		id x = [a objectAtIndex:index];
+		id y = [b objectAtIndex:index];
 		BOOL xNone = x == [NSNull null], yNone = y == [NSNull null];
 		NSComparisonResult order = NSOrderedSame;
 		if (xNone || yNone) {
@@ -279,6 +279,19 @@ ORMCompareOwnedRows(NSArray *a, NSArray *b, void *context)
 		}
 	}
 	return NSOrderedSame;
+}
+
+/* The same, of rows @[ object, row ]. */
+static NSInteger
+ORMCompareOwnedRows(NSArray *a, NSArray *b, void *context)
+{
+	return ORMCompareRows([a lastObject], [b lastObject], context);
+}
+
+void
+ORMSortRows(NSMutableArray<NSArray *> *rows, NSArray<NSArray *> *sortColumns)
+{
+	[rows sortUsingFunction:ORMCompareRows context:(__bridge void *)sortColumns];
 }
 
 /* The next size of the sorted rows, with their objects. */

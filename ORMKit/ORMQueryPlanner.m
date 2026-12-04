@@ -280,7 +280,31 @@ ORMThrough(ORMPlanPath *path, ORMPlanCondition *beyond)
 	ORMQueryPlan *first = [plans firstObject];
 	ORMQueryPlan *together = [ORMQueryPlan planReading:first.entityName where:nil columns:first.columns sorts:@[] notes:notes];
 	together.variants = plans;
+	together.rowSorts = [self rowSortsOfVariants:variants plans:plans];
 	return together;
+}
+
+/* A union's sorts: each node sorted by, in any variant, by its column,
+ * named by the first variant's node there; the rows sorted once all are
+ * read. nil where none is. */
+- (NSArray<ORMPlanSort *> *)rowSortsOfVariants:(NSArray<ORMQuery *> *)variants plans:(NSArray<ORMQueryPlan *> *)plans
+{
+	NSArray *columns = [[plans firstObject] columns];
+	NSMutableArray *sorts = [NSMutableArray array];
+	NSMutableIndexSet *sorted = [NSMutableIndexSet indexSet];
+	for (NSUInteger i = 0; i < [variants count]; i++) {
+		NSArray *ids = [[[plans objectAtIndex:i] columns] valueForKey:@"nodeId"];
+		for (ORMQueryNode *node in [[variants objectAtIndex:i] nodes]) {
+			NSUInteger column = node.sortOrder != ORMQueryUnsorted ? [ids indexOfObject:node.identifier] : NSNotFound;
+			if (column == NSNotFound || column >= [columns count] || [sorted containsIndex:column]) {
+				continue;
+			}
+			[sorted addIndex:column];
+			[sorts addObject:[ORMPlanSort sortByColumnOf:[[columns objectAtIndex:column] nodeId]
+			                                   ascending:node.sortOrder == ORMQueryAscending]];
+		}
+	}
+	return [sorts count] > 0 ? sorts : nil;
 }
 
 /* A query whose steps through derived fact types are put as their paths
