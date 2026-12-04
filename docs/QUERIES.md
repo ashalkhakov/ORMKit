@@ -316,6 +316,13 @@ Asked of one object (a constraint's rule, [RULES.md](RULES.md)), a union
 holds where any variant does: its predicate is theirs, or'd, where each
 reads the union's entity; else it is asked in memory, each variant of the
 object's entity.
+
+A calculation may compute its node so ("a car's driver: its owner, or
+whoever works at the garage it is kept at"): each variant computes the
+node of its label that it has. A value calculation's check takes an
+object's values from each variant together: two variants each finding one,
+apart, are two values; where two each find several, which they may share,
+it says "at least" the most either finds.
 A derivation rule may say a fact type so: its columns are the roles, one
 node of each label ([DERIVATION.md](DERIVATION.md#planning-through-one)).
 
@@ -724,8 +731,7 @@ calculation of a node's values for each object of its root type, with its
 
 - **A union of alternatives as a request:** a plan with variants
   ([Alternatives that list one node](#alternatives-that-list-one-node)) is
-  run by the interpreter; `ORMQueryOData` refuses it, saying so. A
-  calculation whose query is one is listed as not checked.
+  run by the interpreter; `ORMQueryOData` refuses it, saying so.
 - **An absorbed object type met again out of scope:** its parts are
   compared only where both occurrences are in scope. Out of scope, the label
   is dropped, with a note.

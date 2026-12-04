@@ -1464,6 +1464,13 @@
 	                 @"  + or works at Garage\n"
 	                 @"    + keeps Car1 (shown)\n"
 	                 @"\n"
+	                 @"Query Driver:\n"
+	                 @"Driver of each Car is value(Person1) of:\n"
+	                 @"Car (shown)\n"
+	                 @"  + is owned by Person1 (shown)\n"
+	                 @"  + or is kept at Garage\n"
+	                 @"    + Person1 (shown) works at that Garage\n"
+	                 @"\n"
 	                 @"Query DriverDrives:\n"
 	                 @"It is impossible that:\n"
 	                 @"Trip (shown)\n"
@@ -1555,6 +1562,24 @@
 		BOOL breaks = ![@[ @"Cid", @"Eve" ] containsObject:name];
 		XCTAssertEqual([predicate evaluateWithObject:people[name]], breaks, @"%@ %@", name, predicate);
 		XCTAssertEqual([interpreter plan:noCar holdsOf:people[name]], breaks, @"%@", name);
+	}
+
+	/* A value calculation by alternatives: an object's values each
+	 * variant's together; c1's owner and its garage's worker are two. */
+	ORMQueryPlan *driver = [planner planForQuery:[self query:@"Driver" in:model]];
+	XCTAssertEqual([driver.variants count], 2u, @"%@ %@", driver.notes, [driver text]);
+	ORMRuleChecker *checker = [[ORMRuleChecker alloc] initWithModel:model mapping:nil];
+	NSArray *violations = [checker violationsInContext:context limit:10 error:&error];
+	XCTAssertNotNil(violations, @"%@", error);
+	NSMutableArray *drivers = [NSMutableArray array];
+	for (ORMRuleViolation *violation in violations) {
+		if ([violation.rule.name isEqualToString:@"Driver"]) {
+			[drivers addObject:violation.text];
+		}
+	}
+	XCTAssertEqualObjects(drivers, @[ @"Driver: Car c1 has 2 values." ], @"%@", [checker unchecked]);
+	for (NSString *unchecked in [checker unchecked]) {
+		XCTAssertFalse([unchecked hasPrefix:@"Driver:"], @"%@", unchecked);
 	}
 
 	/* Through it: the entered facts, or either alternative; with not,

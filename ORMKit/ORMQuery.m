@@ -1549,6 +1549,36 @@ ORMPartAtIndexPath(ORMQueryPart *root, NSArray<NSNumber *> *path)
 	return at;
 }
 
+/* The node of the tree by its id, not a step; nil for none. */
+static ORMQueryPart *
+ORMNodeWithId(ORMQueryPart *tree, NSString *identifier)
+{
+	for (ORMQueryPart *part in [tree tree]) {
+		if (!part.isStep && [part.identifier isEqualToString:identifier ?: @""]) {
+			return part;
+		}
+	}
+	return nil;
+}
+
+/* A variant of a calculation whose node was in an alternative it leaves
+ * out: its node of the same object type and label, which is the same
+ * object (the query's in another alternative). */
+static void
+ORMKeepCalculated(ORMStoredQuery *variant, ORMStoredQuery *query)
+{
+	ORMQueryPart *calculated = variant.of != nil ? ORMNodeWithId(query.root, variant.of) : nil;
+	if (calculated == nil || ORMNodeWithId(variant.root, variant.of) != nil || [calculated.label length] == 0) {
+		return;
+	}
+	for (ORMQueryPart *part in [variant.root tree]) {
+		if (!part.isStep && [part.label isEqualToString:calculated.label] && [part.ref ?: @"" isEqualToString:calculated.ref ?: @""]) {
+			variant.of = part.identifier;
+			return;
+		}
+	}
+}
+
 /* A query whose alternatives list the same node (Asset1 in each of "owned
  * by the User, or in a place a crew of the User's covers"): one query for
  * each alternative, the others left out, each split again where it has
@@ -1574,6 +1604,7 @@ ORMUnionVariants(ORMStoredQuery *query)
 			}
 		}
 		node.combine = nil;
+		ORMKeepCalculated(one, query);
 		[variants addObjectsFromArray:ORMUnionVariants(one)];
 	}
 	return variants;
