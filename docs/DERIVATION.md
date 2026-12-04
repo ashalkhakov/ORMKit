@@ -105,6 +105,14 @@ columns past the step, sorting, not and maybe, OData.
   too, the rule's nodes of that label take the query's. The derivation's
   other nodes are its own: fresh ids, its labels apart from the query's,
   and a label only one of its nodes has is dropped.
+- **A rule of alternatives that list the same node** ("a car's owner
+  drives it, or whoever works at the garage it is kept at": Car1 in each,
+  [QUERIES.md](QUERIES.md#alternatives-that-list-one-node)): a rule for
+  each alternative, each a plain one, and the step a copy for each, put as
+  its path, side by side: with or, any holds (nothing past it listed or
+  sorted); under a not, none does (each negated, the node's steps combined
+  with and). Partly derived, the step is kept beside them for the facts
+  entered.
 - **Not, maybe, a count** on the step go to the first step of the path.
 - **Partly derived, not stored** ("a vehicle's owner drives it; the
   others are entered"): the facts entered are rows, and the step is

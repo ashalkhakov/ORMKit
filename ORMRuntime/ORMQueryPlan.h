@@ -392,6 +392,12 @@ typedef NS_ENUM(NSInteger, ORMPlanConditionKind) {
 - (NSArray<NSArray *> *)rowSortColumns;
 /* What the query says that the plan leaves out. */
 @property (nonatomic, readonly, copy) NSArray<NSString *> *notes;
+/* A union (docs/QUERIES.md, Alternatives that list one node): its rows those
+ * of each variant, none twice, each variant a plan of its own of one of the
+ * query's alternatives, listing the same columns; its own columns the
+ * first's. nil for a plan that is no union. Set once, as the planner makes
+ * the plan. */
+@property (nonatomic, copy) NSArray<ORMQueryPlan *> *variants;
 
 /* The plan as a property list, and read back: nil, and why, for one that
  * is no plan, names what no Core Data model can (a name that is no

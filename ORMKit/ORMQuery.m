@@ -841,10 +841,30 @@ ORMIsOfPart(ORMQueryNode *node, ORMRole *part)
 	return node.objectType == part.player || (node.isValue && node.objectType == [part.player valueType]);
 }
 
+/* The nodes listed, a labelled one once: where alternatives list the same
+ * node (of its object type, by its label), its first (docs/QUERIES.md,
+ * Alternatives that list one node). */
+- (NSArray<ORMQueryNode *> *)distinctProjectedNodes
+{
+	NSMutableArray *distinct = [NSMutableArray array];
+	NSMutableSet *seen = [NSMutableSet set];
+	for (ORMQueryNode *node in [self projectedNodes]) {
+		NSString *key = [node.label length] > 0 ? [NSString stringWithFormat:@"%p %@", node.objectType, node.label] : nil;
+		if (key != nil && [seen containsObject:key]) {
+			continue;
+		}
+		if (key != nil) {
+			[seen addObject:key];
+		}
+		[distinct addObject:node];
+	}
+	return distinct;
+}
+
 - (NSArray<NSArray<ORMQueryNode *> *> *)derivedColumnGroups
 {
 	NSArray *roles = [self.derivedFactType visibleRoles];
-	NSArray *projected = [self projectedNodes];
+	NSArray *projected = [self distinctProjectedNodes];
 	NSMutableArray *groups = [NSMutableArray array];
 	NSUInteger at = 0;
 	for (ORMRole *role in roles) {
@@ -894,7 +914,7 @@ ORMIsOfPart(ORMQueryNode *node, ORMRole *part)
 - (NSArray<ORMQueryNode *> *)derivedColumns
 {
 	NSArray *roles = [self.derivedFactType visibleRoles];
-	NSArray *projected = [self projectedNodes];
+	NSArray *projected = [self distinctProjectedNodes];
 	if ([roles count] == 0 || [projected count] != [roles count]) {
 		return nil;
 	}
@@ -1459,7 +1479,199 @@ ORMExpandPartialStep(ORMQueryPart *step, ORMFactType *fact, ORMQuery *derivation
 	return ORMExpandStep(derived, fact, derivation, rule, round, model);
 }
 
-- (ORMQuery *)expandedInModel:(ORMModel *)model notes:(NSMutableArray<NSString *> *)notes
+/* How many of the tree's nodes are listed. */
+static NSUInteger
+ORMListedCount(ORMQueryPart *tree)
+{
+	NSUInteger listed = 0;
+	for (ORMQueryPart *part in [tree tree]) {
+		listed += !part.isStep && [part.projected isEqualToString:@"true"] ? 1 : 0;
+	}
+	return listed;
+}
+
+/* What makes listed nodes under the part one column across alternatives:
+ * each one's object type and label. */
+static NSSet<NSString *> *
+ORMUnionKeysUnder(ORMQueryPart *part)
+{
+	NSMutableSet *keys = [NSMutableSet set];
+	for (ORMQueryPart *each in [part tree]) {
+		if (!each.isStep && [each.projected isEqualToString:@"true"] && [each.label length] > 0) {
+			[keys addObject:[NSString stringWithFormat:@"%@ %@", each.ref ?: @"", each.label]];
+		}
+	}
+	return keys;
+}
+
+/* The first node whose steps are alternatives that list the same node (of
+ * its object type, by its label) in two of them; nil for none. */
+static ORMQueryPart *
+ORMUnionNode(ORMQueryPart *tree)
+{
+	for (ORMQueryPart *part in [tree tree]) {
+		if (part.isStep || !ORMCombinesWithOr(part) || [[part steps] count] < 2) {
+			continue;
+		}
+		NSCountedSet *seen = [[NSCountedSet alloc] init];
+		for (ORMQueryPart *step in [part steps]) {
+			for (NSString *key in ORMUnionKeysUnder(step)) {
+				[seen addObject:key];
+			}
+		}
+		for (NSString *key in seen) {
+			if ([seen countForObject:key] > 1) {
+				return part;
+			}
+		}
+	}
+	return nil;
+}
+
+/* Where the part is in its tree: the index of each part on the way down. */
+static NSArray<NSNumber *> *
+ORMIndexPathOf(ORMQueryPart *part)
+{
+	NSMutableArray *path = [NSMutableArray array];
+	for (ORMQueryPart *at = part; [at parent] != nil; at = [at parent]) {
+		[path insertObject:@([at index]) atIndex:0];
+	}
+	return path;
+}
+
+static ORMQueryPart *
+ORMPartAtIndexPath(ORMQueryPart *root, NSArray<NSNumber *> *path)
+{
+	ORMQueryPart *at = root;
+	for (NSNumber *index in path) {
+		at = [at.parts objectAtIndex:[index unsignedIntegerValue]];
+	}
+	return at;
+}
+
+/* A query whose alternatives list the same node (Asset1 in each of "owned
+ * by the User, or in a place a crew of the User's covers"): one query for
+ * each alternative, the others left out, each split again where it has
+ * such alternatives too; its rows are theirs, together (docs/QUERIES.md,
+ * Alternatives that list one node). The query alone where it has none. */
+static NSArray<ORMStoredQuery *> *
+ORMUnionVariants(ORMStoredQuery *query)
+{
+	ORMQueryPart *at = ORMUnionNode(query.root);
+	if (at == nil) {
+		return @[ query ];
+	}
+	NSArray *path = ORMIndexPathOf(at);
+	NSUInteger count = [[at steps] count];
+	NSMutableArray *variants = [NSMutableArray array];
+	for (NSUInteger i = 0; i < count; i++) {
+		ORMStoredQuery *one = [query copy];
+		ORMQueryPart *node = ORMPartAtIndexPath(one.root, path);
+		NSArray *steps = [node steps];
+		for (NSUInteger j = 0; j < [steps count]; j++) {
+			if (j != i) {
+				[[steps objectAtIndex:j] detach];
+			}
+		}
+		node.combine = nil;
+		[variants addObjectsFromArray:ORMUnionVariants(one)];
+	}
+	return variants;
+}
+
+/* A rule whose alternatives list the same node, each listing one node for
+ * each role ("a vehicle's owner drives it, or a crew's member drives what
+ * lies in the places the crew covers"): a rule for each (ORMUnionVariants).
+ * nil for a rule that is not so, or one whose variant does not list one of
+ * each role. */
+static NSArray<ORMStoredQuery *> *
+ORMAlternativeRules(ORMStoredQuery *rule, ORMFactType *fact)
+{
+	NSArray *variants = ORMUnionVariants(rule);
+	if ([variants count] < 2) {
+		return nil;
+	}
+	NSUInteger roles = [[fact visibleRoles] count];
+	for (ORMStoredQuery *variant in variants) {
+		if (ORMListedCount(variant.root) != roles) {
+			return nil;
+		}
+	}
+	return variants;
+}
+
+/* A step through a fact type derived by alternatives (ORMAlternativeRules):
+ * a copy of it for each, each put as its rule's path, the step kept beside
+ * them for the facts entered where the fact type is partly derived. Without
+ * a not, any holds: the node's steps alternatives, where they are already
+ * or the step is its only one, nothing past it listed or sorted. Under a
+ * not, none does: each negated, side by side. Why not, where not. */
+static NSString *
+ORMExpandAlternativesStep(ORMQueryPart *step, ORMFactType *fact, NSArray<ORMStoredQuery *> *rules, NSUInteger round,
+                          ORMModel *model, NSMutableSet *kept)
+{
+	NSString *what = [fact displayText];
+	ORMQueryPart *from = [step parent];
+	BOOL negated = [step.operatorName isEqualToString:@"Not"];
+	for (NSString *key in ORMStepQualifiers()) {
+		if ([step valueForKey:key] != nil && !(negated && [key isEqualToString:@"operatorName"])) {
+			return [NSString stringWithFormat:@"\"%@\" is derived by alternatives: queries go through it plainly or with "
+			                                  @"not, not with maybe or a count.",
+			                                  what];
+		}
+	}
+	BOOL alone = [[from steps] count] == 1;
+	if (negated && ORMCombinesWithOr(from) && !alone) {
+		return [NSString stringWithFormat:@"\"%@\" is derived by alternatives: queries go through it with not where "
+		                                  @"steps are combined with and.",
+		                                  what];
+	}
+	if (!negated) {
+		for (ORMQueryPart *part in [step tree]) {
+			if (part.projected != nil || part.sort != nil) {
+				return [NSString stringWithFormat:@"\"%@\" is derived by alternatives: what is listed or sorted past it "
+				                                  @"is not.",
+				                                  what];
+			}
+		}
+		if (!alone && !ORMCombinesWithOr(from)) {
+			return [NSString stringWithFormat:@"\"%@\" is derived by alternatives: queries go through it where steps are "
+			                                  @"alternatives, or with not.",
+			                                  what];
+		}
+	}
+	NSUInteger at = [step index];
+	NSMutableArray *copies = [NSMutableArray array];
+	for (NSUInteger i = 0; i < [rules count]; i++) {
+		ORMQueryPart *derived = [step copy];
+		ORMFreshIds(derived, round * 100 + i);
+		[from insertPart:derived atIndex:++at];
+		[copies addObject:derived];
+	}
+	if ([fact derivationRule].isPartial) {
+		[kept addObject:step.identifier];
+	} else {
+		[step detach];
+	}
+	if (!negated) {
+		from.combine = @"Or";
+	} else if (alone) {
+		from.combine = nil;
+	}
+	for (NSUInteger i = 0; i < [rules count]; i++) {
+		ORMStoredQuery *rule = [rules objectAtIndex:i];
+		ORMQuery *derivation = [ORMQuery queryOf:rule model:model];
+		NSString *why = ORMExpandStep([copies objectAtIndex:i], fact, derivation, rule, round * 100 + i, model);
+		if (why != nil) {
+			return why;
+		}
+	}
+	return nil;
+}
+
+/* The model's stored form of the query: by its id, or a derivation read
+ * from NORMA's rule again; nil for none. */
+- (ORMStoredQuery *)storedInModel:(ORMModel *)model
 {
 	ORMStoredQuery *stored = nil;
 	for (ORMStoredQuery *each in model.storedQueries) {
@@ -1470,6 +1682,33 @@ ORMExpandPartialStep(ORMQueryPart *step, ORMFactType *fact, ORMQuery *derivation
 		NSString *unread = nil;
 		stored = ORMDerivationQuery(self.derivedFactType, model, &unread);
 	}
+	return stored;
+}
+
+- (NSArray<ORMQuery *> *)variantsInModel:(ORMModel *)model notes:(NSMutableArray<NSString *> *)notes
+{
+	ORMStoredQuery *stored = [self storedInModel:model];
+	if (stored == nil) {
+		return @[ self ];
+	}
+	ORMStoredQuery *expanded = [ORMQuery expansionOf:stored model:model notes:notes];
+	if (expanded == nil) {
+		return nil;
+	}
+	NSArray *variants = ORMUnionVariants(expanded);
+	if ([variants count] == 1) {
+		return @[ expanded == stored ? self : [ORMQuery queryOf:expanded model:model] ];
+	}
+	NSMutableArray *queries = [NSMutableArray array];
+	for (ORMStoredQuery *variant in variants) {
+		[queries addObject:[ORMQuery queryOf:variant model:model]];
+	}
+	return queries;
+}
+
+- (ORMQuery *)expandedInModel:(ORMModel *)model notes:(NSMutableArray<NSString *> *)notes
+{
+	ORMStoredQuery *stored = [self storedInModel:model];
 	if (stored == nil) {
 		return self;
 	}
@@ -1566,8 +1805,13 @@ ORMExpandPartialStep(ORMQueryPart *step, ORMFactType *fact, ORMQuery *derivation
 					step = [each.identifier isEqualToString:step.identifier] ? each : step;
 				}
 			}
-			why = [fact derivationRule].isPartial ? ORMExpandPartialStep(step, fact, derivation, rule, round, model, kept)
-			                                      : ORMExpandStep(step, fact, derivation, rule, round, model);
+			NSArray *alternatives = ORMAlternativeRules(rule, fact);
+			if (alternatives != nil) {
+				why = ORMExpandAlternativesStep(step, fact, alternatives, round, model, kept);
+			} else {
+				why = [fact derivationRule].isPartial ? ORMExpandPartialStep(step, fact, derivation, rule, round, model, kept)
+				                                      : ORMExpandStep(step, fact, derivation, rule, round, model);
+			}
 		}
 		if (why != nil) {
 			[notes addObject:why];

@@ -1235,13 +1235,51 @@ ORMInDependencyOrder(NSArray<ORMQuery *> *derivations)
  * identifier's key, so that a row has the objects themselves, which a
  * relationship is set to; a computed value as it is. nil where the plan
  * lists the root by no path. */
+static ORMQueryPlan *ORMObjectColumnsAt(ORMQueryPlan *plan, NSArray<NSNumber *> *indexes);
+
 static ORMQueryPlan *
 ORMObjectColumns(ORMQueryPlan *plan, ORMQueryNode *root, NSArray<ORMQueryNode *> *nodes)
 {
-	NSMutableArray *columns = [NSMutableArray array];
+	NSMutableArray *indexes = [NSMutableArray array];
 	for (ORMQueryNode *each in [@[ root ] arrayByAddingObjectsFromArray:nodes]) {
 		ORMPlanColumn *column = [plan columnOfNode:each.identifier];
 		if (column == nil || (column.value != nil && each == root)) {
+			return nil;
+		}
+		[indexes addObject:@([plan.columns indexOfObject:column])];
+	}
+	/* A union (docs/QUERIES.md, Alternatives that list one node): the same
+	 * columns of each variant, which lists them where the first does. */
+	if ([plan.variants count] > 0) {
+		NSMutableArray *variants = [NSMutableArray array];
+		for (ORMQueryPlan *variant in plan.variants) {
+			ORMQueryPlan *each = ORMObjectColumnsAt(variant, indexes);
+			if (each == nil) {
+				return nil;
+			}
+			[variants addObject:each];
+		}
+		ORMQueryPlan *first = [variants firstObject];
+		ORMQueryPlan *together = [ORMQueryPlan planReading:first.entityName where:nil columns:first.columns sorts:@[]
+		                                            notes:plan.notes];
+		together.variants = variants;
+		return together;
+	}
+	return ORMObjectColumnsAt(plan, indexes);
+}
+
+/* The plan's columns at the indexes, by object (ORMObjectColumns). */
+static ORMQueryPlan *
+ORMObjectColumnsAt(ORMQueryPlan *plan, NSArray<NSNumber *> *indexes)
+{
+	NSMutableArray *columns = [NSMutableArray array];
+	for (NSNumber *index in indexes) {
+		if ([index unsignedIntegerValue] >= [plan.columns count]) {
+			return nil;
+		}
+		ORMPlanColumn *column = [plan.columns objectAtIndex:[index unsignedIntegerValue]];
+		BOOL isRoot = index == [indexes firstObject];
+		if (column.value != nil && isRoot) {
 			return nil;
 		}
 		/* A value node's, computed: the value itself. */

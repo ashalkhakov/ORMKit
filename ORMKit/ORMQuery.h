@@ -248,6 +248,12 @@ typedef NS_ENUM(NSInteger, ORMQuerySort) {
  * be expanded (a rule NORMA keeps as a path that is not plain, a
  * derivation through itself, a path that is not plain). */
 - (ORMQuery *)expandedInModel:(ORMModel *)model notes:(NSMutableArray<NSString *> *)notes;
+/* The same, split where its alternatives list the same node (of its object
+ * type, by its label): a query for each alternative, each planned on its
+ * own, its rows the query's, together (docs/QUERIES.md, Alternatives that
+ * list one node). The expanded query alone where it has none; nil, and
+ * why in the notes, where it cannot be expanded. */
+- (NSArray<ORMQuery *> *)variantsInModel:(ORMModel *)model notes:(NSMutableArray<NSString *> *)notes;
 /* The roles a query can go on through from a node of the type: those it
  * and its supertypes play, its subtype links included, its reference mode
  * not (a condition on the node compares its identifier). */

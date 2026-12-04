@@ -1413,6 +1413,115 @@
 	}
 }
 
+/* A fact type derived by alternatives that list the same node (Car1 in
+ * each): a car's owner drives it, or one who works at the garage it is kept
+ * at; others are entered. Its rule's rows are each alternative's, together,
+ * as is a step through it, with not too; the plan of the rule a union,
+ * written and read back, which a request does not ask yet. */
+- (void)testAQueryGoesThroughAFactTypeDerivedByAlternatives
+{
+	ORMEditor *editor = [self newEditor];
+	NSString *text = @"Person(.name) is an entity type.\n"
+	                 @"Car(.reg) is an entity type.\n"
+	                 @"Garage(.name) is an entity type.\n"
+	                 @"Car is owned by Person\n"
+	                 @"Each Car is owned by exactly one Person.\n"
+	                 @"Car is kept at Garage / Garage keeps Car\n"
+	                 @"Each Car is kept at at most one Garage.\n"
+	                 @"Person works at Garage\n"
+	                 @"Person drives Car\n"
+	                 @"+ A car's owner drives it, and whoever works where it is kept; the others are entered.\n"
+	                 @"Trip(.nr) is of Car\n"
+	                 @"Each Trip is of exactly one Car.\n"
+	                 @"Trip had driver Person\n"
+	                 @"Each Trip had driver exactly one Person.\n"
+	                 @"\n"
+	                 @"Query OwnerDrives:\n"
+	                 @"Derivation of \"Person drives Car\":\n"
+	                 @"Person (shown)\n"
+	                 @"  + Car1 (shown) is owned by that Person\n"
+	                 @"  + or works at Garage\n"
+	                 @"    + keeps Car1 (shown)\n"
+	                 @"\n"
+	                 @"Query Drivers:\n"
+	                 @"Person (shown)\n"
+	                 @"  + drives Car\n"
+	                 @"\n"
+	                 @"Query Idle:\n"
+	                 @"Person (shown)\n"
+	                 @"  + not drives Car\n"
+	                 @"\n"
+	                 @"Query DriverDrives:\n"
+	                 @"It is impossible that:\n"
+	                 @"Trip (shown)\n"
+	                 @"  + is of Car1\n"
+	                 @"  + had driver Person\n"
+	                 @"    + not drives Car1\n"
+	                 @"\n";
+	NSArray *failures = nil;
+	XCTAssertTrue([[[ORMSentenceEditor alloc] initWithEditor:editor] addFromText:text failures:&failures], @"%@", failures);
+	ORMModel *model = editor.model;
+	NSMutableDictionary *facts = [NSMutableDictionary dictionary];
+	for (ORMFactType *fact in [model ordinaryFactTypes]) {
+		[facts setObject:fact forKey:[[fact primaryReading] expandedText]];
+	}
+	/* Ann owns c1, and drives c2 (entered); Bob owns c2; c1 is kept at g1,
+	 * where Dee works; Eve works at g2, which keeps none; Cid none of it. */
+	NSArray *given = @[ @[ @"Car is owned by Person", @"c1", @"Ann" ], @[ @"Car is owned by Person", @"c2", @"Bob" ],
+		                @[ @"Car is kept at Garage", @"c1", @"g1" ], @[ @"Person works at Garage", @"Dee", @"g1" ],
+		                @[ @"Person works at Garage", @"Eve", @"g2" ], @[ @"Person drives Car", @"Ann", @"c2" ],
+		                @[ @"Trip is of Car", @"1", @"c1" ], @[ @"Trip had driver Person", @"1", @"Ann" ],
+		                @[ @"Trip is of Car", @"2", @"c2" ], @[ @"Trip had driver Person", @"2", @"Ann" ],
+		                @[ @"Trip is of Car", @"3", @"c1" ], @[ @"Trip had driver Person", @"3", @"Bob" ],
+		                @[ @"Trip is of Car", @"4", @"c2" ], @[ @"Trip had driver Person", @"4", @"Dee" ],
+		                @[ @"Trip is of Car", @"5", @"c1" ], @[ @"Trip had driver Person", @"5", @"Dee" ] ];
+	NSString *reason = nil;
+	XCTAssertNotNil([editor.populationEditor addInstanceOf:[[model objectTypeNamed:@"Person"] identifier] named:@"Cid"
+	                                                reason:&reason], @"%@", reason);
+	for (NSArray *each in given) {
+		NSArray *roles = [[facts objectForKey:each[0]] visibleRoles];
+		XCTAssertNotNil(([editor.populationEditor addFactOf:[[facts objectForKey:each[0]] identifier]
+		                                              named:@{ [roles[0] identifier]: each[1], [roles[1] identifier]: each[2] }
+		                                             reason:&reason]), @"%@ %@", each, reason);
+	}
+	ORMQueryPlanner *planner = [[ORMQueryPlanner alloc] initWithModel:model mapping:nil];
+	ORMPopulationStore *store = [[ORMPopulationStore alloc] initWithModel:model coreData:planner.coreData];
+	NSError *error = nil;
+	NSManagedObjectContext *context = [store newContextWithError:&error];
+	XCTAssertNotNil(context, @"%@", error);
+	ORMQueryInterpreter *interpreter = [[ORMQueryInterpreter alloc] initWithModel:[planner.coreData managedObjectModel]];
+
+	/* The rule's own rows: each alternative's, together, one column of
+	 * Car1. */
+	ORMQueryPlan *rule = [planner planForQuery:[self query:@"OwnerDrives" in:model]];
+	XCTAssertEqualObjects(rule.notes, @[], @"%@", [rule text]);
+	XCTAssertEqual([rule.variants count], 2u, @"%@", [rule text]);
+	XCTAssertEqualObjects([rule.columns valueForKey:@"title"], (@[ @"Person", @"Car1" ]));
+	NSArray *derived = @[ @"Ann c1", @"Bob c2", @"Dee c1" ];
+	ORMQueryResult *rows = [interpreter executePlan:rule inContext:context error:&error];
+	XCTAssertEqualObjects([self sorted:rows.rows], derived, @"%@ %@", [rule text], error);
+	ORMQueryPlan *again = [ORMQueryPlan planWithPropertyList:[rule propertyList] error:&error];
+	XCTAssertEqual([again.variants count], 2u, @"%@", error);
+	XCTAssertEqualObjects([self sorted:[interpreter executePlan:again inContext:context error:&error].rows], derived, @"%@", error);
+	XCTAssertNil([ORMQueryOData requestForPlan:rule coreData:planner.coreData error:&error], @"a union is not asked");
+	XCTAssertTrue([error.localizedDescription containsString:@"union"], @"%@", error);
+
+	/* Through it: the entered facts, or either alternative; with not,
+	 * none of them. */
+	NSDictionary *expected = @{ @"Drivers": @[ @"Ann", @"Bob", @"Dee" ], @"Idle": @[ @"Cid", @"Eve" ], @"DriverDrives": @[ @"3", @"4" ] };
+	for (NSString *name in @[ @"Drivers", @"Idle", @"DriverDrives" ]) {
+		ORMQueryPlan *plan = [planner planForQuery:[self query:name in:model]];
+		XCTAssertEqualObjects(plan.notes, @[], @"%@", name);
+		ORMQueryResult *result = [interpreter executePlan:plan inContext:context error:&error];
+		XCTAssertNotNil(result, @"%@ %@", name, error);
+		XCTAssertEqualObjects([self sorted:result.rows], [expected objectForKey:name], @"%@\n%@", name, [plan text]);
+		ORMQueryOData *odata = [ORMQueryOData requestForPlan:plan coreData:planner.coreData error:&error];
+		XCTAssertNotNil(odata, @"%@ %@", name, error);
+		XCTAssertEqualObjects([self sorted:[self rowsOf:odata over:context]], [expected objectForKey:name], @"%@\n%@", name,
+		                      [odata requestText]);
+	}
+}
+
 /* The same in a service (docs/RULES.md): a client's save is one change
  * set, and the service, before it saves it, works out what is derived and
  * checks the rules for what the change reaches (-[ODataService willSave],

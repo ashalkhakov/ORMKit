@@ -247,13 +247,46 @@ ORMThrough(ORMPlanPath *path, ORMPlanCondition *beyond)
 - (ORMQueryPlan *)planForQuery:(ORMQuery *)query
 {
 	/* Steps through derived fact types put as their derivations' paths
-	 * (docs/DERIVATION.md): an ordinary query after that. */
+	 * (docs/DERIVATION.md): an ordinary query after that; split where its
+	 * alternatives list the same node, a plan for each, the query's their
+	 * union (docs/QUERIES.md, Alternatives that list one node). */
 	NSMutableArray *expanding = [NSMutableArray array];
 	ORMModel *model = query.root.objectType.model;
-	ORMQuery *expanded = model != nil ? [query expandedInModel:model notes:expanding] : query;
-	if (expanded == nil) {
+	NSArray *variants = model != nil ? [query variantsInModel:model notes:expanding] : @[ query ];
+	if (variants == nil) {
 		return [ORMQueryPlan planReading:nil where:nil columns:@[] sorts:@[] notes:expanding];
 	}
+	if ([variants count] == 1) {
+		return [self planForExpanded:[variants firstObject]];
+	}
+	NSMutableArray *plans = [NSMutableArray array];
+	NSMutableArray *notes = [NSMutableArray arrayWithArray:expanding];
+	for (ORMQuery *variant in variants) {
+		ORMQueryPlan *plan = [self planForExpanded:variant];
+		for (NSString *note in plan.notes) {
+			if (![notes containsObject:note]) {
+				[notes addObject:note];
+			}
+		}
+		if (plan.entityName == nil) {
+			return [ORMQueryPlan planReading:nil where:nil columns:@[] sorts:@[] notes:notes];
+		}
+		if ([plans count] > 0 && ![[plan.columns valueForKey:@"title"] isEqualToArray:[[[plans firstObject] columns] valueForKey:@"title"]]) {
+			[notes addObject:@"Its alternatives list other columns, or in another order: it is not run."];
+			return [ORMQueryPlan planReading:nil where:nil columns:@[] sorts:@[] notes:notes];
+		}
+		[plans addObject:plan];
+	}
+	ORMQueryPlan *first = [plans firstObject];
+	ORMQueryPlan *together = [ORMQueryPlan planReading:first.entityName where:nil columns:first.columns sorts:@[] notes:notes];
+	together.variants = plans;
+	return together;
+}
+
+/* A query whose steps through derived fact types are put as their paths
+ * already, planned. */
+- (ORMQueryPlan *)planForExpanded:(ORMQuery *)expanded
+{
 	_query = expanded;
 	_notes = [NSMutableArray array];
 	_variables = 0;

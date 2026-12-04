@@ -1267,6 +1267,12 @@ ORMJSONCompare(id left, NSString *comparison, id right)
 
 + (instancetype)requestForPlan:(ORMQueryPlan *)plan model:(NSManagedObjectModel *)model error:(NSError **)error
 {
+	if ([plan.variants count] > 0) {
+		if (error != NULL) {
+			*error = ORMODataError(@"The plan is a union of alternatives, which a request does not ask yet.");
+		}
+		return nil;
+	}
 	ORMQueryOData *request = [[self alloc] init];
 	request->_plan = plan;
 	request->_managed = model;

@@ -198,6 +198,7 @@ identified (a name, a state, a country).
 | `+ is Professor` | a subtype link, from the supertype or from the subtype |
 | `Session + has Cinema` | a link fact type: from an objectifying type to a player of its fact, or back; planned as the objectified fact type's entity's relationship |
 | `City1` | a label: nodes of one object type with the same label are the same object |
+| `+ Car1 (shown) is owned by that Person` `+ or works at Garage` `+ keeps Car1 (shown)` | alternatives that list the same node (by its label): one column, the rows of each alternative together ([below](#alternatives-that-list-one-node)) |
 | `Country2 <> Country1` | a condition comparing two nodes of the same object type |
 | `Length = Kilometres2 - Kilometres1 > 100 (shown)` | a value node: computed from nodes before it, under the node it is for, listed and compared as a node is ([EXPRESSIONS.md](EXPRESSIONS.md)) |
 | `Previous = max(Moment2) for FillUp1` | an aggregate as a value node, for the node it is under or above: compared with (`+ was at Moment3 = Previous`), used in arithmetic |
@@ -284,6 +285,29 @@ On GNUstep, evaluating a subquery's bare key paths in memory needs
 gnustep-patches' `predicate-subquery` as revised on 2026-10-03. With it,
 they mean the fetched object's paths; before it, GNUstep evaluated them
 against the member.
+
+## Alternatives that list one node
+
+Alternatives that each list a node of the same label list one node, the
+object either reaches: "who drives a car: its owner, or whoever works at
+the garage it is kept at" lists each person and each car they drive, by
+one way or the other.
+
+```
+Person (shown)
+  + Car1 (shown) is owned by that Person
+  + or works at Garage
+    + keeps Car1 (shown)
+```
+
+Such a query is planned as one plan for each alternative, the other
+alternatives left out (`-[ORMQuery variantsInModel:notes:]`), and split
+again where an alternative has alternatives of its own that do the same.
+Each lists the same columns, in the same order; the query's plan is their
+union (`variants`): the interpreter reads each in turn, and gives each row
+once. A variant whose columns are not the others' is not run, with a note.
+A derivation rule may say a fact type so: its columns are the roles, one
+node of each label ([DERIVATION.md](DERIVATION.md#planning-through-one)).
 
 ## FORML
 
@@ -688,6 +712,9 @@ calculation of a node's values for each object of its root type, with its
 
 ## Not done yet
 
+- **A union of alternatives as a request:** a plan with variants
+  ([Alternatives that list one node](#alternatives-that-list-one-node)) is
+  run by the interpreter; `ORMQueryOData` refuses it, saying so.
 - **An absorbed object type met again out of scope:** its parts are
   compared only where both occurrences are in scope. Out of scope, the label
   is dropped, with a note.

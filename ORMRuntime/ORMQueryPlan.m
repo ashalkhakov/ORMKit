@@ -1330,6 +1330,17 @@ ORMBagValuesIn(ORMPlanCondition *condition, NSMutableArray *into)
 - (NSArray<NSArray<NSString *> *> *)trailsFromRead
 {
 	NSMutableSet *trails = [NSMutableSet set];
+	/* A union: what each variant reads. */
+	if ([_variants count] > 0) {
+		for (ORMQueryPlan *variant in _variants) {
+			NSArray *theirs = [variant trailsFromRead];
+			if (theirs == nil) {
+				return nil;
+			}
+			[trails addObjectsFromArray:theirs];
+		}
+		return [[trails allObjects] sortedArrayUsingFunction:ORMCompareTrails context:NULL];
+	}
 	/* Aggregates of bags of the object read: what each bag reads. */
 	NSMutableArray *bagged = [NSMutableArray array];
 	ORMBagValuesIn(self.condition, bagged);
@@ -1406,6 +1417,14 @@ ORMBagValuesIn(ORMPlanCondition *condition, NSMutableArray *into)
 
 - (BOOL)listsTheObjectRead
 {
+	if ([_variants count] > 0) {
+		for (ORMQueryPlan *variant in _variants) {
+			if (![variant listsTheObjectRead]) {
+				return NO;
+			}
+		}
+		return YES;
+	}
 	for (ORMPlanColumn *column in self.columns) {
 		if (column.value == nil && column.path.variable == nil && [column.path.keys count] == 0) {
 			return YES;
@@ -1450,6 +1469,13 @@ ORMBagValuesIn(ORMPlanCondition *condition, NSMutableArray *into)
 {
 	if (_entityName == nil) {
 		return @"read nothing";
+	}
+	if ([_variants count] > 0) {
+		NSMutableArray *each = [NSMutableArray array];
+		for (ORMQueryPlan *variant in _variants) {
+			[each addObject:[variant text]];
+		}
+		return [@"the rows of each, together:\n" stringByAppendingString:[each componentsJoinedByString:@"\nand\n"]];
 	}
 	NSMutableArray *lines = [NSMutableArray arrayWithArray:[_definitions valueForKey:@"description"]];
 	[lines addObject:[@"read " stringByAppendingString:_entityName]];
@@ -1677,6 +1703,9 @@ ORMConditionList(ORMPlanCondition *condition)
 		[list setObject:rowSorts forKey:@"rowSorts"];
 	}
 	[list setObject:_notes forKey:@"notes"];
+	if ([_variants count] > 0) {
+		[list setObject:[_variants valueForKey:@"propertyList"] forKey:@"variants"];
+	}
 	return list;
 }
 
@@ -2404,6 +2433,26 @@ ORMReplaceParameters(id list, id (^replace)(NSDictionary *parameter), BOOL *stop
 	ORMQueryPlan *plan = [self planReading:entity where:condition columns:columns sorts:sorts
 	                                 notes:[list objectForKey:@"notes"] ?: @[] definitions:definitions];
 	plan.rowSorts = rowSorts;
+	id variantList = [list objectForKey:@"variants"];
+	if (variantList != nil) {
+		if (![variantList isKindOfClass:[NSArray class]] || [variantList count] < 2) {
+			*reason = ORMPlanError(@"its variants are a list of two or more plans.");
+			return nil;
+		}
+		NSMutableArray *variants = [NSMutableArray array];
+		for (id item in variantList) {
+			ORMQueryPlan *variant = [self readPlan:item defined:visible error:reason];
+			if (variant == nil) {
+				return nil;
+			}
+			if ([variant.columns count] != [columns count]) {
+				*reason = ORMPlanError(@"its variants list its columns.");
+				return nil;
+			}
+			[variants addObject:variant];
+		}
+		plan.variants = variants;
+	}
 	return plan;
 }
 
