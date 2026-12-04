@@ -2274,20 +2274,25 @@ ORMFetchAsked(NSFetchRequest *fetch)
 @property (nonatomic) NSUInteger variant;
 @property (nonatomic, strong) NSMutableSet *given;
 @property (nonatomic, copy) NSArray<NSString *> *titles;
-/* A sorted union's: its rows sorted once all are read, and how many of
- * them are given. */
+/* A sorted union's: the order its variants' rows are merged in, each
+ * variant's rows read and not yet given, and the objects read since the
+ * last page. */
 @property (nonatomic, copy) NSArray<NSArray *> *sortColumns;
-@property (nonatomic, strong) NSMutableArray<NSArray *> *sorted;
-@property (nonatomic, copy) NSArray *sortedObjects;
-@property (nonatomic) NSUInteger taken;
+@property (nonatomic, strong) NSArray<NSMutableArray *> *pending;
+@property (nonatomic, strong) NSMutableOrderedSet *pendingObjects;
 @end
 
 @implementation ORMQueryCursor
 
 - (BOOL)atEnd
 {
-	if (self.variants != nil && self.sorted != nil) {
-		return self.taken >= [self.sorted count];
+	if (self.variants != nil && [self.sortColumns count] > 0) {
+		for (NSUInteger i = 0; i < [self.variants count]; i++) {
+			if ([[self.pending objectAtIndex:i] count] > 0 || ![[self.variants objectAtIndex:i] atEnd]) {
+				return NO;
+			}
+		}
+		return YES;
 	}
 	if (self.variants != nil) {
 		while (self.variant < [self.variants count] && [[self.variants objectAtIndex:self.variant] atEnd]) {
@@ -2324,36 +2329,44 @@ ORMFetchAsked(NSFetchRequest *fetch)
 	return [ORMQueryResult resultWithObjects:@[] columnTitles:self.titles rows:@[]];
 }
 
-/* A sorted union's next page: all its variants' rows read first, none
- * twice, and sorted (as a page reader sorts them); its objects with the
- * first page. */
+/* A sorted union's next page: its variants' rows merged, each variant's
+ * in the union's order already, the least first, none twice; a variant
+ * read a page at a time, as its rows are taken. */
 - (ORMQueryResult *)nextSortedVariantPage:(NSUInteger)size error:(NSError **)error
 {
-	if (self.sorted == nil) {
-		NSMutableArray *rows = [NSMutableArray array];
-		NSMutableOrderedSet *objects = [NSMutableOrderedSet orderedSet];
-		while (![self atEnd]) {
-			ORMQueryResult *page = [[self.variants objectAtIndex:self.variant] nextPage:256 error:error];
-			if (page == nil) {
-				return nil;
-			}
-			[objects addObjectsFromArray:page.objects];
-			for (NSArray *row in page.rows) {
-				if (![self.given containsObject:row]) {
-					[self.given addObject:row];
-					[rows addObject:row];
+	size = MAX(size, (NSUInteger)1);
+	NSMutableArray *rows = [NSMutableArray array];
+	while ([rows count] < size) {
+		NSArray *least = nil;
+		NSMutableArray *from = nil;
+		for (NSUInteger i = 0; i < [self.variants count]; i++) {
+			NSMutableArray *waiting = [self.pending objectAtIndex:i];
+			ORMQueryCursor *variant = [self.variants objectAtIndex:i];
+			while ([waiting count] == 0 && ![variant atEnd]) {
+				ORMQueryResult *page = [variant nextPage:size error:error];
+				if (page == nil) {
+					return nil;
 				}
+				[self.pendingObjects addObjectsFromArray:page.objects];
+				[waiting addObjectsFromArray:page.rows];
+			}
+			NSArray *head = [waiting firstObject];
+			if (head != nil && (least == nil || ORMCompareRowsBy(head, least, self.sortColumns) == NSOrderedAscending)) {
+				least = head;
+				from = waiting;
 			}
 		}
-		ORMSortRows(rows, self.sortColumns);
-		self.sorted = rows;
-		self.sortedObjects = [objects array];
-		self.taken = 0;
+		if (least == nil) {
+			break;
+		}
+		[from removeObjectAtIndex:0];
+		if (![self.given containsObject:least]) {
+			[self.given addObject:least];
+			[rows addObject:least];
+		}
 	}
-	NSUInteger end = MIN(self.taken + MAX(size, (NSUInteger)1), [self.sorted count]);
-	NSArray *rows = [self.sorted subarrayWithRange:NSMakeRange(self.taken, end - self.taken)];
-	NSArray *objects = self.taken == 0 ? self.sortedObjects : @[];
-	self.taken = end;
+	NSArray *objects = [self.pendingObjects array];
+	[self.pendingObjects removeAllObjects];
 	return [ORMQueryResult resultWithObjects:objects columnTitles:self.titles rows:rows];
 }
 
@@ -2461,6 +2474,12 @@ ORMHasNoParameters(ORMQueryPlan *plan, NSError **error)
 		cursor.given = [NSMutableSet set];
 		cursor.titles = [plan.columns valueForKey:@"title"];
 		cursor.sortColumns = [plan rowSortColumns];
+		NSMutableArray *pending = [NSMutableArray array];
+		for (NSUInteger i = 0; i < [cursors count]; i++) {
+			[pending addObject:[NSMutableArray array]];
+		}
+		cursor.pending = pending;
+		cursor.pendingObjects = [NSMutableOrderedSet orderedSet];
 		return cursor;
 	}
 	ORMPlanRun *run = [self runOf:plan bindings:@{} equal:@[] inContext:context reads:[NSMutableDictionary dictionary]
@@ -2711,21 +2730,10 @@ ORMPredicateLiteral(id value)
 	return text;
 }
 
-/* Why a union (docs/QUERIES.md, Alternatives that list one node) is not
- * asked of one object, nor said as one predicate. */
-static NSString * const ORMUnionNotOneObject =
-	@"it is a union of alternatives, which is not asked of one object yet";
-
 /* A run of the plan as one object is asked it: prepared, nothing fetched;
  * nil, and why, where a bag or a join needs a store. */
 - (ORMPlanRun *)runAskingOneObject:(ORMQueryPlan *)plan reason:(NSString **)reason
 {
-	if ([plan.variants count] > 0) {
-		if (reason != NULL) {
-			*reason = ORMUnionNotOneObject;
-		}
-		return nil;
-	}
 	ORMPlanRun *run = [[ORMPlanRun alloc] init];
 	run.interpreter = self;
 	run.plan = plan;
@@ -2746,24 +2754,53 @@ static NSString * const ORMUnionNotOneObject =
 
 - (BOOL)asksOfOneObject:(ORMQueryPlan *)plan reason:(NSString **)reason
 {
-	return [self runAskingOneObject:plan reason:reason] != nil;
+	/* A union (docs/QUERIES.md, Alternatives that list one node): where
+	 * each variant is. */
+	for (ORMQueryPlan *variant in plan.variants) {
+		if (![self asksOfOneObject:variant reason:reason]) {
+			return NO;
+		}
+	}
+	return [plan.variants count] > 0 || [self runAskingOneObject:plan reason:reason] != nil;
 }
 
 - (BOOL)plan:(ORMQueryPlan *)plan holdsOf:(id)object
 {
+	/* A union: where a variant of the object's entity does. */
+	if ([plan.variants count] > 0) {
+		for (ORMQueryPlan *variant in plan.variants) {
+			NSEntityDescription *entity = [[[[object entity] managedObjectModel] entitiesByName] objectForKey:variant.entityName];
+			if (entity != nil && [[object entity] isKindOfEntity:entity] && [self plan:variant holdsOf:object]) {
+				return YES;
+			}
+		}
+		return NO;
+	}
 	ORMPlanRun *run = [self runAskingOneObject:plan reason:NULL];
 	return run != nil && (plan.condition == nil || [run holds:plan.condition object:object bindings:@{}]);
 }
 
 - (NSPredicate *)predicateForPlan:(ORMQueryPlan *)plan reason:(NSString **)reason
 {
-	/* A union's condition is its variants', which no one predicate says
-	 * yet; its own is none. */
+	/* A union: any variant's, each reading what it does (else asked of the
+	 * object: -plan:holdsOf:). */
 	if ([plan.variants count] > 0) {
-		if (reason != NULL) {
-			*reason = ORMUnionNotOneObject;
+		NSMutableArray *each = [NSMutableArray array];
+		for (ORMQueryPlan *variant in plan.variants) {
+			if (![variant.entityName isEqualToString:plan.entityName ?: @""]) {
+				if (reason != NULL) {
+					*reason = [NSString stringWithFormat:@"an alternative reads %@ only, which one predicate does not say",
+					                                     variant.entityName];
+				}
+				return nil;
+			}
+			NSPredicate *predicate = [self predicateForPlan:variant reason:reason];
+			if (predicate == nil) {
+				return nil;
+			}
+			[each addObject:predicate];
 		}
-		return nil;
+		return [NSCompoundPredicate orPredicateWithSubpredicates:each];
 	}
 	ORMPlanRun *run = [[ORMPlanRun alloc] init];
 	run.interpreter = self;

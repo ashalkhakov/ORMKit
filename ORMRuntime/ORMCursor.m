@@ -288,10 +288,10 @@ ORMCompareOwnedRows(NSArray *a, NSArray *b, void *context)
 	return ORMCompareRows([a lastObject], [b lastObject], context);
 }
 
-void
-ORMSortRows(NSMutableArray<NSArray *> *rows, NSArray<NSArray *> *sortColumns)
+NSComparisonResult
+ORMCompareRowsBy(NSArray *a, NSArray *b, NSArray<NSArray *> *sortColumns)
 {
-	[rows sortUsingFunction:ORMCompareRows context:(__bridge void *)sortColumns];
+	return (NSComparisonResult)ORMCompareRows(a, b, (__bridge void *)sortColumns);
 }
 
 /* The next size of the sorted rows, with their objects. */

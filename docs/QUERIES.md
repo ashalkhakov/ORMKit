@@ -305,9 +305,17 @@ alternatives left out (`-[ORMQuery variantsInModel:notes:]`), and split
 again where an alternative has alternatives of its own that do the same.
 Each lists the same columns, in the same order; the query's plan is their
 union (`variants`): the interpreter reads each in turn, and gives each row
-once; where the query sorts, the union's rows are sorted once all are read
-(`rowSorts`, by column). A variant whose columns are not the others' is not
-run, with a note.
+once. Where the query sorts, each variant's rows come in the union's
+order (`rowSorts`, by column; a variant sorted otherwise sorts its own by
+them), and the cursor merges them a page at a time, the least row first.
+A variant whose columns are not the others' is not run, with a note; nor
+one whose entity is apart from the others' (the union reads the one each
+is, or inherits).
+
+Asked of one object (a constraint's rule, [RULES.md](RULES.md)), a union
+holds where any variant does: its predicate is theirs, or'd, where each
+reads the union's entity; else it is asked in memory, each variant of the
+object's entity.
 A derivation rule may say a fact type so: its columns are the roles, one
 node of each label ([DERIVATION.md](DERIVATION.md#planning-through-one)).
 
@@ -716,10 +724,8 @@ calculation of a node's values for each object of its root type, with its
 
 - **A union of alternatives as a request:** a plan with variants
   ([Alternatives that list one node](#alternatives-that-list-one-node)) is
-  run by the interpreter; `ORMQueryOData` refuses it, saying so. Nor is
-  one asked of one object, or said as one predicate (a constraint's rule,
-  a calculation's check): its own condition is none, so it is refused, and
-  the rule listed as not checked.
+  run by the interpreter; `ORMQueryOData` refuses it, saying so. A
+  calculation whose query is one is listed as not checked.
 - **An absorbed object type met again out of scope:** its parts are
   compared only where both occurrences are in scope. Out of scope, the label
   is dropped, with a note.

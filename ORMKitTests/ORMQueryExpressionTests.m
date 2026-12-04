@@ -1538,14 +1538,24 @@
 	XCTAssertEqualObjects(order, descending, @"%@", error);
 	XCTAssertEqual([[ORMQueryPlan planWithPropertyList:[sorted propertyList] error:NULL].rowSorts count], 1u);
 
-	/* A union is not asked of one object (a constraint's, as a predicate)
-	 * yet: its own condition is none, and every object would meet it. */
+	/* A union asked of one object (a constraint's): one predicate, any
+	 * variant's; or asked in memory, where a variant does. Ann owns a car,
+	 * Dee works where one is kept, Cid neither. */
 	ORMQueryPlan *noCar = [planner planForQuery:[self query:@"NoCar" in:model]];
 	XCTAssertEqual([noCar.variants count], 2u, @"%@", [noCar text]);
 	NSString *notOne = nil;
-	XCTAssertNil([interpreter predicateForPlan:noCar reason:&notOne]);
-	XCTAssertTrue([notOne containsString:@"union"], @"%@", notOne);
-	XCTAssertFalse([interpreter asksOfOneObject:noCar reason:NULL]);
+	NSPredicate *predicate = [interpreter predicateForPlan:noCar reason:&notOne];
+	XCTAssertNotNil(predicate, @"%@", notOne);
+	XCTAssertTrue([interpreter asksOfOneObject:noCar reason:&notOne], @"%@", notOne);
+	NSMutableDictionary *people = [NSMutableDictionary dictionary];
+	for (NSManagedObject *person in [context executeFetchRequest:[NSFetchRequest fetchRequestWithEntityName:@"Person"] error:NULL]) {
+		[people setObject:person forKey:[person valueForKey:@"name"]];
+	}
+	for (NSString *name in @[ @"Ann", @"Bob", @"Cid", @"Dee", @"Eve" ]) {
+		BOOL breaks = ![@[ @"Cid", @"Eve" ] containsObject:name];
+		XCTAssertEqual([predicate evaluateWithObject:people[name]], breaks, @"%@ %@", name, predicate);
+		XCTAssertEqual([interpreter plan:noCar holdsOf:people[name]], breaks, @"%@", name);
+	}
 
 	/* Through it: the entered facts, or either alternative; with not,
 	 * none of them. */
