@@ -349,6 +349,297 @@ ORMCompareRowsBy(NSArray *a, NSArray *b, NSArray<NSArray *> *sortColumns)
 
 @end
 
+#pragma mark A union
+
+/* Whether the row has none at each of the columns. */
+static BOOL
+ORMRowHasNoneAt(NSArray *row, NSIndexSet *columns)
+{
+	for (NSUInteger i = [columns firstIndex]; i != NSNotFound; i = [columns indexGreaterThanIndex:i]) {
+		if (i < [row count] && [row objectAtIndex:i] != [NSNull null]) {
+			return NO;
+		}
+	}
+	return YES;
+}
+
+/* The row's values but those at the columns. */
+static NSArray *
+ORMRowWithout(NSArray *row, NSIndexSet *columns)
+{
+	NSMutableArray *rest = [NSMutableArray array];
+	for (NSUInteger i = 0; i < [row count]; i++) {
+		if (![columns containsIndex:i]) {
+			[rest addObject:[row objectAtIndex:i]];
+		}
+	}
+	return rest;
+}
+
+NSArray<NSArray *> *
+ORMOuterRows(NSArray<NSArray *> *rows, NSIndexSet *outer)
+{
+	NSMutableSet *reached = [NSMutableSet set];
+	for (NSArray *row in rows) {
+		if (!ORMRowHasNoneAt(row, outer)) {
+			[reached addObject:ORMRowWithout(row, outer)];
+		}
+	}
+	NSMutableArray *kept = [NSMutableArray array];
+	for (NSArray *row in rows) {
+		if (!ORMRowHasNoneAt(row, outer) || ![reached containsObject:ORMRowWithout(row, outer)]) {
+			[kept addObject:row];
+		}
+	}
+	return kept;
+}
+
+/* Two rows in the order given as the context (ORMCompareRowsBy). */
+static NSInteger
+ORMCompareRowsInOrder(id a, id b, void *context)
+{
+	return ORMCompareRows(a, b, context);
+}
+
+@implementation ORMUnionReader
+{
+	NSArray<id<ORMPageSource>> *_variants;
+	NSArray<NSString *> *_titles;
+	NSArray<NSArray *> *_sortColumns;
+	NSIndexSet *_outerColumns;
+	/* The rows given so far; not sorted, the variant being read. */
+	NSMutableSet *_given;
+	NSUInteger _variant;
+	/* Sorted: each variant's rows read and not yet given, and the objects
+	 * read since the last page. */
+	NSArray<NSMutableArray *> *_pending;
+	NSMutableOrderedSet *_pendingObjects;
+	/* Under a maybe: its rows with none at the outer columns held, the
+	 * other columns of those with some, and whether the held ones are
+	 * given. Sorted, all its rows, and how many are given. */
+	NSMutableArray<NSArray *> *_held;
+	NSMutableSet *_heldKeys;
+	NSMutableSet *_reached;
+	BOOL _flushed;
+	NSArray<NSArray *> *_drained;
+	NSArray *_drainedObjects;
+	NSUInteger _taken;
+}
+
+- (instancetype)initWithVariants:(NSArray<id<ORMPageSource>> *)variants
+                    columnTitles:(NSArray<NSString *> *)titles
+                     sortColumns:(NSArray<NSArray *> *)sortColumns
+                    outerColumns:(NSIndexSet *)outerColumns
+{
+	if ((self = [super init])) {
+		_variants = [variants copy];
+		_titles = [titles copy];
+		_sortColumns = [sortColumns copy] ?: @[];
+		_outerColumns = [outerColumns count] > 0 ? [outerColumns copy] : nil;
+		_given = [NSMutableSet set];
+		NSMutableArray *pending = [NSMutableArray array];
+		for (NSUInteger i = 0; i < [variants count]; i++) {
+			[pending addObject:[NSMutableArray array]];
+		}
+		_pending = pending;
+		_pendingObjects = [NSMutableOrderedSet orderedSet];
+		_held = [NSMutableArray array];
+		_heldKeys = [NSMutableSet set];
+		_reached = [NSMutableSet set];
+	}
+	return self;
+}
+
+/* Whether the union gives the row now: not given before; under a maybe,
+ * one with none at the outer columns held till its variants are read. */
+- (BOOL)admits:(NSArray *)row
+{
+	if (_outerColumns != nil) {
+		NSArray *key = ORMRowWithout(row, _outerColumns);
+		if (ORMRowHasNoneAt(row, _outerColumns)) {
+			if (![_reached containsObject:key] && ![_heldKeys containsObject:key]) {
+				[_heldKeys addObject:key];
+				[_held addObject:row];
+			}
+			return NO;
+		}
+		[_reached addObject:key];
+	}
+	if ([_given containsObject:row]) {
+		return NO;
+	}
+	[_given addObject:row];
+	return YES;
+}
+
+/* The rows held that no row with some reached, once the variants are read. */
+- (NSArray<NSArray *> *)flushHeld
+{
+	NSMutableArray *rows = [NSMutableArray array];
+	for (NSArray *row in _held) {
+		if (![_reached containsObject:ORMRowWithout(row, _outerColumns)] && ![_given containsObject:row]) {
+			[_given addObject:row];
+			[rows addObject:row];
+		}
+	}
+	[_held removeAllObjects];
+	_flushed = YES;
+	return rows;
+}
+
+/* Whether each variant is read to its end, the one being read moved on. */
+- (BOOL)variantsDone
+{
+	while (_variant < [_variants count] && [[_variants objectAtIndex:_variant] atEnd]) {
+		_variant++;
+	}
+	return _variant >= [_variants count];
+}
+
+- (BOOL)atEnd
+{
+	if (_outerColumns != nil && [_sortColumns count] > 0) {
+		return _drained != nil && _taken >= [_drained count];
+	}
+	if ([_sortColumns count] > 0) {
+		for (NSUInteger i = 0; i < [_variants count]; i++) {
+			if ([[_pending objectAtIndex:i] count] > 0 || ![[_variants objectAtIndex:i] atEnd]) {
+				return NO;
+			}
+		}
+		return YES;
+	}
+	return [self variantsDone] && (_outerColumns == nil || _flushed);
+}
+
+- (void)nextPage:(NSUInteger)size completion:(void (^)(ORMQueryResult *page, NSError *error))completion
+{
+	size = MAX(size, (NSUInteger)1);
+	if ([_sortColumns count] > 0 && _outerColumns != nil) {
+		if (_drained != nil) {
+			completion([self drainedPage:size], nil);
+		} else {
+			[self drain:[NSMutableArray array] objects:[NSMutableOrderedSet orderedSet] size:size completion:completion];
+		}
+	} else if ([_sortColumns count] > 0) {
+		[self merge:[NSMutableArray array] size:size completion:completion];
+	} else {
+		[self nextInTurn:size completion:completion];
+	}
+}
+
+/* Not sorted: the next page of the variant being read, the rows given
+ * before left out; at the end, the rows held. */
+- (void)nextInTurn:(NSUInteger)size completion:(void (^)(ORMQueryResult *page, NSError *error))completion
+{
+	if ([self variantsDone]) {
+		NSArray *rows = _outerColumns != nil && !_flushed ? [self flushHeld] : @[];
+		completion([ORMQueryResult resultWithObjects:@[] columnTitles:_titles rows:rows], nil);
+		return;
+	}
+	[[_variants objectAtIndex:_variant] nextPage:size completion:^(ORMQueryResult *page, NSError *error) {
+		if (page == nil) {
+			completion(nil, error);
+			return;
+		}
+		NSMutableArray *rows = [NSMutableArray array];
+		for (NSArray *row in page.rows) {
+			if ([self admits:row]) {
+				[rows addObject:row];
+			}
+		}
+		if ([page.objects count] > 0 || [rows count] > 0) {
+			completion([ORMQueryResult resultWithObjects:page.objects columnTitles:self->_titles rows:rows], nil);
+		} else {
+			[self nextInTurn:size completion:completion];
+		}
+	}];
+}
+
+/* Sorted: the variants' rows merged, the least first, none twice, until
+ * the page is full or they end; a variant whose rows are all taken read
+ * on first. */
+- (void)merge:(NSMutableArray *)rows size:(NSUInteger)size completion:(void (^)(ORMQueryResult *page, NSError *error))completion
+{
+	while ([rows count] < size) {
+		NSArray *least = nil;
+		NSMutableArray *from = nil;
+		for (NSUInteger i = 0; i < [_variants count]; i++) {
+			NSMutableArray *waiting = [_pending objectAtIndex:i];
+			id<ORMPageSource> variant = [_variants objectAtIndex:i];
+			if ([waiting count] == 0 && ![variant atEnd]) {
+				[variant nextPage:size completion:^(ORMQueryResult *page, NSError *error) {
+					if (page == nil) {
+						completion(nil, error);
+						return;
+					}
+					[self->_pendingObjects addObjectsFromArray:page.objects];
+					[waiting addObjectsFromArray:page.rows];
+					[self merge:rows size:size completion:completion];
+				}];
+				return;
+			}
+			NSArray *head = [waiting firstObject];
+			if (head != nil && (least == nil || ORMCompareRowsBy(head, least, _sortColumns) == NSOrderedAscending)) {
+				least = head;
+				from = waiting;
+			}
+		}
+		if (least == nil) {
+			break;
+		}
+		[from removeObjectAtIndex:0];
+		if (![_given containsObject:least]) {
+			[_given addObject:least];
+			[rows addObject:least];
+		}
+	}
+	NSArray *objects = [_pendingObjects array];
+	[_pendingObjects removeAllObjects];
+	completion([ORMQueryResult resultWithObjects:objects columnTitles:_titles rows:rows], nil);
+}
+
+/* Sorted under a maybe: all its rows read first (a row held may be given
+ * only at the end), then sorted, and the first page given. */
+- (void)drain:(NSMutableArray *)rows
+      objects:(NSMutableOrderedSet *)objects
+         size:(NSUInteger)size
+   completion:(void (^)(ORMQueryResult *page, NSError *error))completion
+{
+	if ([self variantsDone]) {
+		[rows addObjectsFromArray:[self flushHeld]];
+		_drained = [rows sortedArrayUsingFunction:ORMCompareRowsInOrder context:(__bridge void *)_sortColumns];
+		_drainedObjects = [objects array];
+		_taken = 0;
+		completion([self drainedPage:size], nil);
+		return;
+	}
+	[[_variants objectAtIndex:_variant] nextPage:256 completion:^(ORMQueryResult *page, NSError *error) {
+		if (page == nil) {
+			completion(nil, error);
+			return;
+		}
+		[objects addObjectsFromArray:page.objects];
+		for (NSArray *row in page.rows) {
+			if ([self admits:row]) {
+				[rows addObject:row];
+			}
+		}
+		[self drain:rows objects:objects size:size completion:completion];
+	}];
+}
+
+- (ORMQueryResult *)drainedPage:(NSUInteger)size
+{
+	NSUInteger end = MIN(_taken + size, [_drained count]);
+	NSArray *rows = [_drained subarrayWithRange:NSMakeRange(_taken, end - _taken)];
+	NSArray *objects = _taken == 0 ? _drainedObjects : @[];
+	_taken = end;
+	return [ORMQueryResult resultWithObjects:objects columnTitles:_titles rows:rows];
+}
+
+@end
+
 @implementation ORMSeek
 {
 	/* For each part of the order, whether its value can be nothing. */

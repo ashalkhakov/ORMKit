@@ -1217,6 +1217,86 @@
 	}];
 }
 
+/* The names of the people whose derived cars (at target) have the car. */
+static NSArray *
+ORMDriversOf(NSManagedObject *car, NSDictionary *made, NSString *target)
+{
+	NSMutableArray *drivers = [NSMutableArray array];
+	for (NSString *name in @[ @"Ann", @"Dee", @"Eve" ]) {
+		if ([[made[name] valueForKey:target] containsObject:car]) {
+			[drivers addObject:name];
+		}
+	}
+	return drivers;
+}
+
+/* A fact type derived by alternatives and stored: who drives a car, its
+ * owner or whoever works at the garage it is kept at, worked out at save;
+ * the car moved to another garage, its drivers with it. */
+- (void)testAFactTypeDerivedByAlternativesIsStored
+{
+	ORMEditor *editor = [self newEditor];
+	NSString *text = @"Person(.name) is an entity type.\n"
+	                 @"Car(.reg) is an entity type.\n"
+	                 @"Garage(.name) is an entity type.\n"
+	                 @"Car is owned by Person\n"
+	                 @"Each Car is owned by exactly one Person.\n"
+	                 @"Car is kept at Garage / Garage keeps Car\n"
+	                 @"Each Car is kept at at most one Garage.\n"
+	                 @"Person works at Garage\n"
+	                 @"Person drives Car\n"
+	                 @"** By query OwnerDrives.\n"
+	                 @"\n"
+	                 @"Query OwnerDrives:\n"
+	                 @"Derivation of \"Person drives Car\":\n"
+	                 @"Person (shown)\n"
+	                 @"  + Car1 (shown) is owned by that Person\n"
+	                 @"  + or works at Garage\n"
+	                 @"    + keeps Car1 (shown)\n"
+	                 @"\n";
+	NSArray *failures = nil;
+	XCTAssertTrue([[[ORMSentenceEditor alloc] initWithEditor:editor] addFromText:text failures:&failures], @"%@", failures);
+	ORMValidationGenerator *generator = [[ORMValidationGenerator alloc] initWithModel:editor.model mapping:nil name:@"Drive"];
+	NSData *data = [[[generator files] objectForKey:@"Drive.ormplans"] dataUsingEncoding:NSUTF8StringEncoding];
+	id list = data != nil ? [NSPropertyListSerialization propertyListWithData:data options:0 format:NULL error:NULL] : nil;
+	NSError *error = nil;
+	ORMTables *tables = [ORMTables tablesWithPropertyList:list error:&error];
+	XCTAssertNotNil(tables, @"%@", error);
+	XCTAssertEqual([tables.derivations count], 1u, @"%@", generator.notes);
+	ORMStoredDerivation *derivation = [tables.derivations firstObject];
+	XCTAssertEqual([derivation.plan.variants count], 2u, @"%@", [derivation.plan text]);
+	NSString *target = derivation.target;
+	ORMQueryPlanner *planner = [[ORMQueryPlanner alloc] initWithModel:editor.model mapping:nil];
+	NSManagedObjectContext *context = [[[ORMPopulationStore alloc] initWithModel:editor.model coreData:planner.coreData]
+		newContextWithError:&error];
+	XCTAssertNotNil(context, @"%@", error);
+	ORMSaveHook *hook = [[ORMSaveHook alloc] initWithTables:tables];
+	[context performBlockAndWait:^{
+		NSMutableDictionary *made = [NSMutableDictionary dictionary];
+		for (NSArray *each in @[ @[ @"Person", @"name", @"Ann" ], @[ @"Person", @"name", @"Dee" ], @[ @"Person", @"name", @"Eve" ],
+		                         @[ @"Garage", @"name", @"g1" ], @[ @"Garage", @"name", @"g2" ], @[ @"Car", @"reg", @"c1" ] ]) {
+			NSManagedObject *object = [NSEntityDescription insertNewObjectForEntityForName:each[0] inManagedObjectContext:context];
+			[object setValue:each[2] forKey:each[1]];
+			[made setObject:object forKey:each[2]];
+		}
+		NSManagedObject *c1 = made[@"c1"];
+		[c1 setValue:made[@"Ann"] forKey:@"person"];
+		[c1 setValue:made[@"g1"] forKey:@"garage"];
+		[[made[@"Dee"] mutableSetValueForKey:@"garages"] addObject:made[@"g1"]];
+		[[made[@"Eve"] mutableSetValueForKey:@"garages"] addObject:made[@"g2"]];
+		NSError *derived = nil;
+		XCTAssertTrue([hook deriveInContext:context changed:[NSMutableSet setWithSet:[context insertedObjects]] error:&derived],
+		              @"%@", derived);
+		XCTAssertEqualObjects(ORMDriversOf(c1, made, target), (@[ @"Ann", @"Dee" ]), @"%@ %@", target, [derivation.plan text]);
+		XCTAssertTrue([context save:&derived], @"%@", derived);
+		/* Kept at g2 now: Eve drives it, Dee no longer. */
+		[c1 setValue:made[@"g2"] forKey:@"garage"];
+		XCTAssertTrue([hook deriveInContext:context changed:[NSMutableSet setWithSet:[context updatedObjects]] error:&derived],
+		              @"%@", derived);
+		XCTAssertEqualObjects(ORMDriversOf(c1, made, target), (@[ @"Ann", @"Eve" ]), @"%@", target);
+	}];
+}
+
 /* The one before stored on a subtype of the vehicle's records: a change
  * reaches the vehicle's records, a repair among them, which is no root of
  * it (nor has the property). A way back on through a fill-up's own
@@ -1490,6 +1570,15 @@
 	                 @"    + keeps Car1\n"
 	                 @"    + or services Car1\n"
 	                 @"\n"
+	                 @"Query DrivenCars:\n"
+	                 @"Person (shown, descending)\n"
+	                 @"  + drives Car (shown)\n"
+	                 @"\n"
+	                 @"Query OwnersDriving:\n"
+	                 @"Person (shown)\n"
+	                 @"  + drives Car\n"
+	                 @"  + Car2 is owned by that Person\n"
+	                 @"\n"
 	                 @"Query DriverDrives:\n"
 	                 @"It is impossible that:\n"
 	                 @"Trip (shown)\n"
@@ -1542,8 +1631,12 @@
 	ORMQueryPlan *again = [ORMQueryPlan planWithPropertyList:[rule propertyList] error:&error];
 	XCTAssertEqual([again.variants count], 2u, @"%@", error);
 	XCTAssertEqualObjects([self sorted:[interpreter executePlan:again inContext:context error:&error].rows], derived, @"%@", error);
-	XCTAssertNil([ORMQueryOData requestForPlan:rule coreData:planner.coreData error:&error], @"a union is not asked");
-	XCTAssertTrue([error.localizedDescription containsString:@"union"], @"%@", error);
+	/* Over OData: a request for each alternative, their rows together. */
+	ORMQueryOData *asked = [ORMQueryOData requestForPlan:rule coreData:planner.coreData error:&error];
+	XCTAssertNotNil(asked, @"%@", error);
+	XCTAssertTrue([asked isComplete], @"%@", asked.notes);
+	XCTAssertTrue([[asked requestText] containsString:@"alternative 2:"], @"%@", [asked requestText]);
+	XCTAssertEqualObjects([self sorted:[self rowsOf:asked over:context]], derived, @"%@", [asked requestText]);
 
 	/* A union sorted: its rows, all read, in order; a page at a time too. */
 	ORMQueryPlan *sorted = [planner planForQuery:[self query:@"Sorted" in:model]];
@@ -1563,6 +1656,12 @@
 	}
 	XCTAssertEqualObjects(order, descending, @"%@", error);
 	XCTAssertEqual([[ORMQueryPlan planWithPropertyList:[sorted propertyList] error:NULL].rowSorts count], 1u);
+	ORMQueryOData *sortedAsked = [ORMQueryOData requestForPlan:sorted coreData:planner.coreData error:&error];
+	[order removeAllObjects];
+	for (NSArray *row in [self rowsOf:sortedAsked over:context]) {
+		[order addObject:[row componentsJoinedByString:@" "]];
+	}
+	XCTAssertEqualObjects(order, descending, @"%@ %@", [sortedAsked requestText], error);
 
 	/* A union asked of one object (a constraint's): one predicate, any
 	 * variant's; or asked in memory, where a variant does. Ann owns a car,
@@ -1633,6 +1732,42 @@
 		[paged addObjectsFromArray:[pages nextPage:1 error:&error].rows];
 	}
 	XCTAssertEqualObjects([self sorted:paged], outer, @"%@", error);
+	ORMQueryOData *maybeAsked = [ORMQueryOData requestForPlan:maybeCar coreData:planner.coreData error:&error];
+	XCTAssertEqualObjects([self sorted:[self rowsOf:maybeAsked over:context]], outer, @"%@ %@", [maybeAsked requestText],
+	                      error);
+
+	/* Through it, what is past it listed, or beside steps it is and-ed
+	 * with: a query for the entered facts and one for each alternative,
+	 * their rows together, sorted; asked a page at a time too. */
+	ORMQueryPlan *driven = [planner planForQuery:[self query:@"DrivenCars" in:model]];
+	XCTAssertEqualObjects(driven.notes, @[], @"%@", [driven text]);
+	XCTAssertEqual([driven.variants count], 3u, @"%@", [driven text]);
+	NSArray *drivenRows = @[ @"Ann c1", @"Ann c2", @"Bob c2", @"Dee c1" ];
+	[order removeAllObjects];
+	for (NSArray *row in [interpreter executePlan:driven inContext:context error:&error].rows) {
+		[order addObject:[row componentsJoinedByString:@" "]];
+	}
+	XCTAssertEqualObjects([order subarrayWithRange:NSMakeRange(0, MIN([order count], 2u))], (@[ @"Dee c1", @"Bob c2" ]),
+	                      @"%@ %@", [driven text], error);
+	XCTAssertEqualObjects([order sortedArrayUsingSelector:@selector(compare:)], drivenRows, @"%@", [driven text]);
+	cursor = [interpreter cursorForPlan:driven inContext:context error:&error];
+	[paged removeAllObjects];
+	while (cursor != nil && ![cursor atEnd]) {
+		[paged addObjectsFromArray:[cursor nextPage:1 error:&error].rows];
+	}
+	XCTAssertEqualObjects([self sorted:paged], drivenRows, @"%@", error);
+	ORMQueryOData *drivenAsked = [ORMQueryOData requestForPlan:driven coreData:planner.coreData error:&error];
+	[order removeAllObjects];
+	for (NSArray *row in [self rowsOf:drivenAsked over:context]) {
+		[order addObject:[row componentsJoinedByString:@" "]];
+	}
+	XCTAssertEqualObjects([order subarrayWithRange:NSMakeRange(0, MIN([order count], 2u))], (@[ @"Dee c1", @"Bob c2" ]),
+	                      @"%@ %@", [drivenAsked requestText], error);
+	XCTAssertEqualObjects([order sortedArrayUsingSelector:@selector(compare:)], drivenRows, @"%@", [drivenAsked requestText]);
+	ORMQueryPlan *owners = [planner planForQuery:[self query:@"OwnersDriving" in:model]];
+	XCTAssertEqualObjects(owners.notes, @[], @"%@", [owners text]);
+	XCTAssertEqualObjects([self sorted:[interpreter executePlan:owners inContext:context error:&error].rows],
+	                      (@[ @"Ann", @"Bob" ]), @"%@ %@", [owners text], error);
 
 	/* Through it: the entered facts, or either alternative; with not,
 	 * none of them. */

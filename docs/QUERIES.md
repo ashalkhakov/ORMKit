@@ -305,7 +305,9 @@ alternatives left out (`-[ORMQuery variantsInModel:notes:]`), and split
 again where an alternative has alternatives of its own that do the same.
 Each lists the same columns, in the same order; the query's plan is their
 union (`variants`): the interpreter reads each in turn, and gives each row
-once. Where the query sorts, each variant's rows come in the union's
+once. Over OData it is a request for each variant (`ORMQueryOData`), their
+rows put together the same way: both cursors read their variants through
+one `ORMUnionReader` (ORMCursor.h). Where the query sorts, each variant's rows come in the union's
 order (`rowSorts`, by column; a variant sorted otherwise sorts its own by
 them), and the cursor merges them a page at a time, the least row first.
 A variant whose columns are not the others' is not run, with a note; nor
@@ -742,9 +744,6 @@ calculation of a node's values for each object of its root type, with its
 
 ## Not done yet
 
-- **A union of alternatives as a request:** a plan with variants
-  ([Alternatives that list one node](#alternatives-that-list-one-node)) is
-  run by the interpreter; `ORMQueryOData` refuses it, saying so.
 - **An absorbed object type met again out of scope:** its parts are
   compared only where both occurrences are in scope. Out of scope, the label
   is dropped, with a note.

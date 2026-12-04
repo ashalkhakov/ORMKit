@@ -181,6 +181,11 @@ ORMQueryAggregateNames(void)
  * query itself where there is none, nil (and why in notes) where a step
  * cannot be. */
 + (ORMStoredQuery *)expansionOf:(ORMStoredQuery *)stored model:(ORMModel *)model notes:(NSMutableArray<NSString *> *)notes;
+/* The same, the steps of kept gone through as they are. */
++ (ORMStoredQuery *)expansionOf:(ORMStoredQuery *)stored
+                          model:(ORMModel *)model
+                          notes:(NSMutableArray<NSString *> *)notes
+                           kept:(NSSet<NSString *> *)kept;
 - (ORMQueryNode *)nodeOf:(ORMQueryPart *)part type:(ORMObjectType *)type role:(ORMRole *)role model:(ORMModel *)model;
 - (ORMQueryStep *)stepOf:(ORMQueryPart *)part parent:(ORMQueryNode *)parent model:(ORMModel *)model;
 - (void)collect:(ORMQueryNode *)node into:(NSMutableArray *)nodes;
@@ -1838,6 +1843,84 @@ ORMExpandAlternativesStep(ORMQueryPart *step, ORMFactType *fact, NSArray<ORMStor
 	return nil;
 }
 
+/* Whether a step through a fact type derived by alternatives is gone
+ * through by a query of its own for each (ORMExpansionsOf), not in place
+ * (ORMExpandAlternativesStep): plainly, on a plain way down, where what is
+ * past it is listed or sorted, or it is beside steps it is and-ed with. */
+static BOOL
+ORMSplitsAtStep(ORMQueryPart *step, ORMFactType *fact)
+{
+	ORMQueryPart *from = [step parent];
+	if (ORMStepKind(step) != nil || [ORMQualifiedStepsAbove(step) count] > 0) {
+		return NO;
+	}
+	for (ORMQueryPart *part in [step tree]) {
+		if (part.projected != nil || part.sort != nil) {
+			return YES;
+		}
+	}
+	return [[from steps] count] > 1 && !ORMCombinesWithOr(from);
+}
+
+/* The query with its steps through derived fact types put as their rules'
+ * paths: one query, or one for each alternative of a rule a step goes
+ * through as ORMSplitsAtStep says (and one more for the facts entered of a
+ * fact type partly derived), their rows the query's together. The steps of
+ * kept are gone through as they are. nil, and why in the notes, where it
+ * cannot be. */
+static NSArray<ORMStoredQuery *> *
+ORMExpansionsOf(ORMStoredQuery *stored, ORMModel *model, NSMutableArray<NSString *> *notes, NSUInteger depth,
+                NSSet<NSString *> *kept)
+{
+	for (ORMQueryPart *step in [stored.root tree]) {
+		ORMFactType *fact = step.isStep && ![kept containsObject:step.identifier] ? [model elementWithId:step.ref] : nil;
+		if (![fact isKindOfClass:[ORMFactType class]] || !fact.isDerived || [fact derivationRule].isStored) {
+			continue;
+		}
+		NSString *unplain = nil;
+		ORMStoredQuery *rule = ORMDerivationQuery(fact, model, &unplain);
+		NSArray *rules = rule != nil ? ORMAlternativeRules(rule, fact) : nil;
+		if (rules == nil || !ORMSplitsAtStep(step, fact)) {
+			continue;
+		}
+		if (depth > 16) {
+			[notes addObject:[NSString stringWithFormat:@"\"%@\" is derived through itself, which queries do not run.",
+			                                            [fact displayText]]];
+			return nil;
+		}
+		NSMutableArray *expansions = [NSMutableArray array];
+		if ([fact derivationRule].isPartial) {
+			NSArray *entered = ORMExpansionsOf(stored, model, notes, depth + 1, [kept setByAddingObject:step.identifier]);
+			if (entered == nil) {
+				return nil;
+			}
+			[expansions addObjectsFromArray:entered];
+		}
+		for (NSUInteger i = 0; i < [rules count]; i++) {
+			ORMStoredQuery *one = [stored copy];
+			ORMQueryPart *at = nil;
+			for (ORMQueryPart *each in [one.root tree]) {
+				at = [each.identifier isEqualToString:step.identifier] ? each : at;
+			}
+			ORMStoredQuery *alternative = [rules objectAtIndex:i];
+			NSString *why = ORMExpandStep(at, fact, [ORMQuery queryOf:alternative model:model], alternative,
+			                              1000 * (depth + 1) + i, model);
+			if (why != nil) {
+				[notes addObject:why];
+				return nil;
+			}
+			NSArray *theirs = ORMExpansionsOf(one, model, notes, depth + 1, kept);
+			if (theirs == nil) {
+				return nil;
+			}
+			[expansions addObjectsFromArray:theirs];
+		}
+		return expansions;
+	}
+	ORMStoredQuery *expanded = [ORMQuery expansionOf:stored model:model notes:notes kept:kept];
+	return expanded != nil ? @[ expanded ] : nil;
+}
+
 /* The model's stored form of the query: by its id, or a derivation read
  * from NORMA's rule again; nil for none. */
 - (ORMStoredQuery *)storedInModel:(ORMModel *)model
@@ -1867,20 +1950,26 @@ ORMExpandAlternativesStep(ORMQueryPart *step, ORMFactType *fact, NSArray<ORMStor
 	if (stored == nil) {
 		return @[ self ];
 	}
-	ORMStoredQuery *expanded = [ORMQuery expansionOf:stored model:model notes:notes];
-	if (expanded == nil) {
+	NSArray *expansions = ORMExpansionsOf(stored, model, notes, 0, [NSSet set]);
+	if (expansions == nil) {
 		return nil;
 	}
-	ORMStoredQuery *separated = [expanded copy];
-	if (ORMSeparateAlternativeLabels(separated.root)) {
-		expanded = separated;
-	}
-	NSString *blocked = nil;
+	NSMutableArray *variants = [NSMutableArray array];
 	NSString *outer = nil;
-	NSArray *variants = ORMUnionVariants(expanded, &blocked, &outer);
-	if (variants == nil) {
-		[notes addObject:blocked];
-		return nil;
+	ORMStoredQuery *expanded = nil;
+	for (ORMStoredQuery *each in expansions) {
+		expanded = each;
+		ORMStoredQuery *separated = [expanded copy];
+		if (ORMSeparateAlternativeLabels(separated.root)) {
+			expanded = separated;
+		}
+		NSString *blocked = nil;
+		NSArray *theirs = ORMUnionVariants(expanded, &blocked, &outer);
+		if (theirs == nil) {
+			[notes addObject:blocked];
+			return nil;
+		}
+		[variants addObjectsFromArray:theirs];
 	}
 	if (outerJoin != NULL) {
 		*outerJoin = [variants count] > 1 ? outer : nil;
@@ -1910,10 +1999,18 @@ ORMExpandAlternativesStep(ORMQueryPart *step, ORMFactType *fact, NSArray<ORMStor
 
 + (ORMStoredQuery *)expansionOf:(ORMStoredQuery *)stored model:(ORMModel *)model notes:(NSMutableArray<NSString *> *)notes
 {
+	return [self expansionOf:stored model:model notes:notes kept:[NSSet set]];
+}
+
++ (ORMStoredQuery *)expansionOf:(ORMStoredQuery *)stored
+                          model:(ORMModel *)model
+                          notes:(NSMutableArray<NSString *> *)notes
+                           kept:(NSSet<NSString *> *)given
+{
 	ORMStoredQuery *copy = nil;
 	/* The steps through a partly derived fact type kept for its facts
 	 * entered: gone through as they are. */
-	NSMutableSet *kept = [NSMutableSet set];
+	NSMutableSet *kept = [NSMutableSet setWithSet:given];
 	for (NSUInteger round = 1;; round++) {
 		ORMQueryPart *step = nil;
 		ORMFactType *fact = nil;

@@ -62,8 +62,15 @@ typedef void (^ORMBindRead)(NSArray *values, void (^done)(id answer, NSError *er
  * by their own order. */
 NSComparisonResult ORMCompareRowsBy(NSArray *a, NSArray *b, NSArray<NSArray *> *sortColumns);
 
+/* What gives pages of a plan's rows: a page reader, a cursor of the
+ * interpreter's or of an OData request's. */
+@protocol ORMPageSource <NSObject>
+- (void)nextPage:(NSUInteger)size completion:(void (^)(ORMQueryResult *page, NSError *error))completion;
+@property (nonatomic, readonly) BOOL atEnd;
+@end
+
 /* Pages of the input's objects and their rows, no tuple twice. */
-@interface ORMPageReader : NSObject
+@interface ORMPageReader : NSObject <ORMPageSource>
 - (instancetype)initWithInput:(id<ORMCursor>)input
                     evaluator:(id<ORMBatchEvaluator>)evaluator
                  columnTitles:(NSArray<NSString *> *)titles;
@@ -86,6 +93,25 @@ NSComparisonResult ORMCompareRowsBy(NSArray *a, NSArray *b, NSArray<NSArray *> *
  * size of them, with their objects. Empty by default. */
 @property (nonatomic, copy) NSArray<NSArray *> *sortColumns;
 @end
+
+/* A union's pages (-[ORMQueryPlan variants]), however its variants are
+ * read: their rows together, none twice. Not sorted, a variant's after
+ * another's; sorted (-[ORMQueryPlan rowSortColumns]), their rows merged,
+ * each variant's in the union's order already, a page of each read as its
+ * rows are taken. Under a maybe (-[ORMQueryPlan outerColumns]), a row with
+ * none at those columns is given only where no variant finds some for the
+ * others, so at the end; sorted, all its rows are read first. A page's
+ * objects are those its variants read for it. */
+@interface ORMUnionReader : NSObject <ORMPageSource>
+- (instancetype)initWithVariants:(NSArray<id<ORMPageSource>> *)variants
+                    columnTitles:(NSArray<NSString *> *)titles
+                     sortColumns:(NSArray<NSArray *> *)sortColumns
+                    outerColumns:(NSIndexSet *)outerColumns;
+@end
+
+/* A union under a maybe's rows, all of them: those with none at the outer
+ * columns only where no row with the other columns the same has some. */
+NSArray<NSArray *> *ORMOuterRows(NSArray<NSArray *> *rows, NSIndexSet *outer);
 
 /* The order a Scan reads in, made total by the entity's key, and where its
  * next batch starts: after the last object read, by its values in that
