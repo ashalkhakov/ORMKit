@@ -128,6 +128,9 @@ ORMThrough(ORMPlanPath *path, ORMPlanCondition *beyond)
 	return ORMHoldsOfNothing(beyond) ? ORMAllOf(@[ [ORMPlanCondition notNull:path], beyond ]) : beyond;
 }
 
+static NSArray<ORMPlanSort *> *ORMSortsByColumn(ORMQueryPlan *plan, NSArray<NSArray *> *order);
+static NSIndexSet *ORMColumnsUnder(NSString *stepId, ORMQuery *variant, ORMQueryPlan *plan);
+
 @implementation ORMQueryPlanner
 {
 	ORMQueryPlaces *_places;
@@ -252,7 +255,8 @@ ORMThrough(ORMPlanPath *path, ORMPlanCondition *beyond)
 	 * union (docs/QUERIES.md, Alternatives that list one node). */
 	NSMutableArray *expanding = [NSMutableArray array];
 	ORMModel *model = query.root.objectType.model;
-	NSArray *variants = model != nil ? [query variantsInModel:model notes:expanding] : @[ query ];
+	NSString *outer = nil;
+	NSArray *variants = model != nil ? [query variantsInModel:model notes:expanding outerJoin:&outer] : @[ query ];
 	if (variants == nil) {
 		return [ORMQueryPlan planReading:nil where:nil columns:@[] sorts:@[] notes:expanding];
 	}
@@ -293,10 +297,39 @@ ORMThrough(ORMPlanPath *path, ORMPlanCondition *beyond)
 	ORMQueryPlan *together = [ORMQueryPlan planReading:read.name where:nil columns:first.columns sorts:@[] notes:notes];
 	together.variants = plans;
 	together.rowSorts = [self rowSortsOfVariants:variants plans:plans];
+	if (outer != nil) {
+		/* Under a maybe: the columns of what is under it, the same in each. */
+		NSIndexSet *under = nil;
+		for (NSUInteger i = 0; i < [variants count]; i++) {
+			NSIndexSet *theirs = ORMColumnsUnder(outer, [variants objectAtIndex:i], [plans objectAtIndex:i]);
+			if ([theirs count] == 0 || (under != nil && ![under isEqualToIndexSet:theirs])) {
+				[notes addObject:@"Its alternatives under a maybe list other columns: it is not run."];
+				return [ORMQueryPlan planReading:nil where:nil columns:@[] sorts:@[] notes:notes];
+			}
+			under = theirs;
+		}
+		together.outerColumns = under;
+	}
 	return together;
 }
 
-static NSArray<ORMPlanSort *> *ORMSortsByColumn(ORMQueryPlan *plan, NSArray<NSArray *> *order);
+/* The plan's columns of the variant's nodes under the step. */
+static NSIndexSet *
+ORMColumnsUnder(NSString *stepId, ORMQuery *variant, ORMQueryPlan *plan)
+{
+	NSMutableIndexSet *under = [NSMutableIndexSet indexSet];
+	for (ORMQueryNode *node in [variant nodes]) {
+		BOOL below = NO;
+		for (ORMQueryStep *step = node.step; step != nil && !below; step = step.parent.step) {
+			below = [step.identifier isEqualToString:stepId];
+		}
+		NSUInteger column = below ? [[plan.columns valueForKey:@"nodeId"] indexOfObject:node.identifier] : NSNotFound;
+		if (column != NSNotFound) {
+			[under addIndex:column];
+		}
+	}
+	return under;
+}
 
 /* A variant's sorted columns, in its nodes' order: @[ column index,
  * ascending ] each. */

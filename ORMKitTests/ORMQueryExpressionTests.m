@@ -1429,6 +1429,7 @@
 	                 @"Car is kept at Garage / Garage keeps Car\n"
 	                 @"Each Car is kept at at most one Garage.\n"
 	                 @"Person works at Garage\n"
+	                 @"Garage services Car\n"
 	                 @"Person drives Car\n"
 	                 @"+ A car's owner drives it, and whoever works where it is kept; the others are entered.\n"
 	                 @"Trip(.nr) is of Car\n"
@@ -1471,6 +1472,24 @@
 	                 @"  + or is kept at Garage\n"
 	                 @"    + Person1 (shown) works at that Garage\n"
 	                 @"\n"
+	                 @"Query MaybeCar:\n"
+	                 @"Person (shown)\n"
+	                 @"  + maybe works at Garage\n"
+	                 @"    + keeps Car1 (shown)\n"
+	                 @"    + or services Car1 (shown)\n"
+	                 @"\n"
+	                 @"Query Serviced:\n"
+	                 @"Person (shown)\n"
+	                 @"  + works at Garage\n"
+	                 @"    + keeps Car1\n"
+	                 @"    + or services Car1\n"
+	                 @"\n"
+	                 @"Query NotCar:\n"
+	                 @"Person (shown)\n"
+	                 @"  + not works at Garage\n"
+	                 @"    + keeps Car1\n"
+	                 @"    + or services Car1\n"
+	                 @"\n"
 	                 @"Query DriverDrives:\n"
 	                 @"It is impossible that:\n"
 	                 @"Trip (shown)\n"
@@ -1489,7 +1508,7 @@
 	 * where Dee works; Eve works at g2, which keeps none; Cid none of it. */
 	NSArray *given = @[ @[ @"Car is owned by Person", @"c1", @"Ann" ], @[ @"Car is owned by Person", @"c2", @"Bob" ],
 		                @[ @"Car is kept at Garage", @"c1", @"g1" ], @[ @"Person works at Garage", @"Dee", @"g1" ],
-		                @[ @"Person works at Garage", @"Eve", @"g2" ], @[ @"Person drives Car", @"Ann", @"c2" ],
+		                @[ @"Person works at Garage", @"Eve", @"g2" ], @[ @"Garage services Car", @"g2", @"c2" ], @[ @"Person drives Car", @"Ann", @"c2" ],
 		                @[ @"Trip is of Car", @"1", @"c1" ], @[ @"Trip had driver Person", @"1", @"Ann" ],
 		                @[ @"Trip is of Car", @"2", @"c2" ], @[ @"Trip had driver Person", @"2", @"Ann" ],
 		                @[ @"Trip is of Car", @"3", @"c1" ], @[ @"Trip had driver Person", @"3", @"Bob" ],
@@ -1581,6 +1600,39 @@
 	for (NSString *unchecked in [checker unchecked]) {
 		XCTAssertFalse([unchecked hasPrefix:@"Driver:"], @"%@", unchecked);
 	}
+
+	/* Alternatives that say a node of one label, not listed: a car each
+	 * finds, not one car of both (Eve's garage services one, keeps none). */
+	ORMQueryPlan *serviced = [planner planForQuery:[self query:@"Serviced" in:model]];
+	XCTAssertEqualObjects([self sorted:[interpreter executePlan:serviced inContext:context error:&error].rows],
+	                      (@[ @"Dee", @"Eve" ]), @"%@", [serviced text]);
+	/* Alternatives under a not: none of them, not split. Under a maybe: a
+	 * union whose rows with no car are those of the people no alternative
+	 * finds one for; read whole, a page at a time, and read back. */
+	ORMQueryPlan *notCar = [planner planForQuery:[self query:@"NotCar" in:model]];
+	XCTAssertEqual([notCar.variants count], 0u, @"%@", [notCar text]);
+	XCTAssertEqualObjects([self sorted:[interpreter executePlan:notCar inContext:context error:&error].rows],
+	                      (@[ @"Ann", @"Bob", @"Cid" ]), @"%@", [notCar text]);
+	for (NSArray *each in @[ @[ serviced, @[ @"Dee", @"Eve" ] ], @[ notCar, @[ @"Ann", @"Bob", @"Cid" ] ] ]) {
+		ORMQueryOData *odata = [ORMQueryOData requestForPlan:each[0] coreData:planner.coreData error:&error];
+		XCTAssertNotNil(odata, @"%@", error);
+		XCTAssertEqualObjects([self sorted:[self rowsOf:odata over:context]], each[1], @"%@", [odata requestText]);
+	}
+	ORMQueryPlan *maybeCar = [planner planForQuery:[self query:@"MaybeCar" in:model]];
+	XCTAssertEqualObjects(maybeCar.notes, @[]);
+	XCTAssertEqual([maybeCar.variants count], 2u, @"%@", [maybeCar text]);
+	XCTAssertEqualObjects(maybeCar.outerColumns, [NSIndexSet indexSetWithIndex:1], @"%@", [maybeCar text]);
+	NSArray *outer = @[ @"Ann <null>", @"Bob <null>", @"Cid <null>", @"Dee c1", @"Eve c2" ];
+	XCTAssertEqualObjects([self sorted:[interpreter executePlan:maybeCar inContext:context error:&error].rows], outer,
+	                      @"%@", [maybeCar text]);
+	ORMQueryPlan *readBack = [ORMQueryPlan planWithPropertyList:[maybeCar propertyList] error:&error];
+	XCTAssertEqualObjects(readBack.outerColumns, maybeCar.outerColumns, @"%@", error);
+	ORMQueryCursor *pages = [interpreter cursorForPlan:readBack inContext:context error:&error];
+	NSMutableArray *paged = [NSMutableArray array];
+	while (pages != nil && ![pages atEnd]) {
+		[paged addObjectsFromArray:[pages nextPage:1 error:&error].rows];
+	}
+	XCTAssertEqualObjects([self sorted:paged], outer, @"%@", error);
 
 	/* Through it: the entered facts, or either alternative; with not,
 	 * none of them. */

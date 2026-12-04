@@ -1504,13 +1504,121 @@ ORMUnionKeysUnder(ORMQueryPart *part)
 	return keys;
 }
 
+/* What a step says beyond going on to its node: nil for nothing (and),
+ * else its operator ("Not", "Maybe"), or "Count" for a count or an
+ * aggregate. */
+static NSString *
+ORMStepKind(ORMQueryPart *step)
+{
+	NSString *kind = nil;
+	for (NSString *key in ORMStepQualifiers()) {
+		id value = [step valueForKey:key];
+		if (value == nil || ([key isEqualToString:@"operatorName"] && [value isEqualToString:@"And"])) {
+			continue;
+		}
+		kind = [key isEqualToString:@"operatorName"] && ![value isEqualToString:@"Or"] ? value : kind ?: @"Count";
+	}
+	return kind;
+}
+
+/* The steps on the way from the root down to the part that say more than
+ * and (ORMStepKind). */
+static NSArray<ORMQueryPart *> *
+ORMQualifiedStepsAbove(ORMQueryPart *part)
+{
+	NSMutableArray *steps = [NSMutableArray array];
+	for (ORMQueryPart *at = part; at != nil; at = [at parent]) {
+		if (at.isStep && ORMStepKind(at) != nil) {
+			[steps insertObject:at atIndex:0];
+		}
+	}
+	return steps;
+}
+
+/* A node's object type and label, what makes two nodes one object; nil
+ * for one with no label. */
+static NSString *
+ORMLabelKey(ORMQueryPart *part)
+{
+	return !part.isStep && [part.label length] > 0 ? [NSString stringWithFormat:@"%@ %@", part.ref ?: @"", part.label] : nil;
+}
+
+/* Alternatives that say a node of the same label, which no node but theirs
+ * has: an object each finds, not one object of them all ("works at a
+ * garage that keeps or services a car"). Each alternative's its own label,
+ * where the alternatives do not list it on the way down plain steps (where
+ * they do, the query's rows are theirs together: ORMUnionVariants).
+ * Whether any was. */
+static BOOL
+ORMSeparateAlternativeLabels(ORMQueryPart *tree)
+{
+	BOOL changed = NO;
+	for (ORMQueryPart *part in [tree tree]) {
+		if (part.isStep || !ORMCombinesWithOr(part) || [[part steps] count] < 2) {
+			continue;
+		}
+		NSArray *qualified = ORMQualifiedStepsAbove(part);
+		BOOL unlisted = [[qualified valueForKey:@"operatorName"] containsObject:@"Not"];
+		/* Each label key's alternatives, and whether one lists it. */
+		NSCountedSet *seen = [[NSCountedSet alloc] init];
+		NSMutableSet *listed = [NSMutableSet set];
+		NSMutableSet *inside = [NSMutableSet set];
+		for (ORMQueryPart *step in [part steps]) {
+			NSMutableSet *keys = [NSMutableSet set];
+			for (ORMQueryPart *each in [step tree]) {
+				NSString *key = ORMLabelKey(each);
+				if (key != nil) {
+					[keys addObject:key];
+					[inside addObject:[NSValue valueWithNonretainedObject:each]];
+					if (!unlisted && [each.projected isEqualToString:@"true"]) {
+						[listed addObject:key];
+					}
+				}
+			}
+			for (NSString *key in keys) {
+				[seen addObject:key];
+			}
+		}
+		/* Those another node outside the alternatives has too are that
+		 * node's object, met again. */
+		NSMutableSet *outside = [NSMutableSet set];
+		for (ORMQueryPart *each in [tree tree]) {
+			NSString *key = ORMLabelKey(each);
+			if (key != nil && ![inside containsObject:[NSValue valueWithNonretainedObject:each]]) {
+				[outside addObject:key];
+			}
+		}
+		NSUInteger i = 0;
+		for (ORMQueryPart *step in [part steps]) {
+			i++;
+			for (ORMQueryPart *each in [step tree]) {
+				NSString *key = ORMLabelKey(each);
+				if (key != nil && [seen countForObject:key] > 1 && ![outside containsObject:key] && ![listed containsObject:key]) {
+					each.label = [NSString stringWithFormat:@"%@ (or %lu)", each.label, (unsigned long)i];
+					changed = YES;
+				}
+			}
+		}
+	}
+	return changed;
+}
+
 /* The first node whose steps are alternatives that list the same node (of
- * its object type, by its label) in two of them; nil for none. */
+ * its object type, by its label) in two of them: their rows together are
+ * the query's. Under a not, nothing is listed, and they are not. Under one
+ * maybe, outer is that step's id: an object's row with none of what is
+ * under it is the query's only where no alternative has one with some
+ * (-[ORMQueryPlan outerColumns]). Under more, or a count, blocked says
+ * why. nil for none. */
 static ORMQueryPart *
-ORMUnionNode(ORMQueryPart *tree)
+ORMUnionNode(ORMQueryPart *tree, NSString **blocked, NSString **outer)
 {
 	for (ORMQueryPart *part in [tree tree]) {
 		if (part.isStep || !ORMCombinesWithOr(part) || [[part steps] count] < 2) {
+			continue;
+		}
+		NSArray *qualified = ORMQualifiedStepsAbove(part);
+		if ([[qualified valueForKey:@"operatorName"] containsObject:@"Not"]) {
 			continue;
 		}
 		NSCountedSet *seen = [[NSCountedSet alloc] init];
@@ -1520,9 +1628,18 @@ ORMUnionNode(ORMQueryPart *tree)
 			}
 		}
 		for (NSString *key in seen) {
-			if ([seen countForObject:key] > 1) {
-				return part;
+			if ([seen countForObject:key] < 2) {
+				continue;
 			}
+			ORMQueryPart *maybe = [qualified firstObject];
+			if ([qualified count] > 1 || (maybe != nil && ![ORMStepKind(maybe) isEqualToString:@"Maybe"])) {
+				*blocked = @"Its alternatives list one node under more than one maybe, or a count, which is not run yet.";
+				return nil;
+			}
+			if (maybe != nil) {
+				*outer = maybe.identifier;
+			}
+			return part;
 		}
 	}
 	return nil;
@@ -1585,9 +1702,20 @@ ORMKeepCalculated(ORMStoredQuery *variant, ORMStoredQuery *query)
  * such alternatives too; its rows are theirs, together (docs/QUERIES.md,
  * Alternatives that list one node). The query alone where it has none. */
 static NSArray<ORMStoredQuery *> *
-ORMUnionVariants(ORMStoredQuery *query)
+ORMUnionVariants(ORMStoredQuery *query, NSString **blocked, NSString **outer)
 {
-	ORMQueryPart *at = ORMUnionNode(query.root);
+	NSString *maybe = nil;
+	ORMQueryPart *at = ORMUnionNode(query.root, blocked, &maybe);
+	if (maybe != nil) {
+		if (*outer != nil && ![*outer isEqualToString:maybe]) {
+			*blocked = @"Its alternatives list one node under maybes apart, which is not run yet.";
+			return nil;
+		}
+		*outer = maybe;
+	}
+	if (*blocked != nil) {
+		return nil;
+	}
 	if (at == nil) {
 		return @[ query ];
 	}
@@ -1605,7 +1733,11 @@ ORMUnionVariants(ORMStoredQuery *query)
 		}
 		node.combine = nil;
 		ORMKeepCalculated(one, query);
-		[variants addObjectsFromArray:ORMUnionVariants(one)];
+		NSArray *split = ORMUnionVariants(one, blocked, outer);
+		if (split == nil) {
+			return nil;
+		}
+		[variants addObjectsFromArray:split];
 	}
 	return variants;
 }
@@ -1618,7 +1750,13 @@ ORMUnionVariants(ORMStoredQuery *query)
 static NSArray<ORMStoredQuery *> *
 ORMAlternativeRules(ORMStoredQuery *rule, ORMFactType *fact)
 {
-	NSArray *variants = ORMUnionVariants(rule);
+	NSString *blocked = nil;
+	NSString *outer = nil;
+	NSArray *variants = ORMUnionVariants(rule, &blocked, &outer);
+	if (outer != nil) {
+		/* A rule's rows are its facts: none under a maybe is none. */
+		return nil;
+	}
 	if ([variants count] < 2) {
 		return nil;
 	}
@@ -1718,6 +1856,13 @@ ORMExpandAlternativesStep(ORMQueryPart *step, ORMFactType *fact, NSArray<ORMStor
 
 - (NSArray<ORMQuery *> *)variantsInModel:(ORMModel *)model notes:(NSMutableArray<NSString *> *)notes
 {
+	return [self variantsInModel:model notes:notes outerJoin:NULL];
+}
+
+- (NSArray<ORMQuery *> *)variantsInModel:(ORMModel *)model
+                                   notes:(NSMutableArray<NSString *> *)notes
+                               outerJoin:(NSString **)outerJoin
+{
 	ORMStoredQuery *stored = [self storedInModel:model];
 	if (stored == nil) {
 		return @[ self ];
@@ -1726,7 +1871,20 @@ ORMExpandAlternativesStep(ORMQueryPart *step, ORMFactType *fact, NSArray<ORMStor
 	if (expanded == nil) {
 		return nil;
 	}
-	NSArray *variants = ORMUnionVariants(expanded);
+	ORMStoredQuery *separated = [expanded copy];
+	if (ORMSeparateAlternativeLabels(separated.root)) {
+		expanded = separated;
+	}
+	NSString *blocked = nil;
+	NSString *outer = nil;
+	NSArray *variants = ORMUnionVariants(expanded, &blocked, &outer);
+	if (variants == nil) {
+		[notes addObject:blocked];
+		return nil;
+	}
+	if (outerJoin != NULL) {
+		*outerJoin = [variants count] > 1 ? outer : nil;
+	}
 	if ([variants count] == 1) {
 		return @[ expanded == stored ? self : [ORMQuery queryOf:expanded model:model] ];
 	}

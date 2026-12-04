@@ -398,6 +398,11 @@ typedef NS_ENUM(NSInteger, ORMPlanConditionKind) {
  * first's. nil for a plan that is no union. Set once, as the planner makes
  * the plan. */
 @property (nonatomic, copy) NSArray<ORMQueryPlan *> *variants;
+/* A union of alternatives under a maybe: the columns of what is under it.
+ * A row with none of them (an outer join's none) is the union's only where
+ * no variant gives a row with some and the other columns the same. nil for
+ * none. */
+@property (nonatomic, copy) NSIndexSet *outerColumns;
 
 /* The plan as a property list, and read back: nil, and why, for one that
  * is no plan, names what no Core Data model can (a name that is no

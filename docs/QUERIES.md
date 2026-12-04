@@ -312,6 +312,19 @@ A variant whose columns are not the others' is not run, with a note; nor
 one whose entity is apart from the others' (the union reads the one each
 is, or inherits).
 
+Only alternatives reached through plain steps are split so. Under a not,
+nothing is listed, and they are not. Under one maybe, the union's columns
+of what is under it are its `outerColumns`: a row with none of them (the
+outer join's none) is given only where no variant gives a row with some
+and the other columns the same, so it waits till the variants are read.
+Under more than one maybe, or a count, the query is not run, with a note.
+
+Alternatives that say a node of one label without listing it (or under a
+not) each find their own: "works at a garage that keeps or services a
+car" is any car of either, not one car both find. Each alternative's node
+gets its own label before the query is planned, unless a node outside the
+alternatives has that label too: then it is that node's object, met again.
+
 Asked of one object (a constraint's rule, [RULES.md](RULES.md)), a union
 holds where any variant does: its predicate is theirs, or'd, where each
 reads the union's entity; else it is asked in memory, each variant of the

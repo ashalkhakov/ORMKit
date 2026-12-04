@@ -254,6 +254,12 @@ typedef NS_ENUM(NSInteger, ORMQuerySort) {
  * list one node). The expanded query alone where it has none; nil, and
  * why in the notes, where it cannot be expanded. */
 - (NSArray<ORMQuery *> *)variantsInModel:(ORMModel *)model notes:(NSMutableArray<NSString *> *)notes;
+/* The same; where the alternatives are under a maybe, outerJoin its step's
+ * id: an object's row with none of what is under it is the query's only
+ * where no variant gives one with some. */
+- (NSArray<ORMQuery *> *)variantsInModel:(ORMModel *)model
+                                   notes:(NSMutableArray<NSString *> *)notes
+                               outerJoin:(NSString **)outerJoin;
 /* The roles a query can go on through from a node of the type: those it
  * and its supertypes play, its subtype links included, its reference mode
  * not (a condition on the node compares its identifier). */
