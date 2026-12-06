@@ -1829,6 +1829,9 @@ static NSString *const ORMEvents = @"Vehicle is an entity type.\n"
 	                         in:xforms] count], 1u);
 	NSDictionary *required = [document requiredElements];
 	XCTAssertNotNil([required objectForKey:@"contact/contactName"], @"the contact is the customer's: %@", required);
+	ORMForm *table = [ORMForm formWithPropertyList:[document tablePropertyList] error:NULL];
+	XCTAssertTrue([table elementNamed:@"contact/contactName"].required, @"the table says the same");
+	XCTAssertTrue([table elementNamed:@"contact/shippingAddress/addressLines"].required, @"where an address is entered at all");
 	NSXMLNode *lines = [[self nodes:@"//*[local-name()='bind'][@ref='contact/shippingAddress/addressLines']" in:xforms] firstObject];
 	XCTAssertEqualObjects([self attribute:@"required" of:lines], @"(../* != '')", @"an address entered at all has its lines");
 	/* Its other constraints bound too, from within its group: an address
@@ -1848,6 +1851,8 @@ static NSString *const ORMEvents = @"Vehicle is an entity type.\n"
 	NSXMLNode *city = [[self nodes:@"//*[local-name()='bind'][@ref='contact/shippingAddress/city']" in:xforms] firstObject];
 	XCTAssertEqualObjects([self attribute:@"required" of:city], @"((../../../contact/shippingAddress/postCode = '') and ../* != '')",
 	                      @"%@", [xforms XMLStringWithOptions:NSXMLNodePrettyPrint]);
+	table = [ORMForm formWithPropertyList:[document tablePropertyList] error:NULL];
+	XCTAssertFalse([table elementNamed:@"contact/shippingAddress/city"].required, @"needed only where no post code is");
 	XCTAssertFalse([[document.checkedWhereSubmitted componentsJoinedByString:@"\n"] rangeOfString:@"City"].location != NSNotFound, @"%@", document.checkedWhereSubmitted);
 
 	ORMForm *form = [ORMForm formWithPropertyList:[document tablePropertyList] error:NULL];
@@ -1898,6 +1903,59 @@ static NSString *const ORMEvents = @"Vehicle is an entity type.\n"
 		nested = [value isKindOfClass:[NSDictionary class]] ? value : nested;
 	}
 	XCTAssertTrue([[nested allValues] containsObject:@"Ann's Garage"], @"%@", post.body);
+}
+
+/* A fact type's note (// …) is the hint of each element entered for it,
+ * and an element says whether it must be entered. */
+- (void)testAnElementsHintIsItsFactTypesNote
+{
+	NSString *text = [ORMEvents stringByReplacingOccurrencesOfString:@"Event was at Moment\n"
+	                                                      withString:@"// When it happened, on the clock where it did.\nEvent was at Moment\n"];
+	text = [text stringByReplacingOccurrencesOfString:@"Event is of Vehicle\n"
+	                                       withString:@"Remark is a value type.\nPortable data type: Text: Variable Length\n"
+	                                                  @"Event has Remark\nEach Event has at most one Remark.\n"
+	                                                  @"Source is a value type.\nPortable data type: Text: Variable Length\n"
+	                                                  @"// The file it was imported from.\n"
+	                                                  @"Event came from Source\nEach Event came from at most one Source.\n"
+	                                                  @"Event is of Vehicle\n"];
+	text = [text stringByReplacingOccurrencesOfString:@"  + was at Moment (entered)\n"
+	                                       withString:@"  + was at Moment (entered)\n  + has Remark (entered)\n  + came from Source (shown)\n"];
+	ORMEditor *editor = [self editorOf:text];
+	ORMFormDocument *document = [self form:@"RecordEvent" of:editor];
+	ORMForm *form = [ORMForm formWithPropertyList:[document tablePropertyList] error:NULL];
+	XCTAssertEqualObjects([form elementNamed:@"moment"].hint, @"When it happened, on the clock where it did.", @"its fact type's note");
+	XCTAssertNil([form elementNamed:@"place"].hint, @"no note, no hint");
+	XCTAssertNotNil([form elementNamed:@"source"], @"%@", [document.fields valueForKey:@"elementName"]);
+	XCTAssertNil([form elementNamed:@"source"].hint, @"only shown: no hint, as its xf:output has none");
+	XCTAssertTrue([form elementNamed:@"moment"].required, @"each event was at exactly one moment");
+	XCTAssertTrue([form elementNamed:@"place"].required, @"each trip went to exactly one place: required where it applies, a trip's");
+	XCTAssertFalse([form elementNamed:@"remark"].required, @"an event has at most one remark: it may stay empty");
+	XCTAssertEqual([[self nodes:@"//*[*[local-name()='hint']='When it happened, on the clock where it did.']" in:[document document]] count], 1u,
+	               @"the XForms control's hint, the same");
+	XCTAssertEqual([[self nodes:@"//*[*[local-name()='hint']='The file it was imported from.']" in:[document document]] count], 0u);
+}
+
+/* A computed value named as another element (TotalAmount, as the total's
+ * amount is): no element of its own, said missing, and the total's own
+ * element stays as it is. */
+- (void)testAComputedValueNamedAsAnotherElementIsMissing
+{
+	NSString *text = [ORMFillUps stringByReplacingOccurrencesOfString:@"  PricePerUnit = Amount / Quantity (shown)\n"
+	                                                       withString:@"  PricePerUnit = Amount / Quantity (shown)\n  TotalAmount = Quantity (shown)\n"];
+	ORMEditor *editor = [self editorOf:text];
+	NSString *reason = nil;
+	ORMFormDocument *document = [ORMFormDocument documentForForm:[self query:@"RecordFillUp" in:editor.model] model:editor.model mapping:nil
+	                                                      reason:&reason];
+	XCTAssertNotNil(document, @"%@", reason);
+	XCTAssertEqual([document.missing count], 1u, @"%@", document.missing);
+	XCTAssertTrue([[document.missing firstObject] hasPrefix:@"TotalAmount"], @"%@", document.missing);
+	XCTAssertTrue([[document.notes componentsJoinedByString:@"\n"] rangeOfString:@"its element, totalAmount, is"].location != NSNotFound,
+	              @"%@", document.notes);
+	ORMFormField *total = [document fieldNamed:@"totalAmount"];
+	XCTAssertEqual(total.kind, ORMFormFieldValue, @"the total's amount, entered");
+	XCTAssertEqual(total.partIndex, 0u);
+	NSXMLNode *bind = [[self nodes:@"//*[local-name()='bind'][@ref='totalAmount']" in:[document document]] firstObject];
+	XCTAssertNil([self attribute:@"calculate" of:bind], @"not computed as TotalAmount is");
 }
 
 /* Subtype parts (+ is Trip, + is FillUp): the kind the object is chosen,

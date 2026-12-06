@@ -230,6 +230,9 @@ never a form without it:
   other than objects picked (D17): values of many entered (a user's
   languages) are reported missing ("rows entered that are not each of one
   User, but facts of many"); read as a list (D9), they are made.
+- A computed value named as another element is (TotalAmount, where the
+  total's amount is `totalAmount`): it is reported missing, its note
+  naming whose the element is; the other element stays as it is.
 - A list read through a reference (D9, the driver's vehicles) is read as
   the form opens and with its object; a session does not read it again
   when the reference changes, as it does a value shown through it.
@@ -438,7 +441,13 @@ its table holds it:
 
 - **its inputs:** what it is given as it opens (`-inputNames`);
 - **what is entered and shown:** each element's `role` ("key", "given",
-  "entered", "shown", "calculated", "hidden") and `label`;
+  "entered", "shown", "calculated", "hidden"), `label`, `hint` (its
+  fact type's note, which helps whoever enters it, on an element that is
+  entered; the XForms control's `xf:hint`), and whether it is `required`
+  (its role mandatory, where it applies: a subtype's where the object is
+  one, an owned object's where anything of it is entered; one needed only
+  as other values are, such as a compound's part or one of an inclusive
+  or, is not);
 - **what it may offer:** each reference's choices and what they depend on;
   an element's `items` (and `itemLabels`), where the model lists its values;
 - **its groups:** each owned object's keys, entity, key, and whether it is
