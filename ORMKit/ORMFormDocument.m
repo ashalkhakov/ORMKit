@@ -1561,12 +1561,23 @@ ORMEntersBeneath(ORMQueryNode *node)
 	return field;
 }
 
+/* The node's element of the name. Another node's of the same name is its
+ * too where both read one property (a compound's part and the step to it);
+ * where either is computed, its name is the node's own, so the two clash:
+ * nil, and the node has no element. */
 - (ORMFormField *)addField:(NSString *)nodeId name:(NSString *)name kind:(ORMFormFieldKind)kind type:(NSString *)type
 {
+	ORMFormField *existing = [self fieldNamed:name];
+	if (existing != nil && ![existing.nodeId isEqualToString:nodeId]
+	    && (kind == ORMFormFieldCalculated || existing.kind == ORMFormFieldCalculated)) {
+		NSString *other = [[self nodeWithId:existing.nodeId] designation] ?: existing.nodeId;
+		[_notes addObject:[NSString stringWithFormat:@"%@: its element, %@, is %@'s.", [[self nodeWithId:nodeId] designation] ?: nodeId,
+		                                             name, other]];
+		return nil;
+	}
 	if ([_elementOfNode objectForKey:nodeId] == nil) {
 		[_elementOfNode setObject:name forKey:nodeId];
 	}
-	ORMFormField *existing = [self fieldNamed:name];
 	if (existing != nil) {
 		return existing;
 	}

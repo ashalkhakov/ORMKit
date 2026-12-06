@@ -230,6 +230,9 @@ never a form without it:
   other than objects picked (D17): values of many entered (a user's
   languages) are reported missing ("rows entered that are not each of one
   User, but facts of many"); read as a list (D9), they are made.
+- A computed value named as another element is (TotalAmount, where the
+  total's amount is `totalAmount`): it is reported missing, its note
+  naming whose the element is; the other element stays as it is.
 - A list read through a reference (D9, the driver's vehicles) is read as
   the form opens and with its object; a session does not read it again
   when the reference changes, as it does a value shown through it.

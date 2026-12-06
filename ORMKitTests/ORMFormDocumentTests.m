@@ -1935,6 +1935,29 @@ static NSString *const ORMEvents = @"Vehicle is an entity type.\n"
 	XCTAssertEqual([[self nodes:@"//*[*[local-name()='hint']='The file it was imported from.']" in:[document document]] count], 0u);
 }
 
+/* A computed value named as another element (TotalAmount, as the total's
+ * amount is): no element of its own, said missing, and the total's own
+ * element stays as it is. */
+- (void)testAComputedValueNamedAsAnotherElementIsMissing
+{
+	NSString *text = [ORMFillUps stringByReplacingOccurrencesOfString:@"  PricePerUnit = Amount / Quantity (shown)\n"
+	                                                       withString:@"  PricePerUnit = Amount / Quantity (shown)\n  TotalAmount = Quantity (shown)\n"];
+	ORMEditor *editor = [self editorOf:text];
+	NSString *reason = nil;
+	ORMFormDocument *document = [ORMFormDocument documentForForm:[self query:@"RecordFillUp" in:editor.model] model:editor.model mapping:nil
+	                                                      reason:&reason];
+	XCTAssertNotNil(document, @"%@", reason);
+	XCTAssertEqual([document.missing count], 1u, @"%@", document.missing);
+	XCTAssertTrue([[document.missing firstObject] hasPrefix:@"TotalAmount"], @"%@", document.missing);
+	XCTAssertTrue([[document.notes componentsJoinedByString:@"\n"] rangeOfString:@"its element, totalAmount, is"].location != NSNotFound,
+	              @"%@", document.notes);
+	ORMFormField *total = [document fieldNamed:@"totalAmount"];
+	XCTAssertEqual(total.kind, ORMFormFieldValue, @"the total's amount, entered");
+	XCTAssertEqual(total.partIndex, 0u);
+	NSXMLNode *bind = [[self nodes:@"//*[local-name()='bind'][@ref='totalAmount']" in:[document document]] firstObject];
+	XCTAssertNil([self attribute:@"calculate" of:bind], @"not computed as TotalAmount is");
+}
+
 /* Subtype parts (+ is Trip, + is FillUp): the kind the object is chosen,
  * each part relevant where it is that; made of it, read as it, and stays
  * it. */
