@@ -37,6 +37,7 @@ ORMFormError(NSString *text)
 @property (nonatomic, readwrite, strong) ORMQueryPlan *read;
 @property (nonatomic, readwrite) NSUInteger readColumn;
 @property (nonatomic, readwrite, copy) NSString *label;
+@property (nonatomic, readwrite, copy) NSString *hint;
 @end
 
 @implementation ORMFormElement
@@ -288,6 +289,7 @@ static NSString *ORMFormMessage(NSError *error);
 		element.many = [[item objectForKey:@"many"] boolValue];
 		element.given = [[item objectForKey:@"given"] boolValue];
 		element.label = [item objectForKey:@"label"] ?: element.name;
+		element.hint = [item objectForKey:@"hint"];
 		element.items = [[item objectForKey:@"items"] isKindOfClass:[NSArray class]] ? [item objectForKey:@"items"] : nil;
 		NSArray *labels = [item objectForKey:@"itemLabels"];
 		element.itemLabels = [labels isKindOfClass:[NSArray class]] && [labels count] == [element.items count] ? labels : nil;

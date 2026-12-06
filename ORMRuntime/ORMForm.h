@@ -70,6 +70,9 @@ extern NSString * const ORMFormErrorDomain;
 /* What the model calls it ("filled the tank", "driver"); its name in a
  * table from before labels. */
 @property (nonatomic, readonly, copy) NSString *label;
+/* What helps whoever enters it: its fact type's note in the model; nil
+ * where it has none. */
+@property (nonatomic, readonly, copy) NSString *hint;
 /* The values it may have, where the model lists them (a fuel, a
  * currency): its choices, whatever the store holds; nil for others. */
 @property (nonatomic, readonly, copy) NSArray<NSString *> *items;

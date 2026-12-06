@@ -1903,6 +1903,19 @@ static NSString *const ORMEvents = @"Vehicle is an entity type.\n"
 /* Subtype parts (+ is Trip, + is FillUp): the kind the object is chosen,
  * each part relevant where it is that; made of it, read as it, and stays
  * it. */
+- (void)testAnElementsHintIsItsFactTypesNote
+{
+	NSString *text = [ORMEvents stringByReplacingOccurrencesOfString:@"Event was at Moment\n"
+	                                                      withString:@"// When it happened, on the clock where it did.\nEvent was at Moment\n"];
+	ORMEditor *editor = [self editorOf:text];
+	ORMFormDocument *document = [self form:@"RecordEvent" of:editor];
+	ORMForm *form = [ORMForm formWithPropertyList:[document tablePropertyList] error:NULL];
+	XCTAssertEqualObjects([form elementNamed:@"moment"].hint, @"When it happened, on the clock where it did.", @"its fact type's note");
+	XCTAssertNil([form elementNamed:@"place"].hint, @"no note, no hint");
+	XCTAssertEqual([[self nodes:@"//*[*[local-name()='hint']='When it happened, on the clock where it did.']" in:[document document]] count], 1u,
+	               @"the XForms control's hint, the same");
+}
+
 - (void)testASubtypesPartIsTheObjectsWhereItIsOne
 {
 	ORMEditor *editor = [self editorOf:ORMEvents];

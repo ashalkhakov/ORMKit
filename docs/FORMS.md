@@ -438,7 +438,9 @@ its table holds it:
 
 - **its inputs:** what it is given as it opens (`-inputNames`);
 - **what is entered and shown:** each element's `role` ("key", "given",
-  "entered", "shown", "calculated", "hidden") and `label`;
+  "entered", "shown", "calculated", "hidden"), `label`, and `hint` (its
+  fact type's note, which helps whoever enters it; the XForms document's
+  `xf:hint`);
 - **what it may offer:** each reference's choices and what they depend on;
   an element's `items` (and `itemLabels`), where the model lists its values;
 - **its groups:** each owned object's keys, entity, key, and whether it is

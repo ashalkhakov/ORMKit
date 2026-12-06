@@ -2956,6 +2956,12 @@ ORMFieldKindName(ORMFormFieldKind kind)
 			[element setObject:labels forKey:@"itemLabels"];
 		}
 		[element setObject:[self labelOfField:field] forKey:@"label"];
+		/* What helps whoever enters it, as the XForms document's hint: its
+		 * fact type's note, on a compound's first part. */
+		NSString *note = (unary ?: node.step).factType.noteText;
+		if ([note length] > 0 && field.partIndex == 0) {
+			[element setObject:note forKey:@"hint"];
+		}
 		[elements addObject:element];
 	}
 	NSMutableDictionary *choices = [NSMutableDictionary dictionary];
