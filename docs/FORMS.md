@@ -439,10 +439,12 @@ its table holds it:
 - **its inputs:** what it is given as it opens (`-inputNames`);
 - **what is entered and shown:** each element's `role` ("key", "given",
   "entered", "shown", "calculated", "hidden"), `label`, `hint` (its
-  fact type's note, which helps whoever enters it; the XForms document's
-  `xf:hint`), and whether it is `required` (its role mandatory, where it
-  applies: a subtype's where the object is one; the bind's
-  `required="true()"`);
+  fact type's note, which helps whoever enters it, on an element that is
+  entered; the XForms control's `xf:hint`), and whether it is `required`
+  (its role mandatory, where it applies: a subtype's where the object is
+  one, an owned object's where anything of it is entered; one needed only
+  as other values are, such as a compound's part or one of an inclusive
+  or, is not);
 - **what it may offer:** each reference's choices and what they depend on;
   an element's `items` (and `itemLabels`), where the model lists its values;
 - **its groups:** each owned object's keys, entity, key, and whether it is

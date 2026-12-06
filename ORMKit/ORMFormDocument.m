@@ -61,6 +61,9 @@ static NSString * const ORMSchemaNamespace = @"http://www.w3.org/2001/XMLSchema"
 @property (nonatomic, strong) NSMutableArray<NSString *> *alerts;
 /* Each alert's source, by the text: what the app's words replace. */
 @property (nonatomic, strong) NSMutableDictionary<NSString *, NSString *> *sourceOfAlert;
+/* It must be entered: always, or wherever its owned object is (an address
+ * entered at all has its lines); not where it depends on other values. */
+- (BOOL)isRequired;
 @end
 
 @implementation ORMFormBind
@@ -76,6 +79,11 @@ static NSString * const ORMSchemaNamespace = @"http://www.w3.org/2001/XMLSchema"
 		_sourceOfAlert = [NSMutableDictionary dictionary];
 	}
 	return self;
+}
+
+- (BOOL)isRequired
+{
+	return [_required containsObject:@"true()"] || [_required containsObject:@"../* != ''"];
 }
 
 @end
@@ -2956,15 +2964,17 @@ ORMFieldKindName(ORMFormFieldKind kind)
 			[element setObject:labels forKey:@"itemLabels"];
 		}
 		[element setObject:[self labelOfField:field] forKey:@"label"];
-		/* What helps whoever enters it, as the XForms document's hint: its
-		 * fact type's note, on a compound's first part. */
+		/* What helps whoever enters it, as the XForms control's hint: its
+		 * fact type's note, on a compound's first part; none where it is
+		 * only shown. */
 		NSString *note = (unary ?: node.step).factType.noteText;
-		if ([note length] > 0 && field.partIndex == 0) {
+		BOOL shown = part == ORMFormPartShown || field.kind == ORMFormFieldCalculated;
+		if ([note length] > 0 && !shown && field.partIndex == 0) {
 			[element setObject:note forKey:@"hint"];
 		}
-		/* It must be entered (the XForms bind's required true()): an
-		 * optional one may stay empty. */
-		if ([[_binds objectForKey:field.elementName].required containsObject:@"true()"]) {
+		/* It must be entered, as -requiredElements says: an optional one,
+		 * or one needed only as other values are, may stay empty. */
+		if ([[_binds objectForKey:field.elementName] isRequired]) {
 			[element setObject:@YES forKey:@"required"];
 		}
 		[elements addObject:element];
@@ -3611,7 +3621,7 @@ ORMXText(NSString *name, NSString *text)
 {
 	NSMutableDictionary *required = [NSMutableDictionary dictionary];
 	for (ORMFormBind *bind in [_binds allValues]) {
-		if (([bind.required containsObject:@"true()"] || [bind.required containsObject:@"../* != ''"]) && bind.field.elementName != nil) {
+		if ([bind isRequired] && bind.field.elementName != nil) {
 			NSString *said = [self alertTextOf:bind];
 			[required setObject:[said length] > 0 ? said : @"A value is required." forKey:bind.field.elementName];
 		}

@@ -290,7 +290,7 @@ static NSString *ORMFormMessage(NSError *error);
 		element.many = [[item objectForKey:@"many"] boolValue];
 		element.given = [[item objectForKey:@"given"] boolValue];
 		element.label = [item objectForKey:@"label"] ?: element.name;
-		element.hint = [item objectForKey:@"hint"];
+		element.hint = [[item objectForKey:@"hint"] isKindOfClass:[NSString class]] ? [item objectForKey:@"hint"] : nil;
 		element.required = [[item objectForKey:@"required"] boolValue];
 		element.items = [[item objectForKey:@"items"] isKindOfClass:[NSArray class]] ? [item objectForKey:@"items"] : nil;
 		NSArray *labels = [item objectForKey:@"itemLabels"];
