@@ -1907,11 +1907,19 @@ static NSString *const ORMEvents = @"Vehicle is an entity type.\n"
 {
 	NSString *text = [ORMEvents stringByReplacingOccurrencesOfString:@"Event was at Moment\n"
 	                                                      withString:@"// When it happened, on the clock where it did.\nEvent was at Moment\n"];
+	text = [text stringByReplacingOccurrencesOfString:@"Event is of Vehicle\n"
+	                                       withString:@"Remark is a value type.\nPortable data type: Text: Variable Length\n"
+	                                                  @"Event has Remark\nEach Event has at most one Remark.\nEvent is of Vehicle\n"];
+	text = [text stringByReplacingOccurrencesOfString:@"  + was at Moment (entered)\n"
+	                                       withString:@"  + was at Moment (entered)\n  + has Remark (entered)\n"];
 	ORMEditor *editor = [self editorOf:text];
 	ORMFormDocument *document = [self form:@"RecordEvent" of:editor];
 	ORMForm *form = [ORMForm formWithPropertyList:[document tablePropertyList] error:NULL];
 	XCTAssertEqualObjects([form elementNamed:@"moment"].hint, @"When it happened, on the clock where it did.", @"its fact type's note");
 	XCTAssertNil([form elementNamed:@"place"].hint, @"no note, no hint");
+	XCTAssertTrue([form elementNamed:@"moment"].required, @"each event was at exactly one moment");
+	XCTAssertTrue([form elementNamed:@"place"].required, @"each trip went to exactly one place: required where it applies, a trip's");
+	XCTAssertFalse([form elementNamed:@"remark"].required, @"an event has at most one remark: it may stay empty");
 	XCTAssertEqual([[self nodes:@"//*[*[local-name()='hint']='When it happened, on the clock where it did.']" in:[document document]] count], 1u,
 	               @"the XForms control's hint, the same");
 }

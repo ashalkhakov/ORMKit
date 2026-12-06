@@ -2962,6 +2962,11 @@ ORMFieldKindName(ORMFormFieldKind kind)
 		if ([note length] > 0 && field.partIndex == 0) {
 			[element setObject:note forKey:@"hint"];
 		}
+		/* It must be entered (the XForms bind's required true()): an
+		 * optional one may stay empty. */
+		if ([[_binds objectForKey:field.elementName].required containsObject:@"true()"]) {
+			[element setObject:@YES forKey:@"required"];
+		}
 		[elements addObject:element];
 	}
 	NSMutableDictionary *choices = [NSMutableDictionary dictionary];

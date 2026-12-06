@@ -73,6 +73,9 @@ extern NSString * const ORMFormErrorDomain;
 /* What helps whoever enters it: its fact type's note in the model; nil
  * where it has none. */
 @property (nonatomic, readonly, copy) NSString *hint;
+/* It must be entered where it applies (the model's mandatory role; a
+ * subtype's, where the object is one); NO, it may stay empty. */
+@property (nonatomic, readonly) BOOL required;
 /* The values it may have, where the model lists them (a fuel, a
  * currency): its choices, whatever the store holds; nil for others. */
 @property (nonatomic, readonly, copy) NSArray<NSString *> *items;
