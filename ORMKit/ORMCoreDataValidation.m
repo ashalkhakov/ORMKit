@@ -80,6 +80,13 @@ ORMNoteOf(NSString *note)
 	return [words count] > 0 ? [words componentsJoinedByString:@" "] : nil;
 }
 
+/* The text as a sentence: its first letter capital. */
+static NSString *
+ORMSentenceOf(NSString *text)
+{
+	return [text length] > 0 ? [[[text substringToIndex:1] uppercaseString] stringByAppendingString:[text substringFromIndex:1]] : text;
+}
+
 @implementation ORMValidationGenerator
 {
 	ORMModel *_model;
@@ -298,11 +305,60 @@ ORMNoteOf(NSString *note)
 	return [texts count] > 0 ? [texts componentsJoinedByString:@" "] : constraint.name;
 }
 
+/* "a service item", "an answer": the entity as a reader names one. */
+static NSString *
+ORMOneSaid(NSString *name)
+{
+	NSString *spoken = ORMSpokenName(name);
+	return [NSString stringWithFormat:@"%@ %@", ORMArticle(spoken), spoken];
+}
+
+/* "more than 0", "from 1 to 7", "at most 9": a value range as a reader
+ * says it. */
+static NSString *
+ORMRangeSaid(ORMValueRange *range)
+{
+	NSString *min = [range.minValue length] > 0 ? range.minValue : nil;
+	NSString *max = [range.maxValue length] > 0 ? range.maxValue : nil;
+	BOOL minOpen = range.minInclusion == ORMRangeOpen;
+	BOOL maxOpen = range.maxInclusion == ORMRangeOpen;
+	if (min != nil && max != nil) {
+		if ([min isEqualToString:max]) {
+			return min;
+		}
+		if (!minOpen && !maxOpen) {
+			return [NSString stringWithFormat:@"from %@ to %@", min, max];
+		}
+		return [NSString stringWithFormat:@"%@ %@ and %@ %@", minOpen ? @"more than" : @"at least", min,
+		                                  maxOpen ? @"less than" : @"at most", max];
+	}
+	if (min != nil) {
+		return minOpen ? [NSString stringWithFormat:@"more than %@", min] : [NSString stringWithFormat:@"%@ or more", min];
+	}
+	if (max != nil) {
+		return maxOpen ? [NSString stringWithFormat:@"less than %@", max] : [NSString stringWithFormat:@"%@ or less", max];
+	}
+	return @"any value";
+}
+
 - (void)add:(NSDictionary *)check to:(ORMCDEntity *)entity for:(ORMConstraint *)constraint keys:(NSArray *)keys
 {
 	ORMRule *rule = [self add:check to:entity named:constraint.name ?: constraint.identifier text:[self textOf:constraint]
 	                     keys:keys deontic:constraint.modality == ORMDeontic];
-	rule.note = ORMNoteOf(constraint.noteText);
+	rule.note = ORMNoteOf(constraint.noteText) ?: [self noteSaidWith:constraint];
+}
+
+/* The note of a constraint said together with this one, over the same
+ * roles ("exactly one": a uniqueness and a mandatory), where this one has
+ * none of its own. */
+- (NSString *)noteSaidWith:(ORMConstraint *)constraint
+{
+	for (ORMConstraint *each in _model.constraints) {
+		if (each != constraint && ORMNoteOf(each.noteText) != nil && [[each allRoles] isEqualToArray:[constraint allRoles]]) {
+			return ORMNoteOf(each.noteText);
+		}
+	}
+	return nil;
 }
 
 /* A rule of the entity's, its check as the tables have it. */
@@ -530,7 +586,13 @@ ORMNoteOf(NSString *note)
 	NSDictionary *condition = @{ @"within": attribute.name, @"ranges": ranges };
 	NSString *text = [NSString stringWithFormat:@"The possible values of %@ are %@.", attribute.name,
 	                                            [values displayText] ?: @""];
-	[self add:condition to:entity named:values.name ?: values.identifier text:text keys:@[ attribute.name ] deontic:NO];
+	ORMRule *rule = [self add:condition to:entity named:values.name ?: values.identifier text:text keys:@[ attribute.name ] deontic:NO];
+	NSMutableArray *said = [NSMutableArray array];
+	for (ORMValueRange *range in values.ranges) {
+		[said addObject:ORMRangeSaid(range)];
+	}
+	rule.note = ORMSentenceOf([NSString stringWithFormat:@"%@'s %@ is %@.", ORMOneSaid(entity.name), ORMSpokenName(attribute.name),
+	                                                     [said componentsJoinedByString:@" or "]]);
 }
 
 /* Required in ORM, optional in Core Data, which has no required to-one to
@@ -548,12 +610,17 @@ ORMNoteOf(NSString *note)
 			return;
 		}
 	}
-	[self add:[self presenceOf:@[ entity, relationship ]]
-	       to:entity
-	    named:relationship.name
-	     text:[NSString stringWithFormat:@"Each %@ has some %@.", entity.name, relationship.name]
-	     keys:@[ relationship.name ]
-	  deontic:NO];
+	ORMRule *rule = [self add:[self presenceOf:@[ entity, relationship ]]
+	                       to:entity
+	                    named:relationship.name
+	                     text:[NSString stringWithFormat:@"Each %@ has some %@.", entity.name, relationship.name]
+	                     keys:@[ relationship.name ]
+	                  deontic:NO];
+	/* Named as the relationship is ("a vehicle", of an Asset), or as its
+	 * destination where the name ends with it ("volumeVolumeUnit"). */
+	NSString *needed = [[relationship.name lowercaseString] hasSuffix:[relationship.destination lowercaseString]] ? relationship.destination
+	                                                                                                             : relationship.name;
+	rule.note = ORMSentenceOf([NSString stringWithFormat:@"%@ needs %@.", ORMOneSaid(entity.name), ORMOneSaid(needed)]);
 }
 
 /* An absorbed value (a Distance: its quantity and its unit, properties of
@@ -603,13 +670,26 @@ ORMNoteOf(NSString *note)
 		NSString *last = [keys lastObject];
 		NSString *listed = [[[keys subarrayWithRange:NSMakeRange(0, [keys count] - 1)] componentsJoinedByString:@", "]
 			stringByAppendingFormat:@" and %@", last];
-		[self add:@{ @"any": @[ @{ @"all": present }, @{ @"not": @{ @"any": present } } ] }
-		       to:entity
-		    named:[NSString stringWithFormat:@"%@IsWhole", ORMCapitalizedName(called)]
-		     text:[NSString stringWithFormat:@"Each %@'s %@ is a whole %@ or none: %@ are set together or not at all.",
-		                                     entity.name, called, role.player.name, listed]
-		     keys:keys
-		  deontic:NO];
+		ORMRule *rule = [self add:@{ @"any": @[ @{ @"all": present }, @{ @"not": @{ @"any": present } } ] }
+		                       to:entity
+		                    named:[NSString stringWithFormat:@"%@IsWhole", ORMCapitalizedName(called)]
+		                     text:[NSString stringWithFormat:@"Each %@'s %@ is a whole %@ or none: %@ are set together or not at all.",
+		                                                     entity.name, called, role.player.name, listed]
+		                     keys:keys
+		                  deontic:NO];
+		NSMutableArray *partsSaid = [NSMutableArray array];
+		for (NSString *key in keys) {
+			NSString *part = [[key lowercaseString] hasPrefix:[called lowercaseString]] && [key length] > [called length]
+			                     ? [key substringFromIndex:[called length]] : key;
+			[partsSaid addObject:ORMOneSaid(part)];
+		}
+		NSString *all = [partsSaid count] == 2 ? [NSString stringWithFormat:@"both %@, or neither", [partsSaid componentsJoinedByString:@" and "]]
+		                                       : [NSString stringWithFormat:@"all of %@, or none of them", [partsSaid componentsJoinedByString:@", "]];
+		/* "A labour's cost", not "labour cost": the entity's name not said twice. */
+		NSString *owner = ORMSpokenName(entity.name);
+		NSString *value = ORMSpokenName(called);
+		value = [value hasPrefix:[owner stringByAppendingString:@" "]] ? [value substringFromIndex:[owner length] + 1] : value;
+		rule.note = ORMSentenceOf([NSString stringWithFormat:@"%@'s %@ has %@.", ORMOneSaid(entity.name), value, all]);
 	}
 }
 
@@ -1023,10 +1103,13 @@ ORMSeedValueOf(id value)
 			                                                                            reason:&why];
 			ORMEndIds();
 			ORMQuery *query = made != nil ? [ORMQuery queryWithId:made inModel:_scratch.model] : nil;
-			if (query == nil || [self addRuleOf:query named:name text:text deontic:NO reason:&why] == nil) {
+			ORMRule *added = query != nil ? [self addRuleOf:query named:name text:text deontic:NO reason:&why] : nil;
+			if (added == nil) {
 				[_skipped addObject:[NSString stringWithFormat:@"%@: %@", name, text]];
 				[_notes addObject:[NSString stringWithFormat:@"%@: %@ (%@)", name, why ?: @"?", text]];
 			}
+			added.note = ORMNoteOf(fact.noteText)
+			                 ?: ORMSentenceOf([NSString stringWithFormat:@"%@ is always %@.", ORMOneSaid(subtype.name), ORMOneSaid(supertype.name)]);
 		}
 	}
 }

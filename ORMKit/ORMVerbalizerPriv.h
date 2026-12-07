@@ -30,8 +30,11 @@
 @end
 
 ORMSpokenTerm *ORMMakeTerm(NSString *quantifier, NSString *name, NSString *elementId);
-/* "a" or "an", as the name starts. */
+/* "a" or "an", as the name sounds: "an Asset", "a User", "a Unit". */
 NSString *ORMArticle(NSString *name);
+/* "fill up" for FillUp, "service item" for serviceItem: a name as a reader
+ * says it, its words apart and in lower case, an acronym kept ("VIN"). */
+NSString *ORMSpokenName(NSString *name);
 
 /* A reading to verbalize with: its text and the roles its placeholders
  * stand for. Subtype facts have none in the file; they get "{0} is {1}",

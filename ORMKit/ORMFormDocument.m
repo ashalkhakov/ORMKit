@@ -2,6 +2,7 @@
 #import "ORMFormDocument.h"
 #import "ORMModelPriv.h"
 #import "ORMVerbalizer.h"
+#import "ORMVerbalizerPriv.h"
 #import "ORMFlow.h"
 #import "ORMFormDefinition.h"
 
@@ -1214,34 +1215,9 @@ ORMFlaggedPlan(ORMQueryPlan *plan, NSArray<ORMPlanColumn *> *columns)
 			break;
 		}
 	}
-	NSMutableArray *words = [NSMutableArray array];
-	NSMutableString *word = [NSMutableString string];
-	NSCharacterSet *upper = [NSCharacterSet uppercaseLetterCharacterSet];
-	for (NSUInteger i = 0; i < [name length]; i++) {
-		unichar c = [name characterAtIndex:i];
-		BOOL starts = [upper characterIsMember:c] && [word length] > 0
-		              && (![upper characterIsMember:[word characterAtIndex:[word length] - 1]]
-		                  || (i + 1 < [name length] && [[NSCharacterSet lowercaseLetterCharacterSet] characterIsMember:[name characterAtIndex:i + 1]]));
-		if (starts || c == '_' || c == ' ') {
-			if ([word length] > 0) {
-				[words addObject:[word copy]];
-			}
-			[word setString:@""];
-		}
-		if (c != '_' && c != ' ') {
-			[word appendFormat:@"%C", c];
-		}
-	}
-	if ([word length] > 0) {
-		[words addObject:word];
-	}
-	for (NSUInteger i = 1; i < [words count]; i++) {
-		NSString *each = [words objectAtIndex:i];
-		if (![[each uppercaseString] isEqualToString:each] || [each length] == 1) {
-			[words replaceObjectAtIndex:i withObject:[each lowercaseString]];
-		}
-	}
-	return [words count] > 0 ? [words componentsJoinedByString:@" "] : entity;
+	NSString *spoken = ORMSpokenName(name);
+	return [spoken length] > 0 ? [[[spoken substringToIndex:1] uppercaseString] stringByAppendingString:[spoken substringFromIndex:1]]
+	                           : entity;
 }
 
 /* Where the form has subtype parts: which of them the object is, an

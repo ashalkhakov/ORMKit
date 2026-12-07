@@ -129,8 +129,12 @@ extern const NSUInteger ORMTablesFormat;
 @property (nonatomic, readonly, strong) ORMRuleCheck *check;
 /* How far the check sees, to read. */
 @property (nonatomic, copy) NSString *remark;
-/* The model's note of the rule (its constraint's or rule query's), in
- * the words of the domain; nil where it has none. */
+/* The rule in the words of the domain: the model's note of it (its
+ * constraint's, rule query's or subtype fact's); for a rule the generator
+ * makes itself with no note in the model (a value range, an absorbed
+ * value's parts set together, a link's required part, a derived
+ * supertype), a sentence in plain words ("A trip's length has both a
+ * quantity and a distance unit, or neither."); nil where it has none. */
 @property (nonatomic, copy) NSString *note;
 @end
 
