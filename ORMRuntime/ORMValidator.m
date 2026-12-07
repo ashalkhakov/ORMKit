@@ -155,7 +155,8 @@ static NSError *
 ORMViolation(NSManagedObject *object, ORMRule *rule)
 {
 	NSMutableDictionary *info = [NSMutableDictionary dictionary];
-	[info setObject:rule.text ?: rule.constraint ?: @"" forKey:NSLocalizedDescriptionKey];
+	[info setObject:[rule.note length] > 0 ? rule.note : rule.text ?: rule.constraint ?: @"" forKey:NSLocalizedDescriptionKey];
+	[info setObject:rule.text ?: rule.constraint ?: @"" forKey:@"ORMVerbalization"];
 	[info setObject:object forKey:NSValidationObjectErrorKey];
 	if ([rule.keys count] > 0) {
 		[info setObject:[rule.keys firstObject] forKey:NSValidationKeyErrorKey];

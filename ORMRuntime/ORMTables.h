@@ -14,8 +14,8 @@
  *     derivations = ( { text = "..."; root = Employee; plan = {...};
  *                       target = worksIn; kind = value;
  *                       backs = ( ( City, ( branches, employees ) ) ); } );
- *     rules = { Person = ( { constraint = "..."; text = "..."; keys = (...);
- *                            deontic = NO; check = {...}; } ); };
+ *     rules = { Person = ( { constraint = "..."; text = "..."; note = "...";
+ *                            keys = (...); deontic = NO; check = {...}; } ); };
  *     ruleBacks = { Employee = ( ( City, ( branches, employees ) ) ); };
  *     joined = { Customer = { hub = CRMCustomer; members = ( { entity = ...;
  *                  via = ...; outer = YES; on = ( ( userId, userId ) );
@@ -129,6 +129,9 @@ extern const NSUInteger ORMTablesFormat;
 @property (nonatomic, readonly, strong) ORMRuleCheck *check;
 /* How far the check sees, to read. */
 @property (nonatomic, copy) NSString *remark;
+/* The model's note of the rule (its constraint's or rule query's), in
+ * the words of the domain; nil where it has none. */
+@property (nonatomic, copy) NSString *note;
 @end
 
 /* An entity type kept in several entities (docs/JOINED-ENTITIES.md), as

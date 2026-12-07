@@ -8,10 +8,11 @@
  * orm_validateConstraints: and orm_deonticViolations call.
  *
  * Each violation is an NSError like Core Data's own: NSCocoaErrorDomain,
- * NSManagedObjectValidationError, the rule's text as its description, the
- * object and the first property under NSValidationObjectErrorKey and
- * NSValidationKeyErrorKey, the constraint's name under "ORMConstraint" and
- * the properties under "ORMKeys". */
+ * NSManagedObjectValidationError, the rule's note in the model as its
+ * description (its text where it has none), its text under
+ * "ORMVerbalization", the object and the first property under
+ * NSValidationObjectErrorKey and NSValidationKeyErrorKey, the constraint's
+ * name under "ORMConstraint" and the properties under "ORMKeys". */
 @interface ORMValidator : NSObject
 - (instancetype)initWithTables:(ORMTables *)tables;
 @property (nonatomic, readonly, strong) ORMTables *tables;

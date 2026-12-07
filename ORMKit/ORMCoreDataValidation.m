@@ -71,6 +71,15 @@ ORMBound(NSString *value)
 	return @(number);
 }
 
+/* A note as one line of text; nil where it says nothing. */
+static NSString *
+ORMNoteOf(NSString *note)
+{
+	NSArray *words = [note componentsSeparatedByCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+	words = [words filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"length > 0"]];
+	return [words count] > 0 ? [words componentsJoinedByString:@" "] : nil;
+}
+
 @implementation ORMValidationGenerator
 {
 	ORMModel *_model;
@@ -291,8 +300,9 @@ ORMBound(NSString *value)
 
 - (void)add:(NSDictionary *)check to:(ORMCDEntity *)entity for:(ORMConstraint *)constraint keys:(NSArray *)keys
 {
-	[self add:check to:entity named:constraint.name ?: constraint.identifier text:[self textOf:constraint]
-	     keys:keys deontic:constraint.modality == ORMDeontic];
+	ORMRule *rule = [self add:check to:entity named:constraint.name ?: constraint.identifier text:[self textOf:constraint]
+	                     keys:keys deontic:constraint.modality == ORMDeontic];
+	rule.note = ORMNoteOf(constraint.noteText);
 }
 
 /* A rule of the entity's, its check as the tables have it. */
@@ -639,7 +649,8 @@ ORMBound(NSString *value)
 			NSString *text = constraint != nil ? [self textOf:constraint]
 			                                   : [NSString stringWithFormat:@"Each %@ has a %@ of its own.", entity.name,
 			                                                                [names componentsJoinedByString:@" and "]];
-			[self add:@{ @"unique": names } to:entity named:name text:text keys:names deontic:NO];
+			ORMRule *rule = [self add:@{ @"unique": names } to:entity named:name text:text keys:names deontic:NO];
+			rule.note = ORMNoteOf(constraint.noteText);
 		}
 	}
 }
@@ -953,8 +964,9 @@ ORMSeedValueOf(id value)
 	NSString *name = constraint.name ?: constraint.identifier;
 	for (NSUInteger i = 0; i < [made count]; i++) {
 		NSString *each = [made count] > 1 ? [NSString stringWithFormat:@"%@ (%lu)", name, (unsigned long)i + 1] : name;
-		[self addRuleOf:[ORMQuery queryWithId:[made objectAtIndex:i] inModel:_scratch.model] named:each
-		           text:[self textOf:constraint] deontic:constraint.modality == ORMDeontic reason:&reason];
+		ORMRule *rule = [self addRuleOf:[ORMQuery queryWithId:[made objectAtIndex:i] inModel:_scratch.model] named:each
+		                           text:[self textOf:constraint] deontic:constraint.modality == ORMDeontic reason:&reason];
+		rule.note = ORMNoteOf(constraint.noteText);
 	}
 }
 
@@ -968,6 +980,7 @@ ORMSeedValueOf(id value)
 		NSString *text = [sentences count] > 0 ? [[sentences valueForKey:@"text"] componentsJoinedByString:@" "] : query.name;
 		NSString *why = nil;
 		ORMRule *rule = [self addRuleOf:query named:query.name text:text deontic:query.isDeontic reason:&why];
+		rule.note = ORMNoteOf([[_model elementWithId:query.identifier] noteText]);
 		if (rule == nil) {
 			[_skipped addObject:[NSString stringWithFormat:@"%@: %@", query.name, text]];
 			[_notes addObject:[NSString stringWithFormat:@"%@: %@ (%@)", query.name, why ?: @"?", text]];

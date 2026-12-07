@@ -84,7 +84,7 @@ a change to the model shows as a readable diff.
   format = 1;                      // the driver refuses a later major
   model = "Company";
   queries = { Reporting = { read = Employee; where = {...}; columns = (...); }; ... };
-  rules = { Employee = ( { constraint = "..."; text = "..."; keys = (...); check = {...}; deontic = NO; } ); ... };
+  rules = { Employee = ( { constraint = "..."; text = "..."; note = "..."; keys = (...); check = {...}; deontic = NO; } ); ... };
   derivations = ( { text = "..."; root = Employee; plan = {...}; target = reportsTo; kind = objects; backs = (...); } );
   joined = { Customer = { hub = CRMCustomer; members = ( { entity = BillingAccount; via = CRMCustomer; on = ((userId, userId)); outer = YES; holds = (balance); } ); }; };
   seeds = ( { entity = DistanceUnit; key = (code); values = { code = mi; factor = "1.609344"; }; refs = {}; } );
