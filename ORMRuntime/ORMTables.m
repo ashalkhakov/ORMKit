@@ -352,6 +352,9 @@ ORMAreTexts(id list, NSUInteger count)
 	if (self.remark != nil) {
 		[list setObject:self.remark forKey:@"remark"];
 	}
+	if ([self.note length] > 0) {
+		[list setObject:self.note forKey:@"note"];
+	}
 	return list;
 }
 
@@ -370,6 +373,7 @@ ORMAreTexts(id list, NSUInteger count)
 	                        deontic:[[list objectForKey:@"deontic"] boolValue]
 	                          check:check];
 	rule.remark = [list objectForKey:@"remark"];
+	rule.note = [[list objectForKey:@"note"] isKindOfClass:[NSString class]] ? [list objectForKey:@"note"] : nil;
 	return rule;
 }
 

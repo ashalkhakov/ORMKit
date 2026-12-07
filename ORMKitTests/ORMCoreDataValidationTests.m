@@ -188,6 +188,57 @@
 	XCTAssertEqualObjects([self broken:ann by:validator], @[ @"persons" ]);
 }
 
+/* A rule's note in the model is what its violation says, in the words of
+ * the domain; the verbalization is kept under "ORMVerbalization". A rule
+ * with no note says its verbalization. */
+- (void)testAViolationSaysTheRulesNote
+{
+	ORMEditor *editor = [self staff];
+	ORMConstraint *exclusion = nil;
+	for (ORMConstraint *each in editor.model.constraints) {
+		if (each.kind == ORMExclusionConstraint) {
+			exclusion = each;
+		}
+	}
+	XCTAssertNotNil(exclusion);
+	XCTAssertTrue(([editor.elementEditor setNote:@"Someone employed\n  is not retired." of:exclusion.identifier reason:NULL]));
+	ORMTables *tables = [self tablesOf:[self generatorFor:editor]];
+	ORMValidator *validator = [[ORMValidator alloc] initWithTables:tables];
+	NSManagedObjectContext *context = [self contextFor:editor];
+	NSManagedObject *ann = [NSEntityDescription insertNewObjectForEntityForName:@"Person" inManagedObjectContext:context];
+	[ann setValuesForKeysWithDictionary:@{ @"nickname": @"Ann", @"age": @12, @"date": [NSDate dateWithTimeIntervalSince1970:0],
+	                                       @"isEmployed": @YES, @"isRetired": @YES }];
+	NSArray<NSError *> *violations = [validator violationsOf:ann deontic:NO];
+	XCTAssertEqual([violations count], 1u, @"%@", violations);
+	NSError *violation = [violations firstObject];
+	XCTAssertEqualObjects(violation.localizedDescription, @"Someone employed is not retired.");
+	NSString *verbalized = [violation.userInfo objectForKey:@"ORMVerbalization"];
+	XCTAssertTrue([verbalized length] > 0 && ![verbalized isEqualToString:violation.localizedDescription], @"%@", verbalized);
+	[ann setValuesForKeysWithDictionary:@{ @"isRetired": @NO, @"age": @30 }];
+	violations = [validator violationsOf:ann deontic:NO];
+	XCTAssertEqual([violations count], 1u, @"%@", violations);
+	XCTAssertEqualObjects([violations firstObject].localizedDescription,
+	                      [[violations firstObject].userInfo objectForKey:@"ORMVerbalization"]);
+
+	/* A rule query's note, the same. */
+	ORMEditor *reminders = [self reminders];
+	ORMQuery *query = nil;
+	for (ORMQuery *each in [ORMQuery queriesInModel:reminders.model]) {
+		if ([each.name isEqualToString:@"OneOpenReminder"]) {
+			query = each;
+		}
+	}
+	XCTAssertTrue(([reminders.elementEditor setNote:@"A schedule has at most one open reminder." of:query.identifier reason:NULL]));
+	ORMTables *ruled = [self tablesOf:[self generatorFor:reminders]];
+	XCTAssertEqualObjects([[[ruled.rules objectForKey:@"Schedule"] firstObject] note], @"A schedule has at most one open reminder.");
+	NSManagedObjectContext *saved = [self contextFor:reminders];
+	NSManagedObject *schedule = [self scheduleIn:saved];
+	NSManagedObject *another = [NSEntityDescription insertNewObjectForEntityForName:@"Reminder" inManagedObjectContext:saved];
+	[another setValuesForKeysWithDictionary:@{ @"id": @3, @"schedule": schedule }];
+	NSArray<NSError *> *open = [[[ORMValidator alloc] initWithTables:ruled] violationsOf:schedule deontic:NO];
+	XCTAssertEqualObjects([open valueForKey:@"localizedDescription"], @[ @"A schedule has at most one open reminder." ]);
+}
+
 /* A subentity's objects meet their ancestors' rules and their own; the
  * category is on the topmost class with rules only. */
 - (void)testSubentitiesMeetTheirParentsRules
