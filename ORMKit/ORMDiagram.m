@@ -84,22 +84,6 @@ ORMShapeKindNamed(NSString *local)
 	_bounds = bounds;
 }
 
-- (void)reset
-{
-	[super reset];
-	_kind = ORMShapeUnknown;
-	_bounds = NSZeroRect;
-	_subject = nil;
-	_subjectId = nil;
-	_diagram = nil;
-	_parent = nil;
-	_relativeShapes = nil;
-	_isExpanded = NO;
-	_roleDisplayOrder = nil;
-	_orientation = ORMFactTypeHorizontal;
-	_constraintsBelow = _expandsReferenceMode = NO;
-}
-
 - (ORMObjectType *)objectType
 {
 	return [self.subject isKindOfClass:[ORMObjectType class]] ? self.subject : nil;
@@ -147,16 +131,6 @@ ORMShapeKindNamed(NSString *local)
 		&& ORMSameState(_shapes, other->_shapes)
 		&& ORMSameState(_baseFontName, other->_baseFontName)
 		&& _baseFontSize == other->_baseFontSize;
-}
-
-- (void)reset
-{
-	[super reset];
-	_allShapes = nil;
-	_shapes = nil;
-	_isCompleteView = NO;
-	_baseFontName = nil;
-	_baseFontSize = 0;
 }
 
 - (ORMShape *)readShape:(NSXMLElement *)element parent:(ORMShape *)parent into:(NSMutableArray *)all

@@ -639,16 +639,6 @@ ORMBoolValue(NSString *value, BOOL fallback)
 		&& (_root == other->_root || [_root isEqualToPart:other->_root]);
 }
 
-- (void)reset
-{
-	[super reset];
-	_kind = nil;
-	_modality = nil;
-	_function = nil;
-	_of = nil;
-	_root = nil;
-}
-
 - (void)readElement:(NSXMLElement *)element
 {
 	self.name = ORMAttribute(element, @"Name");
@@ -820,7 +810,7 @@ ORMWriteParts(NSXMLDocument *document, NSXMLElement *parent, NSArray<ORMQueryPar
 - (void)writeStoredQuery:(ORMStoredQuery *)query
 {
 	NSXMLDocument *document = [self.model.modelElement rootDocument];
-	NSXMLElement *element = query.element;
+	NSXMLElement *element = [self placed:query];
 	if (element == nil) {
 		NSXMLElement *root = [document rootElement];
 		NSXMLElement *container = ORMChild(root, Q, @"Queries");

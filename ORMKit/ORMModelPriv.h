@@ -5,7 +5,7 @@
 #import "ORMNormaWriter.h"
 #import "ORMQuery.h"
 
-@class ORMStoredQuery, ORMQueryPart, ORMModelJournal;
+@class ORMStoredQuery, ORMQueryPart, ORMModelJournal, ORMXMLPlaces;
 
 /* What the reader, the editors and the writer set: the public classes are
  * read-only. */
@@ -21,15 +21,18 @@
 /* A new element, made by an editor: a new id, no XML element until the
  * writer makes it. */
 - (instancetype)initWithModel:(ORMModel *)model;
-/* Read again in place: every value as a new element's, then the element's. */
-- (void)resetWithElement:(NSXMLElement *)element model:(ORMModel *)model;
-/* Each class's values back to a new element's; a subclass calls super. */
-- (void)reset;
 /* Each class's values and links taken from another of its class; a
  * subclass calls super. */
 - (void)takeStateOf:(ORMElement *)element;
 /* Whether its values and links are another's of its class. */
 - (BOOL)hasStateOf:(ORMElement *)element;
+/* Whether its model holds it: by its id, or one without an id by what
+ * holds it. */
+- (BOOL)isInModel;
+/* What it holds, written inside its XML element: a fact type's roles and
+ * reading orders, an order's readings, a constraint's role sequences, an
+ * object type's value constraint, a value constraint's ranges. */
+- (NSArray<ORMElement *> *)heldParts;
 @end
 
 /* A value as a state keeps it: a mutable collection copied, mutable. */
@@ -207,12 +210,8 @@ BOOL ORMSameState(id one, id other);
 /* Every element by id, and a way for the diagram to add its
  * shapes. */
 - (void)registerElement:(ORMElement *)element;
-/* The element read from xml: when the model is read again, the one read
- * before for its id, if of the class, reset; else a new one. */
+/* The element read from xml. */
 - (id)element:(Class)elementClass for:(NSXMLElement *)xml;
-/* The document read again into the same model: an element whose id is
- * still there is the same object, with its values read anew. */
-- (void)readDocumentAgain:(NSXMLDocument *)document;
 /* Whether the element is in the model: the links to it are kept up. */
 - (BOOL)holds:(ORMElement *)element;
 /* "InternalUniquenessConstraint8": the prefix and a number above every
@@ -259,6 +258,21 @@ BOOL ORMSameState(id one, id other);
  * readings and role sequences, and the rules, paths and populations kept
  * beside them. */
 - (NSArray<ORMElement *> *)allElements;
+/* An element a change made, changed or took away: the document is written
+ * when asked for, not while editing (-writtenDocument). */
+- (void)needsWriting:(ORMElement *)element;
+/* An element whose change may change what NORMA keeps beside the
+ * elements it is linked to, now or before (a step undone). */
+- (void)touched:(ORMElement *)element;
+/* The elements that need writing, in the order they came, and those
+ * touched; none after. */
+- (NSArray<ORMElement *> *)takeUnwritten;
+- (NSArray<ORMElement *> *)takeTouched;
+/* Where the nodes the writer took out of the document were, to put back an
+ * element's when the element is back. */
+@property (nonatomic, readonly) ORMXMLPlaces *places;
+/* Whether readings get NORMA's <orm:ExpandedData> when written. */
+@property (nonatomic) BOOL writesExpandedData;
 @end
 
 /* What a change to the model's objects changes, recorded before it does:
@@ -273,6 +287,8 @@ BOOL ORMSameState(id one, id other);
 - (void)close;
 - (void)record:(ORMElement *)element;
 - (BOOL)hasRecorded:(ORMElement *)element;
+/* Every element it recorded. */
+- (NSArray<ORMElement *> *)recordedElements;
 /* The element as it was recorded; nil when it was not. */
 - (ORMElement *)snapshotOf:(ORMElement *)element;
 /* Whether nothing it recorded, nor the model's own state, is changed. */

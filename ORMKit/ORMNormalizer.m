@@ -63,7 +63,9 @@ ORMSyncRefs(NSXMLDocument *document, NSXMLElement *container, NSArray<NSArray *>
 		}
 	}
 	for (NSArray *pair in wanted) {
-		ORMAddChild(container, ORMNewRef(document, [container URI], [pair objectAtIndex:0], [pair objectAtIndex:1]));
+		if (ORMPutBackChild(container, [container URI], [pair objectAtIndex:0], @"ref", [pair objectAtIndex:1]) == nil) {
+			ORMAddChild(container, ORMNewRef(document, [container URI], [pair objectAtIndex:0], [pair objectAtIndex:1]));
+		}
 	}
 }
 

@@ -368,7 +368,7 @@ ORMOneFactType(NSArray<ORMRole *> *roles)
 	ORMModel *model = _model;
 	NSMutableDictionary<NSString *, ORMConstraint *> *constraintOf = [NSMutableDictionary dictionary];
 	if ([_asRules count] > 0) {
-		ORMEditor *scratch = [[ORMEditor alloc] initWithDocument:ORMCopyDocument(_model.document) undoManager:nil];
+		ORMEditor *scratch = [[ORMEditor alloc] initWithDocument:ORMCopyDocument([_model writtenDocument]) undoManager:nil];
 		ORMConstraintQueries *builder = [[ORMConstraintQueries alloc] initWithEditor:scratch];
 		/* Read from what has an entity of its own in the store. */
 		NSMutableSet *readable = [NSMutableSet set];

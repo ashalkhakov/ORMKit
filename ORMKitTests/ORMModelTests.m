@@ -254,7 +254,7 @@ ORMUnlikeValue(Ivar ivar)
 }
 
 
-- (void)testASnapshotHoldsEveryValueAndLinkOfAnElement
+- (void)testASnapshotHoldsEveryValueAndLinkOfAnElementButItsXML
 {
 	NSArray<Class> *classes = ORMElementClasses();
 	XCTAssertGreaterThan([classes count], (NSUInteger)20);
@@ -266,6 +266,10 @@ ORMUnlikeValue(Ivar ivar)
 			unsigned int count = 0;
 			Ivar *ivars = class_copyIvarList(c, &count);
 			for (unsigned int i = 0; i < count; i++) {
+				/* Where it is written is the writer's, not the model's. */
+				if (c == [ORMElement class] && strcmp(ivar_getName(ivars[i]), "_element") == 0) {
+					continue;
+				}
 				NSString *name = [NSString stringWithFormat:@"%@ %s", cls, ivar_getName(ivars[i])];
 				ORMElement *changed = [blank snapshot];
 				const char *type = ivar_getTypeEncoding(ivars[i]);

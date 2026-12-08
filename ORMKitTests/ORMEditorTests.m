@@ -972,6 +972,75 @@
 }
 
 
+/* The document with each id made in the session ("_written.7") as the
+ * number of its first mention ("#3"). */
+static NSString *
+ORMWithIdsInOrder(NSData *data)
+{
+	NSString *text = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
+	NSMutableDictionary *numbers = [NSMutableDictionary dictionary];
+	NSMutableString *out = [NSMutableString string];
+	NSScanner *scanner = [NSScanner scannerWithString:text];
+	[scanner setCharactersToBeSkipped:nil];
+	NSCharacterSet *digits = [NSCharacterSet decimalDigitCharacterSet];
+	while (![scanner isAtEnd]) {
+		NSString *before = nil;
+		if ([scanner scanUpToString:@"_written." intoString:&before]) {
+			[out appendString:before];
+		}
+		NSString *number = nil;
+		if ([scanner scanString:@"_written." intoString:NULL] && [scanner scanCharactersFromSet:digits intoString:&number]) {
+			NSNumber *order = [numbers objectForKey:number];
+			if (order == nil) {
+				order = @([numbers count]);
+				[numbers setObject:order forKey:number];
+			}
+			[out appendFormat:@"#%@", order];
+		}
+	}
+	return out;
+}
+
+/* A session of changes, undos and redos, the document written after each
+ * step (as the checks write it) or once, at the end. */
+- (NSString *)sessionWrittenEachStep:(BOOL)eachStep
+{
+	BOOL checks = [ORMEditor checksAgreement];
+	[ORMEditor setChecksAgreement:eachStep];
+	ORMBeginIds(@"written");
+	ORMEditor *editor = [self newEditor];
+	NSString *person = [self entity:@"Person" mode:@"id" in:editor];
+	NSString *country = [self entity:@"Country" mode:@"code" in:editor];
+	NSString *born = [self fact:@[ person, country ] reading:@"{0} was born in {1}" in:editor];
+	NSString *lives = [self fact:@[ person, country ] reading:@"{0} lives in {1}" in:editor];
+	ORMRole *role = [[[editor.model elementWithId:born] roles] firstObject];
+	XCTAssertTrue([editor.constraintEditor setMandatory:YES role:role.identifier reason:NULL]);
+	XCTAssertTrue([editor.elementEditor rename:person to:@"Resident" reason:NULL]);
+	[editor.elementEditor deleteElements:@[ born ]];
+	[self.undoManager undo];
+	[self.undoManager redo];
+	[self.undoManager undo];
+	[editor.elementEditor deleteElements:@[ lives, country ]];
+	[self.undoManager undo];
+	XCTAssertTrue([editor.objectTypeEditor setValueConstraint:@"{1..9}" of:[[editor.model objectTypeNamed:@"Resident_id"] identifier]
+	                                                   reason:NULL]);
+	NSData *data = [editor dataForSaving];
+	ORMEndIds();
+	[ORMEditor setChecksAgreement:checks];
+	return ORMWithIdsInOrder(data);
+}
+
+/* Writing waits for the document to be asked for: what it then says does
+ * not depend on when that is. */
+- (void)testWhatIsWrittenDoesNotDependOnWhen
+{
+	NSString *atTheEnd = [self sessionWrittenEachStep:NO];
+	XCTAssertTrue([atTheEnd rangeOfString:@"lives in"].location != NSNotFound);
+	XCTAssertTrue([atTheEnd rangeOfString:@"was born in"].location != NSNotFound);
+	XCTAssertTrue([atTheEnd rangeOfString:@"MinValue=\"1\" MaxValue=\"9\""].location != NSNotFound);
+	XCTAssertEqualObjects(atTheEnd, [self sessionWrittenEachStep:YES]);
+}
+
 #if defined(__APPLE__)
 /* What a rename's step and its undo cost on a large model (ActiveFacts'
  * Metamodel, 1.6 MB; ORMKIT_TIMED_MODEL names another .orm), the

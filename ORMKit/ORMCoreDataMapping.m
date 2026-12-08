@@ -187,12 +187,6 @@ ORMBoolSet(NSXMLElement *element, NSString *attribute)
 	self.baselineXML = nil;
 }
 
-- (void)reset
-{
-	[super reset];
-	[self resetNamed:@"Model"];
-}
-
 - (void)readElement:(NSXMLElement *)element
 {
 	[self resetNamed:ORMAttribute(element, @"Name") ?: @"Model"];
@@ -555,7 +549,7 @@ ORMKeepChildren(NSXMLElement *parent, NSString *local, NSString *attribute, NSAr
 - (void)writeCoreDataMapping:(ORMCoreDataMapping *)mapping
 {
 	NSXMLDocument *document = [self.model.modelElement rootDocument];
-	NSXMLElement *element = mapping.element;
+	NSXMLElement *element = [self placed:mapping];
 	if (element == nil) {
 		NSXMLElement *root = [document rootElement];
 		NSXMLElement *container = ORMChild(root, CD, @"CoreDataMappings");
@@ -635,6 +629,7 @@ ORMKeepChildren(NSXMLElement *parent, NSString *local, NSString *attribute, NSAr
 	NSDictionary *overrides = ORMKeepChildren(element, @"Override", @"ref", [sources arrayByAddingObjectsFromArray:named]);
 	for (NSArray *override in mapping.overrides) {
 		NSXMLElement *child = [overrides objectForKey:[override firstObject]];
+		child = child ?: ORMPutBackChild(element, CD, @"Override", @"ref", [override firstObject]);
 		if (child == nil) {
 			child = ORMNewRef(document, CD, @"Override", [override firstObject]);
 			ORMAddToMapping(element, child);
@@ -649,6 +644,7 @@ ORMKeepChildren(NSXMLElement *parent, NSString *local, NSString *attribute, NSAr
 	NSDictionary *syncs = ORMKeepChildren(element, @"Sync", @"ref", synced);
 	for (NSArray *sync in mapping.syncs) {
 		NSXMLElement *child = [syncs objectForKey:[sync firstObject]];
+		child = child ?: ORMPutBackChild(element, CD, @"Sync", @"ref", [sync firstObject]);
 		if (child == nil) {
 			child = ORMNewRef(document, CD, @"Sync", [sync firstObject]);
 			ORMAddToMapping(element, child);
@@ -659,13 +655,13 @@ ORMKeepChildren(NSXMLElement *parent, NSString *local, NSString *attribute, NSAr
 	}
 	NSDictionary *excluded = ORMKeepChildren(element, @"Exclude", @"ref", mapping.excluded);
 	for (NSString *source in mapping.excluded) {
-		if ([excluded objectForKey:source] == nil) {
+		if ([excluded objectForKey:source] == nil && ORMPutBackChild(element, CD, @"Exclude", @"ref", source) == nil) {
 			ORMAddToMapping(element, ORMNewRef(document, CD, @"Exclude", source));
 		}
 	}
 	NSDictionary *kept = ORMKeepChildren(element, @"Keep", @"Name", mapping.kept);
 	for (NSString *path in mapping.kept) {
-		if ([kept objectForKey:path] == nil) {
+		if ([kept objectForKey:path] == nil && ORMPutBackChild(element, CD, @"Keep", @"Name", path) == nil) {
 			NSXMLElement *keep = ORMNewElement(document, CD, @"Keep");
 			ORMSetAttribute(keep, @"Name", path);
 			ORMAddToMapping(element, keep);
@@ -692,6 +688,7 @@ ORMKeepChildren(NSXMLElement *parent, NSString *local, NSString *attribute, NSAr
 	NSDictionary *existing = ORMKeepChildren(element, @"ObjectTypeMapping", @"ref", types);
 	for (ORMMappingOption *option in mapping.options) {
 		NSXMLElement *child = [existing objectForKey:option.objectTypeId];
+		child = child ?: ORMPutBackChild(element, CD, @"ObjectTypeMapping", @"ref", option.objectTypeId);
 		if (child == nil) {
 			child = ORMNewRef(document, CD, @"ObjectTypeMapping", option.objectTypeId);
 			ORMAddToMapping(element, child);
@@ -706,6 +703,7 @@ ORMKeepChildren(NSXMLElement *parent, NSString *local, NSString *attribute, NSAr
 		NSDictionary *members = ORMKeepChildren(child, @"Member", @"id", ids);
 		for (ORMMappingMember *member in option.members) {
 			NSXMLElement *memberElement = [members objectForKey:member.identifier ?: @""];
+			memberElement = memberElement ?: ORMPutBackChild(child, CD, @"Member", @"id", member.identifier);
 			if (memberElement == nil) {
 				memberElement = ORMNewElementWithId(document, CD, @"Member", member.identifier);
 				ORMAddChild(child, memberElement);
@@ -733,7 +731,7 @@ ORMKeepChildren(NSXMLElement *parent, NSString *local, NSString *attribute, NSAr
 	}
 	NSDictionary *holds = ORMKeepChildren(element, @"Holds", @"ref", member.heldRoleIds);
 	for (NSString *roleId in member.heldRoleIds) {
-		NSXMLElement *child = [holds objectForKey:roleId];
+		NSXMLElement *child = [holds objectForKey:roleId] ?: ORMPutBackChild(element, CD, @"Holds", @"ref", roleId);
 		if (child == nil) {
 			child = ORMNewRef(document, CD, @"Holds", roleId);
 			ORMAddChild(element, child);

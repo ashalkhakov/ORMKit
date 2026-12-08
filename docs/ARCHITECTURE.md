@@ -45,7 +45,8 @@ design, and the steps that bring ORMKit there.
 
 `ORMEditor` is the editing session over one document: every change goes
 through it, as one undoable step (undo puts back the model's elements it
-touched, and their XML). The changes themselves
+touched). The document is written from the model when it is asked for,
+for saving or a check, not while editing. The changes themselves
 are made by objects with one responsibility each:
 
 - the parts of every session, reached through it: `objectTypeEditor`,
@@ -57,8 +58,8 @@ are made by objects with one responsibility each:
 
 Operations take ids and refuse with a reason in words (`NSString **reason`)
 rather than an `NSError`, for the status line. Each changes the model's
-objects; the model is derived again, and `ORMNormaWriter` writes what
-changed into the document, with what NORMA keeps denormalized beside it:
+objects; the model is derived again, and when the document is asked for,
+`ORMNormaWriter` writes what changed since into it, with what NORMA keeps denormalized beside it:
 
 - each object type's `PlayedRoles` and each fact type's `InternalConstraints`;
 - the derived attributes `_IsMandatory`, `_Multiplicity`, `_Name`, `_ReferenceMode`;

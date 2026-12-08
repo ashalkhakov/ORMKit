@@ -12,6 +12,7 @@
 #endif
 #import "ORMCDModel+CoreData.h"
 #import "ORMQuery.h"
+#import "ORMNormaWriter.h"
 #import "ORMPath.h"
 #import "ORMConstraintQueries.h"
 #import "ORMXML.h"
@@ -975,7 +976,7 @@ ORMSeedValueOf(id value)
 - (void)rulesFor:(ORMConstraint *)constraint orSkipBecause:(NSString *)why
 {
 	if (_scratch == nil) {
-		_scratch = [[ORMEditor alloc] initWithDocument:ORMCopyDocument(_model.document) undoManager:nil];
+		_scratch = [[ORMEditor alloc] initWithDocument:ORMCopyDocument([_model writtenDocument]) undoManager:nil];
 	}
 	ORMConstraint *copy = [_scratch.model elementWithId:constraint.identifier];
 	NSString *reason = nil;
@@ -1050,7 +1051,7 @@ ORMSeedValueOf(id value)
 				continue;
 			}
 			if (_scratch == nil) {
-				_scratch = [[ORMEditor alloc] initWithDocument:ORMCopyDocument(_model.document) undoManager:nil];
+				_scratch = [[ORMEditor alloc] initWithDocument:ORMCopyDocument([_model writtenDocument]) undoManager:nil];
 			}
 			NSString *text = [NSString stringWithFormat:@"Each %@ is %@ %@.", subtype.name, ORMArticle(supertype.name),
 			                                            supertype.name];
