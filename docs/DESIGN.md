@@ -35,9 +35,12 @@ libraries they use; this has who does what.
   `-[ORMModel storedQueryWithId:]`. No one else walks the model's lists
   to find one.
 - **Making, changing and removing an element** is a part editor's, through
-  `ORMEditor`: the model is read from the XML, so a change is written into
-  the document as one undoable step and the model read again. The editor
-  refuses with a reason in words. What cannot stand without an element is
+  `ORMEditor`: the part editor changes the model's objects and says which
+  it changed, and the editor writes those and the elements they affect
+  into the document (`ORMNormaWriter`) as one undoable step. The model is
+  read from the XML when the document is opened, and read again into the
+  same objects only when a refused step puts the document back and on
+  undo and redo. The editor refuses with a reason in words. What cannot stand without an element is
   the element's to say (`-[ORMElement dependents]`); the editor removes it
   all as one change.
 - **A process across objects** (a save, a flow, a form being filled in, a
@@ -58,13 +61,15 @@ libraries they use; this has who does what.
 ## Cards
 
 ### Model (`ORMModel`)
-- **Keeps:** every element of the document by id, read once from the
-  XML: object types, fact types, constraints, data types, notes, diagrams
-  and the stored queries.
+- **Keeps:** every element of the document by id, read from the XML
+  when it is opened: object types, fact types, constraints, data types,
+  notes, diagrams and the stored queries. Read again
+  (`readDocumentAgain:`), an element whose id is still there is the same
+  object.
 - **Finds:** an element by id, an object type by name, a stored query by
   id or by one of its parts, the stored derivation of a fact type.
-- **Collaborates with:** `ORMEditor`, which reads it again after each
-  change.
+- **Collaborates with:** `ORMEditor`, whose part editors change its
+  elements.
 
 ### Object type (`ORMObjectType`)
 - **Knows:** its kind (entity or value), its reference mode and the value
@@ -107,9 +112,11 @@ libraries they use; this has who does what.
   reader says it ("from 0 to 17 or from 65 to 120").
 
 ### Editing session (`ORMEditor`)
-- **Does:** runs every change as one undoable step over the XML document
-  (its journal puts back what the change touched), reads the model again,
-  and gives the document for saving, for NORMA too.
+- **Does:** runs every change to the model as one undoable step: writes
+  the elements changed and those they affect, and what NORMA keeps beside
+  them, into the XML document (its journal puts back what the change
+  touched); reads the model again only after undo, redo or a refused
+  step; gives the document for saving, for NORMA too.
 - **Collaborates with:** its parts (object types, fact types,
   constraints, diagrams, elements, population), `ORMNormaWriter`,
   `ORMXMLJournal`.
