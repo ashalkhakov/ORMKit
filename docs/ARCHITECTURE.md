@@ -20,6 +20,7 @@ Prototype/         the first single-window sketch (NU*), kept for reference
 ```
 
 The other documents:
+- [DESIGN.md](DESIGN.md): the objects by their responsibilities, and a card for each main one;
 - [COREDATA-MAPPING.md](COREDATA-MAPPING.md): the mapping to Core Data, both ways;
 - [ODATA.md](ODATA.md): the model served with ODataKit, and queries as requests to it;
 - [QUERIES.md](QUERIES.md): conceptual queries, their plans, and the two backends;

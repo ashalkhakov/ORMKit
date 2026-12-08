@@ -280,8 +280,8 @@ ORMNoteOf(NSString *note)
 {
 	NSArray *sentences = [[[ORMVerbalizer alloc] initWithModel:_model] sentencesForElement:constraint.identifier];
 	/* What the constraint says, not its fact type: its own sentences, or
-	 * one it is said together with ("exactly one" is a uniqueness and a
-	 * mandatory over the same role). */
+	 * the one it is said together with ("exactly one"). */
+	ORMConstraint *partner = [constraint exactlyOnePartner];
 	NSMutableArray *own = [NSMutableArray array];
 	NSMutableArray *together = [NSMutableArray array];
 	NSMutableArray *all = [NSMutableArray array];
@@ -289,7 +289,7 @@ ORMNoteOf(NSString *note)
 		ORMConstraint *source = [_model elementWithId:sentence.sourceId];
 		if (source == constraint) {
 			[own addObject:[sentence text]];
-		} else if ([source isKindOfClass:[ORMConstraint class]] && [[source allRoles] isEqualToArray:[constraint allRoles]]) {
+		} else if (partner != nil && source == partner) {
 			[together addObject:[sentence text]];
 		}
 		[all addObject:[sentence text]];
