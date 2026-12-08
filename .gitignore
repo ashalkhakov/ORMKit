@@ -48,6 +48,7 @@ build/
 
 # GNUstep
 obj/
+derived_src/
 # ORMDesignerKit, built in the tree
 *.framework/
 *.so
