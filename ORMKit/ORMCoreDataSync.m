@@ -78,6 +78,7 @@
 		return YES;
 	}
 	[_editor modelChange:@"Set Model Path" with:^{
+		[_editor willChange:mapping];
 		mapping.path = path;
 		[_editor wrote:mapping];
 	}];
@@ -92,6 +93,7 @@
 		return;
 	}
 	[_editor modelChange:@"Set Validation Code Path" with:^{
+		[_editor willChange:mapping];
 		mapping.validationPath = value;
 		[_editor wrote:mapping];
 	}];
@@ -104,6 +106,7 @@
 		return;
 	}
 	[_editor modelChange:@"Set Mapping Scope" with:^{
+		[_editor willChange:mapping];
 		mapping.scope = scope;
 		mapping.scopeIds = scope == ORMScopeModel ? @[] : ids ?: @[];
 		[_editor wrote:mapping];
@@ -117,6 +120,7 @@
 		return;
 	}
 	[_editor modelChange:@"Set Identifier Mapping" with:^{
+		[_editor willChange:mapping];
 		mapping.materializesIdentifiers = flag;
 		[_editor wrote:mapping];
 	}];
@@ -129,6 +133,7 @@
 		return;
 	}
 	[_editor modelChange:@"Set OData Mapping" with:^{
+		[_editor willChange:mapping];
 		mapping.servesOData = flag;
 		[_editor wrote:mapping];
 	}];
@@ -141,6 +146,7 @@
 		return;
 	}
 	[_editor modelChange:@"Set Subtype Mapping" with:^{
+		[_editor willChange:mapping];
 		mapping.flattensSubtypesSet = @(flag);
 		[_editor wrote:mapping];
 	}];
@@ -153,6 +159,7 @@
 		return;
 	}
 	[_editor modelChange:@"Set Value Set Mapping" with:^{
+		[_editor willChange:mapping];
 		mapping.valueSetsAsEntities = flag;
 		[_editor wrote:mapping];
 	}];
@@ -167,6 +174,7 @@
 		return;
 	}
 	[_editor modelChange:@"Rename in Core Data" with:^{
+		[_editor willChange:mapping];
 		NSMutableArray *overrides = [NSMutableArray array];
 		BOOL renamed = NO;
 		for (NSArray *override in mapping.overrides) {
@@ -192,6 +200,7 @@
 		return;
 	}
 	[_editor modelChange:@"Set Sync Direction" with:^{
+		[_editor willChange:mapping];
 		mapping.syncDirection = direction;
 		[_editor wrote:mapping];
 	}];
@@ -205,6 +214,7 @@
 		return;
 	}
 	[_editor modelChange:@"Set Sync Conflicts" with:^{
+		[_editor willChange:mapping];
 		mapping.syncConflicts = value;
 		[_editor wrote:mapping];
 	}];
@@ -226,6 +236,7 @@
 		return;
 	}
 	[_editor modelChange:@"Set Sync Direction" with:^{
+		[_editor willChange:mapping];
 		NSMutableArray *syncs = [NSMutableArray array];
 		BOOL set = NO;
 		for (NSArray *sync in mapping.syncs) {
@@ -254,6 +265,7 @@
 	/* The style's own defaults then hold: what was set for another is
 	 * cleared. */
 	[_editor modelChange:@"Set Mapping Style" with:^{
+		[_editor willChange:mapping];
 		mapping.flattensSubtypesSet = nil;
 		mapping.absorbsIdentifierTypesSet = nil;
 		mapping.style = style;
@@ -268,6 +280,7 @@
 		return;
 	}
 	[_editor modelChange:@"Set Identifier Type Mapping" with:^{
+		[_editor willChange:mapping];
 		mapping.absorbsIdentifierTypesSet = @(flag);
 		[_editor wrote:mapping];
 	}];
@@ -288,6 +301,7 @@
 		return;
 	}
 	[_editor modelChange:@"Map as Transformable" with:^{
+		[_editor willChange:mapping];
 		ORMMappingOption *changed = [self optionFor:objectTypeId of:mapping];
 		changed.how = ORMMapTransformable;
 		changed.className = classValue;
@@ -318,6 +332,7 @@
 		return;
 	}
 	[_editor modelChange:@"Set Object Type Mapping" with:^{
+		[_editor willChange:mapping];
 		if (how == ORMMapAutomatically) {
 			/* With what it kept for another mapping. */
 			mapping.options = ORMWithout(mapping.options, option);
@@ -356,6 +371,7 @@
 	member.heldRoleIds = @[];
 	member.requiredRoleIds = @[];
 	[_editor modelChange:@"Add Joined Entity" with:^{
+		[_editor willChange:mapping];
 		ORMMappingOption *option = [self optionFor:objectTypeId of:mapping];
 		option.how = ORMMapJoined;
 		option.members = [option.members arrayByAddingObject:member];
@@ -383,6 +399,7 @@
 		return;
 	}
 	[_editor modelChange:@"Remove Joined Entity" with:^{
+		[_editor willChange:mapping];
 		ORMMappingOption *option = [self optionOfMember:member in:mapping];
 		option.members = ORMWithout(option.members, member);
 		[_editor wrote:mapping];
@@ -397,6 +414,7 @@
 		return;
 	}
 	[_editor modelChange:outer ? @"Make Joined Entity Outer" : @"Make Joined Entity Inner" with:^{
+		[_editor willChange:mapping];
 		member.isOuter = outer;
 		[_editor wrote:mapping];
 	}];
@@ -410,6 +428,7 @@
 		return;
 	}
 	[_editor modelChange:@"Set Joined Entity's Values Optional" with:^{
+		[_editor willChange:mapping];
 		member.correlationIsOptional = optional;
 		[_editor wrote:mapping];
 	}];
@@ -433,6 +452,7 @@
 		return;
 	}
 	[_editor modelChange:held ? @"Keep in Joined Entity" : @"Keep in Hub" with:^{
+		[_editor willChange:mapping];
 		for (ORMMappingMember *other in members) {
 			NSMutableArray *rest = [other.heldRoleIds mutableCopy];
 			[rest removeObject:roleId];
@@ -457,6 +477,7 @@
 		return;
 	}
 	[_editor modelChange:required ? @"Require in Joined Entity" : @"Make Optional in Joined Entity" with:^{
+		[_editor willChange:mapping];
 		NSMutableArray *ids = [member.requiredRoleIds mutableCopy];
 		if (required) {
 			[ids addObject:roleId];
@@ -475,6 +496,7 @@
 		return;
 	}
 	[_editor modelChange:excluded ? @"Exclude from Core Data" : @"Include in Core Data" with:^{
+		[_editor willChange:mapping];
 		NSMutableArray *ids = [mapping.excluded mutableCopy];
 		if (excluded) {
 			[ids addObject:sourceId];
@@ -493,6 +515,7 @@
 		return;
 	}
 	[_editor modelChange:@"Keep in Core Data" with:^{
+		[_editor willChange:mapping];
 		NSMutableArray *paths = [mapping.kept mutableCopy];
 		if (kept) {
 			[paths addObject:path];
@@ -518,6 +541,7 @@
 		return;
 	}
 	[_editor modelChange:@"Synchronize Core Data" with:^{
+		[_editor willChange:mapping];
 		mapping.baselineXML = contents;
 		[_editor wrote:mapping];
 	}];

@@ -26,9 +26,66 @@ ORMObjectTypeMappingNames(void)
 @end
 
 @implementation ORMMappingMember
+
+- (id)copyWithZone:(NSZone *)zone
+{
+	ORMMappingMember *copy = [[ORMMappingMember allocWithZone:zone] init];
+	copy.identifier = self.identifier;
+	copy.name = self.name;
+	copy.correlationId = self.correlationId;
+	copy.viaId = self.viaId;
+	copy.isOuter = self.isOuter;
+	copy.correlationIsOptional = self.correlationIsOptional;
+	copy.heldRoleIds = self.heldRoleIds;
+	copy.requiredRoleIds = self.requiredRoleIds;
+	return copy;
+}
+
+- (BOOL)isEqual:(id)object
+{
+	ORMMappingMember *other = object;
+	return self == other
+		|| ([other isKindOfClass:[ORMMappingMember class]] && ORMSameState(self.identifier, other.identifier)
+		    && ORMSameState(self.name, other.name) && ORMSameState(self.correlationId, other.correlationId)
+		    && ORMSameState(self.viaId, other.viaId) && self.isOuter == other.isOuter
+		    && self.correlationIsOptional == other.correlationIsOptional
+		    && ORMSameState(self.heldRoleIds, other.heldRoleIds) && ORMSameState(self.requiredRoleIds, other.requiredRoleIds));
+}
+
+- (NSUInteger)hash
+{
+	return [self.identifier hash];
+}
+
 @end
 
 @implementation ORMMappingOption
+
+- (id)copyWithZone:(NSZone *)zone
+{
+	ORMMappingOption *copy = [[ORMMappingOption allocWithZone:zone] init];
+	copy.objectTypeId = self.objectTypeId;
+	copy.how = self.how;
+	copy.className = self.className;
+	copy.transformerName = self.transformerName;
+	copy.members = self.members != nil ? [[NSArray alloc] initWithArray:self.members copyItems:YES] : nil;
+	return copy;
+}
+
+- (BOOL)isEqual:(id)object
+{
+	ORMMappingOption *other = object;
+	return self == other
+		|| ([other isKindOfClass:[ORMMappingOption class]] && ORMSameState(self.objectTypeId, other.objectTypeId)
+		    && self.how == other.how && ORMSameState(self.className, other.className)
+		    && ORMSameState(self.transformerName, other.transformerName) && ORMSameState(self.members, other.members));
+}
+
+- (NSUInteger)hash
+{
+	return [self.objectTypeId hash];
+}
+
 @end
 
 static NSString *
@@ -44,6 +101,58 @@ ORMBoolSet(NSXMLElement *element, NSString *attribute)
 }
 
 @implementation ORMCoreDataMapping
+
+- (void)takeStateOf:(ORMElement *)element
+{
+	ORMCoreDataMapping *other = (ORMCoreDataMapping *)element;
+	[super takeStateOf:element];
+	_materializesIdentifiers = other->_materializesIdentifiers;
+	_servesOData = other->_servesOData;
+	_valueSetsAsEntities = other->_valueSetsAsEntities;
+	_path = ORMStateCopy(other->_path);
+	_validationPath = ORMStateCopy(other->_validationPath);
+	_scope = other->_scope;
+	_style = other->_style;
+	_scopeIds = ORMStateCopy(other->_scopeIds);
+	_odataNamespace = ORMStateCopy(other->_odataNamespace);
+	_syncDirection = other->_syncDirection;
+	_syncConflicts = ORMStateCopy(other->_syncConflicts);
+	_codeGenerationType = ORMStateCopy(other->_codeGenerationType);
+	_syncs = ORMStateCopy(other->_syncs);
+	_flattensSubtypesSet = ORMStateCopy(other->_flattensSubtypesSet);
+	_absorbsIdentifierTypesSet = ORMStateCopy(other->_absorbsIdentifierTypesSet);
+	_overrides = ORMStateCopy(other->_overrides);
+	_options = other->_options != nil ? [[NSArray alloc] initWithArray:other->_options copyItems:YES] : nil;
+	_excluded = ORMStateCopy(other->_excluded);
+	_kept = ORMStateCopy(other->_kept);
+	_baselineXML = ORMStateCopy(other->_baselineXML);
+}
+
+- (BOOL)hasStateOf:(ORMElement *)element
+{
+	ORMCoreDataMapping *other = (ORMCoreDataMapping *)element;
+	return [super hasStateOf:element]
+		&& _materializesIdentifiers == other->_materializesIdentifiers
+		&& _servesOData == other->_servesOData
+		&& _valueSetsAsEntities == other->_valueSetsAsEntities
+		&& ORMSameState(_path, other->_path)
+		&& ORMSameState(_validationPath, other->_validationPath)
+		&& _scope == other->_scope
+		&& _style == other->_style
+		&& ORMSameState(_scopeIds, other->_scopeIds)
+		&& ORMSameState(_odataNamespace, other->_odataNamespace)
+		&& _syncDirection == other->_syncDirection
+		&& ORMSameState(_syncConflicts, other->_syncConflicts)
+		&& ORMSameState(_codeGenerationType, other->_codeGenerationType)
+		&& ORMSameState(_syncs, other->_syncs)
+		&& ORMSameState(_flattensSubtypesSet, other->_flattensSubtypesSet)
+		&& ORMSameState(_absorbsIdentifierTypesSet, other->_absorbsIdentifierTypesSet)
+		&& ORMSameState(_overrides, other->_overrides)
+		&& ORMSameState(_options, other->_options)
+		&& ORMSameState(_excluded, other->_excluded)
+		&& ORMSameState(_kept, other->_kept)
+		&& ORMSameState(_baselineXML, other->_baselineXML);
+}
 
 + (instancetype)defaultMappingNamed:(NSString *)name
 {

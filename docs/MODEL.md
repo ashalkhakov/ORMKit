@@ -57,12 +57,18 @@ see either ([RUNTIME.md](RUNTIME.md)).
 - **Change tracking.** An element set through the private interface is
   marked changed. The model keeps the elements made, changed and deleted
   since the last write, for the writer.
-- **Undo.** Each editor operation records what it changed: an element's
-  values before, an element made, an element deleted with where it was.
-  Undo puts those back, and redo does them again. An operation touches a
-  few elements, so neither the step nor its undo costs the size of the
-  model. Groups (`group:with:`, `group:trying:`) collect their steps' records
-  into one, and roll back by undoing them.
+- **Undo.** Whoever changes an element says so first
+  (`-[ORMEditor willChange:]`, `-[ORMModel willChange:]`; the model's own
+  link-keeping setters and methods do it for the neighbours they touch).
+  A journal (`ORMModelJournal`) open on the model keeps a snapshot of each
+  element the first time it is about to change (`-[ORMElement snapshot]`),
+  and the model's lists, index and extras as they were when it opened.
+  Undo restores those (`-restoreSnapshot:`) and keeps the journal that does
+  the change again, for redo. An element made by the step needs no record:
+  the model's lists put back no longer hold it. An operation touches a few
+  elements, so neither the step nor its undo costs the size of the model.
+  A step that may be refused (`group:trying:`) opens a journal of its own
+  inside the change's, and refused, restores it.
 - **ORMKit's own data** (queries, Core Data mappings, sample populations,
   diagrams' shapes) is model too. Its objects are edited the same way and
   written to their namespaces by the writer. `ORMQuery`, which today reads
@@ -81,6 +87,10 @@ see either ([RUNTIME.md](RUNTIME.md)).
   carry, or one the editor makes to the XML and not to the model.
 - **Undo**: in the editor tests, every operation undone gives a model, and
   its written XML, equal to before it.
+- **Recorded**: in tests, every element of the model is snapshot before
+  each change, and after it each one changed must have been recorded, and
+  recorded as it was before the change (`-[ORMEditor checkRecorded:in:]`):
+  a change made without `willChange:` first is one undo would miss.
 
 ## Steps
 
@@ -136,8 +146,9 @@ Each step keeps every test passing.
    role paths), Core Data mappings (`-[ORMModel coreDataMappings]`) and
    queries (`ORMStoredQuery`, the query as the document has it, which
    `ORMQuery` is read from). Each is the same bytes as the XML editors
-   wrote, and the agreement check runs on each. The model is read again
-   only when a refused group puts back what it did, and when undone.
+   wrote, and the agreement check runs on each. Undo, redo and a refused
+   step put back the model's objects from its journal; the model is not
+   read again.
 
 4. **The normalizer goes**, its rules now the writer's (done). After a
    model change the writer writes what NORMA keeps beside the model for
@@ -147,8 +158,8 @@ Each step keeps every test passing.
    the document: a journal (`ORMXMLJournal`) keeps each element a change
    touches as it was, every edit of the document going through ORMXML's
    journaled helpers, and in tests an undone or redone change gives back
-   the document's bytes exactly. Undo reads the model again: it is not
-   the path an edit takes. A single edit of OrmMetaModel (163 object
+   the document's bytes exactly. The model's objects are put back from
+   the model's journal beside it (Undo, above). A single edit of OrmMetaModel (163 object
    types) takes 1.9 ms on macOS, from 30.
 5. **The XML leaves the rest of ORMKit** (done). `ORMElement.element` is
    the reader's and the writer's private business (the tests declare it to

@@ -468,7 +468,7 @@ static NSString *const ORMCarEight = @"00000000-0000-4000-8000-000000000008";
 	NSError *error = nil;
 	XCTAssertNotNil([coordinator addPersistentStoreWithType:NSInMemoryStoreType configuration:nil URL:nil options:nil error:&error],
 	                @"%@", error);
-	NSManagedObjectContext *context = [[NSManagedObjectContext alloc] init];
+	NSManagedObjectContext *context = [[NSManagedObjectContext alloc] initWithConcurrencyType:NSMainQueueConcurrencyType];
 	[context setPersistentStoreCoordinator:coordinator];
 	NSDictionary *objects = @{
 		@"Vehicle" : @[ ORMCarSeven, ORMCarEight ], @"User" : @[ @"ann@example.com", @"bob@example.com" ], @"Fuel" : @[ @"Diesel", @"Petrol" ],
@@ -887,7 +887,7 @@ static NSString *const ORMOrders = @"PurchaseOrder is an entity type.\n"
 	NSPersistentStoreCoordinator *coordinator = [[NSPersistentStoreCoordinator alloc] initWithManagedObjectModel:model];
 	NSError *error = nil;
 	XCTAssertNotNil([coordinator addPersistentStoreWithType:NSInMemoryStoreType configuration:nil URL:nil options:nil error:&error]);
-	NSManagedObjectContext *context = [[NSManagedObjectContext alloc] init];
+	NSManagedObjectContext *context = [[NSManagedObjectContext alloc] initWithConcurrencyType:NSMainQueueConcurrencyType];
 	[context setPersistentStoreCoordinator:coordinator];
 	NSManagedObject *order = [NSEntityDescription insertNewObjectForEntityForName:@"PurchaseOrder" inManagedObjectContext:context];
 	[order setValue:@7 forKey:@"number"];
@@ -952,7 +952,7 @@ static NSString *const ORMOrders = @"PurchaseOrder is an entity type.\n"
 	NSManagedObjectModel *model = [[[[ORMCoreDataMapper alloc] initWithModel:editor.model mapping:nil] map] managedObjectModel];
 	NSPersistentStoreCoordinator *coordinator = [[NSPersistentStoreCoordinator alloc] initWithManagedObjectModel:model];
 	[coordinator addPersistentStoreWithType:NSInMemoryStoreType configuration:nil URL:nil options:nil error:NULL];
-	NSManagedObjectContext *context = [[NSManagedObjectContext alloc] init];
+	NSManagedObjectContext *context = [[NSManagedObjectContext alloc] initWithConcurrencyType:NSMainQueueConcurrencyType];
 	[context setPersistentStoreCoordinator:coordinator];
 	NSManagedObject *order = [NSEntityDescription insertNewObjectForEntityForName:@"PurchaseOrder" inManagedObjectContext:context];
 	[order setValue:@9 forKey:@"number"];
@@ -1755,7 +1755,7 @@ static NSString *const ORMEvents = @"Vehicle is an entity type.\n"
 	NSPersistentStoreCoordinator *coordinator = [[NSPersistentStoreCoordinator alloc] initWithManagedObjectModel:model];
 	NSError *error = nil;
 	XCTAssertNotNil([coordinator addPersistentStoreWithType:NSInMemoryStoreType configuration:nil URL:nil options:nil error:&error]);
-	NSManagedObjectContext *context = [[NSManagedObjectContext alloc] init];
+	NSManagedObjectContext *context = [[NSManagedObjectContext alloc] initWithConcurrencyType:NSMainQueueConcurrencyType];
 	[context setPersistentStoreCoordinator:coordinator];
 	return context;
 }
@@ -2617,7 +2617,7 @@ static NSString *const ORMCustomerOrders = @"Customer is an entity type.\n"
 	       forRepeat:@"purchaseLines"];
 	XCTAssertTrue([session save:&error], @"%@ %@", session.errors, error);
 	NSDictionary *(^quantities)(void) = ^NSDictionary *{
-		NSManagedObjectContext *fresh = [[NSManagedObjectContext alloc] init];
+		NSManagedObjectContext *fresh = [[NSManagedObjectContext alloc] initWithConcurrencyType:NSMainQueueConcurrencyType];
 		[fresh setPersistentStoreCoordinator:[context persistentStoreCoordinator]];
 		NSMutableDictionary *found = [NSMutableDictionary dictionary];
 		for (NSManagedObject *line in [fresh executeFetchRequest:[NSFetchRequest fetchRequestWithEntityName:@"PurchaseLine"] error:NULL]) {
@@ -2695,7 +2695,7 @@ static NSString *const ORMCustomerOrders = @"Customer is an entity type.\n"
 	XCTAssertEqualObjects(session.savedKey, @"7");
 	XCTAssertEqualObjects([[receiving.received objectForKey:@"Number"] description], @"7", @"%@", receiving.received);
 	XCTAssertEqual([[receiving.received objectForKey:@"PurchaseLines"] count], 1u, @"the lines with it: %@", receiving.received);
-	NSManagedObjectContext *fresh = [[NSManagedObjectContext alloc] init];
+	NSManagedObjectContext *fresh = [[NSManagedObjectContext alloc] initWithConcurrencyType:NSMainQueueConcurrencyType];
 	[fresh setPersistentStoreCoordinator:[context persistentStoreCoordinator]];
 	XCTAssertEqual([[fresh executeFetchRequest:[NSFetchRequest fetchRequestWithEntityName:@"PurchaseLine"] error:NULL] count], 0u,
 	               @"submitted, not saved: the action's to do");
@@ -3167,7 +3167,7 @@ static NSString *const ORMInspections = @"Inspection is an entity type.\n"
 	NSError *error = nil;
 	XCTAssertTrue([context save:&error], @"%@", error);
 	NSUInteger (^count)(NSString *) = ^NSUInteger(NSString *entity) {
-		NSManagedObjectContext *fresh = [[NSManagedObjectContext alloc] init];
+		NSManagedObjectContext *fresh = [[NSManagedObjectContext alloc] initWithConcurrencyType:NSMainQueueConcurrencyType];
 		[fresh setPersistentStoreCoordinator:[context persistentStoreCoordinator]];
 		return [[fresh executeFetchRequest:[NSFetchRequest fetchRequestWithEntityName:entity] error:NULL] count];
 	};
@@ -3335,7 +3335,7 @@ static NSString *const ORMInspections = @"Inspection is an entity type.\n"
 	XCTAssertEqualObjects([session.errors objectForKey:@"PlaceAnother/customerEmail"], @"There is no Customer with that Email.", @"%@", session.errors);
 	[session setValue:@"bob@example.com" forElement:@"customerEmail" ofForm:@"PlaceAnother"];
 	XCTAssertTrue([session save:&error], @"%@ %@", session.errors, error);
-	NSManagedObjectContext *fresh = [[NSManagedObjectContext alloc] init];
+	NSManagedObjectContext *fresh = [[NSManagedObjectContext alloc] initWithConcurrencyType:NSMainQueueConcurrencyType];
 	[fresh setPersistentStoreCoordinator:[context persistentStoreCoordinator]];
 	NSArray *orders = [fresh executeFetchRequest:[NSFetchRequest fetchRequestWithEntityName:@"Order"] error:NULL];
 	NSArray *names = [[orders valueForKeyPath:@"customer.customerName"] sortedArrayUsingSelector:@selector(compare:)];

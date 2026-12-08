@@ -44,8 +44,8 @@ NORMA's layout: BOM, CRLF, tabs, `" />"`). [MODEL.md](MODEL.md) has the
 design, and the steps that bring ORMKit there.
 
 `ORMEditor` is the editing session over one document: every change goes
-through it, as one undoable step (undo puts back the elements of the
-document it touched, and reads the model again). The changes themselves
+through it, as one undoable step (undo puts back the model's elements it
+touched, and their XML). The changes themselves
 are made by objects with one responsibility each:
 
 - the parts of every session, reached through it: `objectTypeEditor`,

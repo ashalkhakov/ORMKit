@@ -661,6 +661,7 @@ static const double ORMRoleNameRise = 0.17 * 72.0;
 	NSSize delta = NSMakeSize(NSMinX(bounds) - NSMinX(shape.bounds), NSMinY(bounds) - NSMinY(shape.bounds));
 	NSArray *carried = [self movedShapes:@[ shapeId ]];
 	[_editor modelChange:@"Resize" with:^{
+		[_editor willChange:shape];
 		for (ORMShape *child in carried) {
 			if (child != shape) {
 				child.bounds = NSOffsetRect(child.bounds, delta.width, delta.height);
@@ -692,6 +693,7 @@ static const double ORMRoleNameRise = 0.17 * 72.0;
 		return NO;
 	}
 	[_editor modelChange:@"Reorder Roles" with:^{
+		[_editor willChange:shape];
 		NSMutableArray *roles = [NSMutableArray array];
 		for (NSString *roleId in roleIds) {
 			[roles addObject:[_editor.model elementWithId:roleId]];
@@ -717,6 +719,7 @@ static const double ORMRoleNameRise = 0.17 * 72.0;
 		                    NSWidth(bounds));
 	}
 	[_editor modelChange:@"Rotate Fact Type" with:^{
+		[_editor willChange:shape];
 		shape.orientation = orientation;
 		shape.bounds = bounds;
 		[_editor wrote:shape];
@@ -790,6 +793,7 @@ ORMCompareAlong(NSArray *a, NSArray *b, void *context)
 	if (orientation == shape.orientation && [order isEqualToArray:roles]) {
 		return NO;
 	}
+	[_editor willChange:shape];
 	if ((shape.orientation != ORMFactTypeHorizontal) != vertical) {
 		NSRect bounds = shape.bounds;
 		shape.bounds = NSMakeRect(round(centre.x - NSHeight(bounds) / 2), round(centre.y - NSWidth(bounds) / 2), NSHeight(bounds),

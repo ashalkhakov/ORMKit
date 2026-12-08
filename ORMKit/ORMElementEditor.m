@@ -36,6 +36,8 @@
 		ORMObjectType *value = type.referenceModeKind == ORMReferenceModePopular ? type.referenceModeValueType : nil;
 		NSString *valueName = value != nil ? [_editor.objectTypeEditor valueTypeNameFor:trimmed mode:type.referenceMode kind:ORMReferenceModePopular] : nil;
 		[_editor modelChange:@"Rename" with:^{
+			[_editor willChange:value];
+			[_editor willChange:type];
 			if (value != nil && [_editor.model objectTypeNamed:valueName] == nil) {
 				value.name = valueName;
 				[_editor wrote:value];
@@ -54,6 +56,7 @@
 			return NO;
 		}
 		[_editor modelChange:@"Rename" with:^{
+			[_editor willChange:element];
 			if ([element isKindOfClass:[ORMFactType class]]) {
 				/* A fact type's own name; NORMA otherwise derives one. */
 				[(ORMFactType *)element setExplicitName:trimmed];
@@ -125,6 +128,7 @@
 		return NO;
 	}
 	[_editor modelChange:@"Edit Note" with:^{
+		[_editor willChange:note];
 		note.text = text;
 		[_editor wrote:note];
 	}];
@@ -233,10 +237,12 @@
 		if ([element isKindOfClass:[ORMReading class]]) {
 			ORMReading *reading = (ORMReading *)element;
 			ORMReadingOrder *order = reading.readingOrder;
+			[_editor willChange:order];
 			order.readings = ORMWithout(order.readings, reading);
 			[_editor wrote:order.factType];
 		} else if ([element isKindOfClass:[ORMReadingOrder class]]) {
 			ORMReadingOrder *order = (ORMReadingOrder *)element;
+			[_editor willChange:order.factType];
 			order.factType.readingOrders = ORMWithout(order.factType.readingOrders, order);
 			[_editor wrote:order.factType];
 		} else {
@@ -287,6 +293,7 @@
 	}
 	BOOL definition = [container isEqualToString:@"Definitions"];
 	[_editor modelChange:action with:^{
+		[_editor willChange:target];
 		if (definition) {
 			[(ORMElement *)target setDefinitionText:[text length] > 0 ? text : nil];
 		} else {

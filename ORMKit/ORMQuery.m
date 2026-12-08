@@ -554,6 +554,25 @@ ORMBoolValue(NSString *value, BOOL fallback)
 	return tree;
 }
 
+- (BOOL)isEqualToPart:(ORMQueryPart *)other
+{
+	if (other == nil || !ORMSameState(self.identifier, other.identifier) || self.isStep != other.isStep
+	    || self.isValue != other.isValue || [_parts count] != [other.parts count]) {
+		return NO;
+	}
+	for (NSArray *attribute in ORMQueryPartAttributes()) {
+		if (!ORMSameState([self valueForKey:[attribute lastObject]], [other valueForKey:[attribute lastObject]])) {
+			return NO;
+		}
+	}
+	for (NSUInteger i = 0; i < [_parts count]; i++) {
+		if (![[_parts objectAtIndex:i] isEqualToPart:[other.parts objectAtIndex:i]]) {
+			return NO;
+		}
+	}
+	return YES;
+}
+
 - (id)copyWithZone:(NSZone *)zone
 {
 	ORMQueryPart *copy = [[ORMQueryPart allocWithZone:zone] init];
@@ -595,6 +614,30 @@ ORMBoolValue(NSString *value, BOOL fallback)
 @end
 
 @implementation ORMStoredQuery
+
+- (void)takeStateOf:(ORMElement *)element
+{
+	ORMStoredQuery *other = (ORMStoredQuery *)element;
+	[super takeStateOf:element];
+	_kind = ORMStateCopy(other->_kind);
+	_modality = ORMStateCopy(other->_modality);
+	_function = ORMStateCopy(other->_function);
+	_of = ORMStateCopy(other->_of);
+	_with = ORMStateCopy(other->_with);
+	_root = [other->_root copy];
+}
+
+- (BOOL)hasStateOf:(ORMElement *)element
+{
+	ORMStoredQuery *other = (ORMStoredQuery *)element;
+	return [super hasStateOf:element]
+		&& ORMSameState(_kind, other->_kind)
+		&& ORMSameState(_modality, other->_modality)
+		&& ORMSameState(_function, other->_function)
+		&& ORMSameState(_of, other->_of)
+		&& ORMSameState(_with, other->_with)
+		&& (_root == other->_root || [_root isEqualToPart:other->_root]);
+}
 
 - (void)reset
 {
@@ -1956,6 +1999,7 @@ ORMIndexOfRole(NSArray<ORMRole *> *roles, NSString *identifier)
 	root.projected = @"true";
 	query.root = root;
 	[_editor modelChange:@"Add Query" with:^{
+		[self->_editor willChange:query];
 		[self->_editor.model addElement:query];
 		[self->_editor wrote:query];
 	}];
@@ -1995,6 +2039,7 @@ ORMIndexOfRole(NSArray<ORMRole *> *roles, NSString *identifier)
 	}
 	if (![query.name isEqualToString:name]) {
 		[_editor modelChange:@"Rename Query" with:^{
+			[self->_editor willChange:query];
 			query.name = name;
 			[self->_editor wrote:query];
 		}];
@@ -2030,6 +2075,7 @@ ORMIndexOfRole(NSArray<ORMRole *> *roles, NSString *identifier)
 		return YES;
 	}
 	[_editor modelChange:@"Set Forms Made With" with:^{
+		[self->_editor willChange:query];
 		query.with = with;
 		[self->_editor wrote:query];
 	}];
@@ -2055,6 +2101,7 @@ ORMIndexOfRole(NSArray<ORMRole *> *roles, NSString *identifier)
 	BOOL wasForm = [query.kind isEqualToString:@"Form"];
 	ORMFactType *derived = [self derivedFactTypeOf:query];
 	[_editor modelChange:[titles objectAtIndex:(NSUInteger)kind] with:^{
+		[self->_editor willChange:query];
 		query.kind = name;
 		/* What only the kind it was had: a calculation's node and a
 		 * derivation's fact type are both Of. */
@@ -2119,6 +2166,7 @@ ORMIndexOfRole(NSArray<ORMRole *> *roles, NSString *identifier)
 	ORMFactType *was = [self derivedFactTypeOf:query];
 	NSString *name = query.name ?: @"";
 	[_editor modelChange:@"Set Derived Fact Type" with:^{
+		[self->_editor willChange:query];
 		[self->_editor.factTypeEditor removeQueryRuleOf:was];
 		query.of = factTypeId;
 		[self->_editor wrote:query];
@@ -2159,6 +2207,7 @@ ORMIndexOfRole(NSArray<ORMRole *> *roles, NSString *identifier)
 	}
 	NSString *name = query.name ?: @"";
 	[_editor modelChange:@"Set Derived Subtype" with:^{
+		[self->_editor willChange:query];
 		query.of = objectTypeId;
 		[self->_editor wrote:query];
 		/* NORMA's rule, in the modeller's words where it has them. */
@@ -2180,6 +2229,7 @@ ORMIndexOfRole(NSArray<ORMRole *> *roles, NSString *identifier)
 	}
 	if ([query.modality isEqualToString:@"Deontic"] != deontic) {
 		[_editor modelChange:deontic ? @"Make Constraint Deontic" : @"Make Constraint Alethic" with:^{
+			[self->_editor willChange:query];
 			query.modality = deontic ? @"Deontic" : nil;
 			[self->_editor wrote:query];
 		}];
@@ -2210,6 +2260,7 @@ ORMIndexOfRole(NSArray<ORMRole *> *roles, NSString *identifier)
 		return YES;
 	}
 	[_editor modelChange:@"Set Calculation" with:^{
+		[self->_editor willChange:query];
 		query.function = name;
 		query.of = nodeId;
 		[self->_editor wrote:query];
@@ -2261,6 +2312,7 @@ ORMIndexOfRole(NSArray<ORMRole *> *roles, NSString *identifier)
 	}
 	ORMStoredQuery *query = [_editor.model storedQueryOfPart:node];
 	[_editor modelChange:@"Add Query Step" with:^{
+		[self->_editor willChange:query];
 		[node addPart:step];
 		[self->_editor wrote:query];
 	}];
@@ -2281,6 +2333,7 @@ ORMIndexOfRole(NSArray<ORMRole *> *roles, NSString *identifier)
 	}
 	NSArray *using = [self valuesIn:query using:[step tree]];
 	[_editor modelChange:@"Remove Query Step" with:^{
+		[self->_editor willChange:query];
 		[step detach];
 		for (ORMQueryPart *value in using) {
 			[value detach];
@@ -2325,6 +2378,7 @@ ORMIndexOfRole(NSArray<ORMRole *> *roles, NSString *identifier)
 {
 	ORMStoredQuery *query = [_editor.model storedQueryOfPart:part];
 	[_editor modelChange:name with:^{
+		[self->_editor willChange:query];
 		change();
 		[self->_editor wrote:query];
 	}];
@@ -2748,6 +2802,7 @@ ORMIsValueName(NSString *name)
 	value.expression = [expression canonicalText];
 	value.ref = type.identifier;
 	[_editor modelChange:@"Add Query Value" with:^{
+		[self->_editor willChange:query];
 		[node addPart:value];
 		[self->_editor wrote:query];
 	}];

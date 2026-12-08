@@ -414,6 +414,7 @@ ORMRolesShareFactType(NSArray<ORMRole *> *roles)
 		return NO;
 	}
 	[_editor modelChange:@"Set Frequency" with:^{
+		[_editor willChange:constraint];
 		constraint.minFrequency = min;
 		constraint.maxFrequency = max;
 		[_editor wrote:constraint];
@@ -435,6 +436,7 @@ ORMRolesShareFactType(NSArray<ORMRole *> *roles)
 		return NO;
 	}
 	[_editor modelChange:@"Set Ring Type" with:^{
+		[_editor willChange:constraint];
 		constraint.ringType = type;
 		[_editor wrote:constraint];
 	}];
@@ -451,6 +453,7 @@ ORMRolesShareFactType(NSArray<ORMRole *> *roles)
 		return YES;
 	}
 	[_editor modelChange:@"Set Modality" with:^{
+		[_editor willChange:constraint];
 		constraint.modality = modality;
 		[_editor wrote:constraint];
 	}];
@@ -476,6 +479,8 @@ ORMRolesShareFactType(NSArray<ORMRole *> *roles)
 	}
 	ORMConstraint *was = identified.preferredIdentifier;
 	[_editor modelChange:@"Set Preferred Identifier" with:^{
+		[_editor willChange:identified];
+		[_editor willChange:was];
 		identified.preferredIdentifier = constraint;
 		[_editor wrote:identified];
 		/* No longer the identifier, it names nothing. */

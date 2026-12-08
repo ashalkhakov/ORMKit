@@ -942,4 +942,89 @@
 	XCTAssertFalse([editor.factTypeEditor setReadingText:@"" of:reading.identifier reason:&reason], @"the last reading went");
 }
 
+
+/* Undo and redo put back the model's own objects: what was deleted comes
+ * back as the object it was, its links with it, and is gone again. */
+- (void)testUndoPutsBackTheModelsOwnObjects
+{
+	ORMEditor *editor = [self newEditor];
+	NSString *person = [self entity:@"Person" mode:@"id" in:editor];
+	NSString *country = [self entity:@"Country" mode:@"code" in:editor];
+	NSString *fact = [self fact:@[ person, country ] reading:@"{0} was born in {1}" in:editor];
+	ORMFactType *born = [editor.model elementWithId:fact];
+	ORMObjectType *personType = [editor.model elementWithId:person];
+	ORMRole *role = [born.roles firstObject];
+	NSUInteger played = [personType.playedRoles count];
+	[editor.elementEditor deleteElements:@[ fact ]];
+	XCTAssertNil([editor.model elementWithId:fact]);
+	XCTAssertEqual([personType.playedRoles count], played - 1);
+	[self.undoManager undo];
+	XCTAssertEqual([editor.model elementWithId:fact], born);
+	XCTAssertEqual([born.roles firstObject], role);
+	XCTAssertEqual(role.player, personType);
+	XCTAssertEqual([personType.playedRoles count], played);
+	XCTAssertTrue([personType.playedRoles indexOfObjectIdenticalTo:role] != NSNotFound);
+	[self.undoManager redo];
+	XCTAssertNil([editor.model elementWithId:fact]);
+	XCTAssertEqual([personType.playedRoles count], played - 1);
+	[self.undoManager undo];
+	XCTAssertEqual([editor.model elementWithId:fact], born);
+}
+
+
+#if defined(__APPLE__)
+/* What a rename's step and its undo cost on a large model (ActiveFacts'
+ * Metamodel, 1.6 MB; ORMKIT_TIMED_MODEL names another .orm), the
+ * test-time checks off: what the step touches, not the model's size. */
+- (ORMEditor *)timedEditor
+{
+	NSString *path = [[[NSProcessInfo processInfo] environment] objectForKey:@"ORMKIT_TIMED_MODEL"]
+		?: [self fixturePath:@"ActiveFacts/Metamodel.orm"];
+	NSXMLDocument *document = ORMParseDocument([NSData dataWithContentsOfFile:path], NULL);
+	XCTAssertNotNil(document, @"%@", path);
+	return [self newEditorWithDocument:document];
+}
+
+- (ORMObjectType *)timedTypeOf:(ORMEditor *)editor
+{
+	ORMObjectType *timed = nil;
+	for (ORMObjectType *type in editor.model.objectTypes) {
+		timed = [type.playedRoles count] > [timed.playedRoles count] ? type : timed;
+	}
+	return timed;
+}
+
+- (void)testARenameCostsWhatItTouches
+{
+	ORMEditor *editor = [self timedEditor];
+	ORMObjectType *type = [self timedTypeOf:editor];
+	NSString *name = type.name;
+	ORMEditor.checksAgreement = NO;
+	[self measureMetrics:@[ XCTPerformanceMetric_WallClockTime ] automaticallyStartMeasuring:NO forBlock:^{
+		[self startMeasuring];
+		[editor.elementEditor rename:type.identifier to:[name stringByAppendingString:@"Renamed"] reason:NULL];
+		[self stopMeasuring];
+		[self.undoManager undo];
+	}];
+	ORMEditor.checksAgreement = YES;
+	XCTAssertEqualObjects(type.name, name);
+}
+
+- (void)testItsUndoCostsWhatItTouches
+{
+	ORMEditor *editor = [self timedEditor];
+	ORMObjectType *type = [self timedTypeOf:editor];
+	NSString *name = type.name;
+	ORMEditor.checksAgreement = NO;
+	[self measureMetrics:@[ XCTPerformanceMetric_WallClockTime ] automaticallyStartMeasuring:NO forBlock:^{
+		[editor.elementEditor rename:type.identifier to:[name stringByAppendingString:@"Renamed"] reason:NULL];
+		[self startMeasuring];
+		[self.undoManager undo];
+		[self stopMeasuring];
+	}];
+	ORMEditor.checksAgreement = YES;
+	XCTAssertEqualObjects(type.name, name);
+}
+#endif
+
 @end

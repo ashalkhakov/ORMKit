@@ -17,10 +17,14 @@
 @interface ORMEditor ()
 
 /* One undoable step (docs/MODEL.md): it changes the model's elements,
- * saying which with -wrote: and -deleted:, and the model is derived again
- * and the elements written to the document after it. Inside a group, or
- * another change, it joins the step being made. */
+ * saying which before with -willChange: and after with -wrote: and
+ * -deleted:, and the model is derived again and the elements written to
+ * the document after it. Inside a group, or another change, it joins the
+ * step being made. */
 - (void)modelChange:(NSString *)name with:(void (^)(void))change;
+/* An element of the model about to change: kept as it is, for undo and
+ * for a refused step (-[ORMModel willChange:]). */
+- (void)willChange:(ORMElement *)element;
 /* An element a model change changed, to be written. */
 - (void)wrote:(ORMElement *)element;
 /* An element a model change took out of the model: its XML element goes. */

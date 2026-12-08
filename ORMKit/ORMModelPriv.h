@@ -5,7 +5,7 @@
 #import "ORMNormaWriter.h"
 #import "ORMQuery.h"
 
-@class ORMStoredQuery, ORMQueryPart;
+@class ORMStoredQuery, ORMQueryPart, ORMModelJournal;
 
 /* What the reader, the editors and the writer set: the public classes are
  * read-only. */
@@ -25,7 +25,17 @@
 - (void)resetWithElement:(NSXMLElement *)element model:(ORMModel *)model;
 /* Each class's values back to a new element's; a subclass calls super. */
 - (void)reset;
+/* Each class's values and links taken from another of its class; a
+ * subclass calls super. */
+- (void)takeStateOf:(ORMElement *)element;
+/* Whether its values and links are another's of its class. */
+- (BOOL)hasStateOf:(ORMElement *)element;
 @end
+
+/* A value as a state keeps it: a mutable collection copied, mutable. */
+id ORMStateCopy(id value);
+/* Whether two values a state keeps are the same: the same object, or equal. */
+BOOL ORMSameState(id one, id other);
 
 @interface ORMObjectType ()
 @property (nonatomic, readwrite) ORMObjectTypeKind kind;
@@ -234,6 +244,40 @@
 @property (nonatomic, strong) NSHashTable<ORMObjectType *> *relinkedTypes;
 /* Whether a reading of the file has NORMA's <orm:ExpandedData>. */
 @property (nonatomic) BOOL readingsHaveExpandedData;
+/* Its lists, index and extras as they are now: what -restoreSnapshot:
+ * puts back. Its elements' own values are theirs (-[ORMElement snapshot]). */
+- (ORMModel *)snapshot;
+- (void)restoreSnapshot:(ORMModel *)snapshot;
+- (BOOL)hasStateOf:(ORMModel *)other;
+/* An element about to change: recorded in each journal open on the model,
+ * as it is now, the first time. Whoever changes an element of the model
+ * says so first. */
+- (void)willChange:(ORMElement *)element;
+- (void)openJournal:(ORMModelJournal *)journal;
+- (void)closeJournal:(ORMModelJournal *)journal;
+/* Every element it holds: those it lists and indexes, their shapes, roles,
+ * readings and role sequences, and the rules, paths and populations kept
+ * beside them. */
+- (NSArray<ORMElement *> *)allElements;
+@end
+
+/* What a change to the model's objects changes, recorded before it does:
+ * each element as it was the first time it was about to change, and the
+ * model's lists, index and extras as they were when the journal opened.
+ * Restored, it puts them back and gives the journal that does the change
+ * again. A journal open inside another records as well as that one. */
+@interface ORMModelJournal : NSObject
+- (instancetype)initWithModel:(ORMModel *)model;
+@property (nonatomic, readonly, weak) ORMModel *model;
+- (void)open;
+- (void)close;
+- (void)record:(ORMElement *)element;
+- (BOOL)hasRecorded:(ORMElement *)element;
+/* The element as it was recorded; nil when it was not. */
+- (ORMElement *)snapshotOf:(ORMElement *)element;
+/* Whether nothing it recorded, nor the model's own state, is changed. */
+@property (nonatomic, readonly) BOOL isEmpty;
+- (ORMModelJournal *)restore;
 @end
 
 @interface ORMModel (ORMPathReading)
@@ -246,7 +290,7 @@
 
 /* What a mapping's element has, as it has it (ORMCoreDataMapping.m): its
  * public values are worked out from these. */
-@interface ORMMappingMember : NSObject
+@interface ORMMappingMember : NSObject <NSCopying>
 @property (nonatomic, copy) NSString *identifier;
 @property (nonatomic, copy) NSString *name;
 /* By and Via as written, nil where not. */
@@ -261,7 +305,7 @@
 /* An object type's <ObjectTypeMapping>: a joined type's members, and a
  * transformable's class and transformer, stay when it is mapped
  * otherwise. */
-@interface ORMMappingOption : NSObject
+@interface ORMMappingOption : NSObject <NSCopying>
 @property (nonatomic, copy) NSString *objectTypeId;
 @property (nonatomic) ORMObjectTypeMapping how;
 @property (nonatomic, copy) NSString *className;
@@ -352,6 +396,8 @@
 - (void)detach;
 /* The part and those below it, depth first. */
 - (NSArray<ORMQueryPart *> *)tree;
+/* Whether the other says the same, part for part. */
+- (BOOL)isEqualToPart:(ORMQueryPart *)other;
 @end
 
 /* A query as the document keeps it: its name (nil where it has none),

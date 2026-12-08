@@ -34,6 +34,10 @@ extern NSString *const ORMSubtypeReadingText;
  * type objectifying it; a reading's order, where it is the order's last.
  * None for any other element. */
 - (NSArray<ORMElement *> *)dependents;
+/* Its values and links as they are now, each collection it holds copied:
+ * what -restoreSnapshot: puts back. */
+- (ORMElement *)snapshot;
+- (void)restoreSnapshot:(ORMElement *)snapshot;
 @end
 
 #pragma mark Object types

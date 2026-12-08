@@ -13,7 +13,7 @@ libraries they use; this has who does what.
 | Role | Here |
 |---|---|
 | **Information holder** knows facts and answers questions about them | the model's elements (`ORMModel.h`: object types, fact types, roles, readings, constraints, value constraints, data types, notes), diagrams and shapes, `ORMQuery` and its nodes and steps, `ORMFlow`, the role paths and sample population (`ORMPath.h`), `ORMCDModel` and its entities, `ORMCoreDataMapping`; in ORMRuntime, `ORMQueryPlan`, `ORMTables` and its rules, `ORMForm` |
-| **Structurer** keeps objects and the links between them | `ORMModel` (every element by id, read from the XML), `ORMXMLJournal` (the XML a change touched), `ORMSamplePopulation` |
+| **Structurer** keeps objects and the links between them | `ORMModel` (every element by id, read from the XML), `ORMModelJournal` (the elements a change touched, as they were), `ORMXMLJournal` (the XML a change touched), `ORMSamplePopulation` |
 | **Service provider** does one kind of work on request | `ORMVerbalizer`, `ORMQueryPlanner`, `ORMValidationGenerator`, `ORMJoinedFacade`, `ORMCoreDataMapper`, `ORMODataAnnotator`, `ORMFormDocument`, `ORMFormCustomization`, `ORMPopulationChecker`, `ORMPopulationGenerator`, `ORMPopulationStore`, `ORMRuleChecker`, `ORMDeriver`, `ORMIssueFinder`, `ORMEntityMerger`, the readers of text (`ORMValueConstraintParser`, `ORMReadingText`, `ORMFactSentence`, `ORMConstraintSentence`, `ORMOutlineReader`, `ORMSchemaText`); in ORMRuntime, `ORMQueryInterpreter`, `ORMValidator`, the cursors |
 | **Coordinator** runs a process by asking others, deciding little | `ORMEditor` (the editing session) and its parts (`ORMObjectTypeEditor`, `ORMFactTypeEditor`, `ORMConstraintEditor`, `ORMDiagramEditor`, `ORMElementEditor`, `ORMPopulationEditor`), the feature editors (`ORMQueryEditor`, `ORMMappingEditor`, `ORMFlowEditor`, `ORMSentenceEditor`, `ORMCoreDataImporter`), `ORMCoreDataSync`, `ORMFlowWalk`; in ORMRuntime, `ORMSaveHook`, `ORMFormSession`, `ORMFlowSession` |
 | **Controller** decides how a window answers the user | ORMDesignerKit's documents and window controllers: `ORMDocument`, `ORMWindowController`, `ORMModelViewController`, `ORMQueryController`, `ORMCoreDataController`, `ORMFlowDocument`, `ORMFlowWindowController`, `ORMFlowPlayController` |
@@ -35,12 +35,13 @@ libraries they use; this has who does what.
   `-[ORMModel storedQueryWithId:]`. No one else walks the model's lists
   to find one.
 - **Making, changing and removing an element** is a part editor's, through
-  `ORMEditor`: the part editor changes the model's objects and says which
-  it changed, and the editor writes those and the elements they affect
-  into the document (`ORMNormaWriter`) as one undoable step. The model is
-  read from the XML when the document is opened, and read again into the
-  same objects only when a refused step puts the document back and on
-  undo and redo. The editor refuses with a reason in words. What cannot stand without an element is
+  `ORMEditor`: the part editor says which elements it is about to change
+  (`willChange:`), changes the model's objects and says which it changed,
+  and the editor writes those and the elements they affect into the
+  document (`ORMNormaWriter`) as one undoable step. The model is read from
+  the XML when the document is opened; undo, redo and a refused step put
+  back its objects from the model's journal (`ORMModelJournal`), never by
+  reading it again. The editor refuses with a reason in words. What cannot stand without an element is
   the element's to say (`-[ORMElement dependents]`); the editor removes it
   all as one change.
 - **A process across objects** (a save, a flow, a form being filled in, a
@@ -68,8 +69,11 @@ libraries they use; this has who does what.
   object.
 - **Finds:** an element by id, an object type by name, a stored query by
   id or by one of its parts, the stored derivation of a fact type.
+- **Does:** keeps its links both ways as elements change, recording in
+  each journal open on it every element about to change
+  (`willChange:`), its own included as it links them.
 - **Collaborates with:** `ORMEditor`, whose part editors change its
-  elements.
+  elements; `ORMModelJournal`.
 
 ### Object type (`ORMObjectType`)
 - **Knows:** its kind (entity or value), its reference mode and the value
@@ -112,14 +116,25 @@ libraries they use; this has who does what.
   reader says it ("from 0 to 17 or from 65 to 120").
 
 ### Editing session (`ORMEditor`)
-- **Does:** runs every change to the model as one undoable step: writes
-  the elements changed and those they affect, and what NORMA keeps beside
-  them, into the XML document (its journal puts back what the change
-  touched); reads the model again only after undo, redo or a refused
-  step; gives the document for saving, for NORMA too.
+- **Does:** runs every change to the model as one undoable step: opens a
+  journal on the model and one on the document, writes the elements
+  changed and those they affect, and what NORMA keeps beside them, into
+  the XML document; on undo, redo or a refused step restores both; gives
+  the document for saving, for NORMA too.
 - **Collaborates with:** its parts (object types, fact types,
   constraints, diagrams, elements, population), `ORMNormaWriter`,
-  `ORMXMLJournal`.
+  `ORMModelJournal`, `ORMXMLJournal`.
+
+### Model journal (`ORMModelJournal`)
+- **Knows:** each element recorded, as it was the first time it was about
+  to change; the model's lists, index and extras as they were when it
+  opened.
+- **Decides:** whether anything it recorded changed (`isEmpty`).
+- **Does:** records an element (`-[ORMModel willChange:]` asks each
+  journal open on the model); restores what it recorded and gives the
+  journal that does the change again.
+- **Collaborates with:** `ORMModel`, `ORMElement` (`snapshot`,
+  `restoreSnapshot:`).
 
 ### Part editors (`ORMObjectTypeEditor`, `ORMFactTypeEditor`, `ORMConstraintEditor`, `ORMDiagramEditor`, `ORMElementEditor`, `ORMPopulationEditor`)
 - **Do:** make, change and remove the elements of their kind by id, each

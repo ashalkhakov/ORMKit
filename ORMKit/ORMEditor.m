@@ -4,6 +4,7 @@
 #import "ORMNormaWriter.h"
 #import "ORMQuery.h"
 #import "ORMVerbalizer.h"
+#import <objc/runtime.h>
 
 @interface ORMModel (ORMEditor)
 /* An older NORMA wrote no ExpandedData: a file with readings and none
@@ -55,9 +56,6 @@ static BOOL ORMChecksAgreement;
 	ORMDiagramEditor *_diagramEditor;
 	ORMElementEditor *_elementEditor;
 	ORMPopulationEditor *_populationEditor;
-	/* A refused step of a group put back what it did: the model is read
-	 * again when it is next asked for. */
-	BOOL _stale;
 	/* What a model change changed, to be written, and took away. */
 	NSMutableArray<ORMElement *> *_wrote;
 	NSMutableArray<ORMElement *> *_deleted;
@@ -229,28 +227,74 @@ ORMFirstDifference(NSData *one, NSData *other)
 	return _hasChanges;
 }
 
-/* The same model, read again from the document: what holds one of its
- * elements across a change holds it still. */
-- (void)reread
-{
-	if (_model != nil && ORMModelElementOfDocument(_document) != nil) {
-		[_model readDocumentAgain:_document];
-	} else {
-		_model = [ORMModel modelOfDocument:_document reason:NULL];
-	}
-	_stale = NO;
-}
-
 @synthesize model = _model;
 
 - (ORMModel *)model
 {
-	if (_stale) {
-		@autoreleasepool {
-			[self reread];
-		}
+	if (_model == nil) {
+		_model = [ORMModel modelOfDocument:_document reason:NULL];
 	}
 	return _model;
+}
+
+/* In tests: each element of the model as it is before a change, to find
+ * one the change alters without saying so first. */
+- (NSMapTable *)elementStates
+{
+	if (!ORMChecksAgreement) {
+		return nil;
+	}
+	NSMapTable *states = [NSMapTable mapTableWithKeyOptions:NSPointerFunctionsStrongMemory | NSPointerFunctionsObjectPointerPersonality
+	                                           valueOptions:NSPointerFunctionsStrongMemory];
+	for (ORMElement *element in [_model allElements]) {
+		[states setObject:[element snapshot] forKey:element];
+	}
+	return states;
+}
+
+/* The instance variables in which two elements of a class differ. */
+static NSString *
+ORMDifferingIvars(ORMElement *one, ORMElement *other)
+{
+	NSMutableArray *names = [NSMutableArray array];
+	for (Class c = [one class]; c != [NSObject class]; c = class_getSuperclass(c)) {
+		unsigned int count = 0;
+		Ivar *ivars = class_copyIvarList(c, &count);
+		for (unsigned int i = 0; i < count; i++) {
+			const char *type = ivar_getTypeEncoding(ivars[i]);
+			BOOL same;
+			if (type[0] == '@') {
+				same = ORMSameState(object_getIvar(one, ivars[i]), object_getIvar(other, ivars[i]));
+			} else {
+				NSUInteger size = 0;
+				NSGetSizeAndAlignment(type, &size, NULL);
+				same = memcmp((const char *)(__bridge void *)one + ivar_getOffset(ivars[i]),
+				              (const char *)(__bridge void *)other + ivar_getOffset(ivars[i]), size) == 0;
+			}
+			if (!same) {
+				[names addObject:[NSString stringWithUTF8String:ivar_getName(ivars[i])]];
+			}
+		}
+		free(ivars);
+	}
+	return [names componentsJoinedByString:@", "];
+}
+
+/* In tests: an element the change altered and the journal did not record,
+ * or recorded only once it had changed, is one changed without
+ * -willChange: first, which undo would miss. */
+- (void)checkRecorded:(NSMapTable *)states in:(ORMModelJournal *)journal
+{
+	for (ORMElement *element in states) {
+		ORMElement *before = [states objectForKey:element];
+		ORMElement *recorded = [journal snapshotOf:element];
+		ORMElement *kept = recorded ?: element;
+		if (![kept hasStateOf:before]) {
+			[NSException raise:NSInternalInconsistencyException
+			            format:@"%@ %@ (%@) changed with no -willChange: first: %@", [element class], element.identifier,
+			                   element.name, ORMDifferingIvars(kept, before)];
+		}
+	}
 }
 
 /* A change, or a group of them; undone in one step. With rollback, a
@@ -258,24 +302,23 @@ ORMFirstDifference(NSData *one, NSData *other)
  * step to undo. */
 - (BOOL)apply:(NSString *)name rollback:(BOOL)rollback with:(BOOL (^)(void))change
 {
+	ORMModel *model = self.model;
 	if (_depth > 0) {
-		/* A step that may be refused keeps its own journal, inside the
-		 * change's: refused, it puts back its part, and the model is read
-		 * again from that when next asked for. */
+		/* A step that may be refused keeps its own journals, inside the
+		 * change's: refused, it puts back its part. */
 		ORMXMLJournal *inner = rollback ? [[ORMXMLJournal alloc] initWithDocument:_document] : nil;
-		if (inner != nil) {
-			[inner open];
-		}
+		ORMModelJournal *innerModel = rollback ? [[ORMModelJournal alloc] initWithModel:model] : nil;
+		[inner open];
+		[innerModel open];
 		BOOL done;
 		@autoreleasepool {
 			done = change();
 		}
-		if (inner != nil) {
-			[inner close];
-		}
-		if (!done && inner != nil) {
+		[inner close];
+		[innerModel close];
+		if (!done && rollback) {
 			[inner restore];
-			_stale = YES;
+			[innerModel restore];
 		}
 		return done;
 	}
@@ -284,27 +327,32 @@ ORMFirstDifference(NSData *one, NSData *other)
 	}
 	/* Undo puts back the elements the change touched, each as it was. */
 	ORMXMLJournal *journal = [[ORMXMLJournal alloc] initWithDocument:_document];
+	ORMModelJournal *modelJournal = [[ORMModelJournal alloc] initWithModel:model];
+	NSMapTable *states = [self elementStates];
 	[journal open];
+	[modelJournal open];
 	NSData *was = ORMChecksAgreement ? ORMDataOfDocument(_document) : nil;
 	BOOL hadChanges = _hasChanges;
 	_depth++;
 	BOOL done = change();
 	if (!done && rollback) {
 		[journal close];
+		[modelJournal close];
 		_depth--;
 		[journal restore];
+		[modelJournal restore];
 		_hasChanges = hadChanges;
-		[self reread];
+		[self checkRecorded:states in:modelJournal];
+		[self checkAgreement];
 		return NO;
-	}
-	if (_stale) {
-		[self reread];
 	}
 	/* A derivation rule's words come from its query. */
 	[self keepDerivationWords];
 	[self checkNormalized];
 	[journal close];
+	[modelJournal close];
 	_depth--;
+	[self checkRecorded:states in:modelJournal];
 	/* What changed nothing in the document (text applied that the model
 	 * says already) is no step, and leaves the document as read. */
 	if ([journal isEmpty]) {
@@ -318,7 +366,7 @@ ORMFirstDifference(NSData *one, NSData *other)
 		[_undoManager beginUndoGrouping];
 	}
 	[_undoManager registerUndoWithTarget:self selector:@selector(restoreJournal:)
-	                              object:@[ journal, @(hadChanges), was ?: (id)[NSNull null] ]];
+	                              object:@[ journal, modelJournal, @(hadChanges), was ?: (id)[NSNull null] ]];
 	[_undoManager setActionName:name];
 	if (grouping) {
 		[_undoManager endUndoGrouping];
@@ -369,7 +417,11 @@ ORMFirstDifference(NSData *one, NSData *other)
 	}
 	[self.constraintEditor keepImpliedMandatoriesOf:[self objectTypesTouched]];
 	for (ORMFactType *fact in [self factTypesTouched]) {
-		fact.lastUnaryReading = [fact unaryReading];
+		NSString *reading = [fact unaryReading];
+		if (!ORMSameState(fact.lastUnaryReading, reading)) {
+			[self willChange:fact];
+			fact.lastUnaryReading = reading;
+		}
 	}
 	/* What the sample population comes to: each fact's instances. */
 	BOOL populated = [model hasPopulation];
@@ -533,10 +585,16 @@ ORMInListOrder(NSArray *elements, NSArray *list)
 	}
 	[self changeModel:^{
 		for (NSArray *change in changes) {
+			[self willChange:[change objectAtIndex:1]];
 			[(ORMDerivationRule *)[change objectAtIndex:1] setInformalText:[change lastObject]];
 			[self wrote:[change firstObject]];
 		}
 	}];
+}
+
+- (void)willChange:(ORMElement *)element
+{
+	[_model willChange:element];
 }
 
 - (void)wrote:(ORMElement *)element
@@ -642,23 +700,24 @@ ORMInListOrder(NSArray *elements, NSArray *list)
 	return [self apply:name rollback:YES with:operations];
 }
 
-/* Undo and redo alike: the elements the change touched put back, and
- * whether the document had changes; the journal that does it again kept
- * for the other. In tests, the document is then the bytes it was. */
+/* Undo and redo alike: the elements the change touched put back, in the
+ * document and in the model, and whether the document had changes; the
+ * journals that do it again kept for the other. In tests, the document is
+ * then the bytes it was. */
 - (void)restoreJournal:(NSArray *)state
 {
 	NSData *now = ORMChecksAgreement ? ORMDataOfDocument(_document) : nil;
-	ORMXMLJournal *again = [[state objectAtIndex:0] restore];
+	ORMXMLJournal *again = [(ORMXMLJournal *)[state objectAtIndex:0] restore];
+	ORMModelJournal *modelAgain = [(ORMModelJournal *)[state objectAtIndex:1] restore];
 	[_undoManager registerUndoWithTarget:self selector:@selector(restoreJournal:)
-	                              object:@[ again, @(_hasChanges), now ?: (id)[NSNull null] ]];
-	_hasChanges = [[state objectAtIndex:1] boolValue];
-	id expected = [state objectAtIndex:2];
+	                              object:@[ again, modelAgain, @(_hasChanges), now ?: (id)[NSNull null] ]];
+	_hasChanges = [[state objectAtIndex:2] boolValue];
+	id expected = [state objectAtIndex:3];
 	if (ORMChecksAgreement && expected != [NSNull null] && ![ORMDataOfDocument(_document) isEqualToData:expected]) {
 		[NSException raise:NSInternalInconsistencyException
 		            format:@"Undone or done again, the document is not what it was: %@",
 		                   ORMFirstDifference(expected, ORMDataOfDocument(_document))];
 	}
-	[self reread];
 	[self checkAgreement];
 	if (self.changed != nil) {
 		self.changed();

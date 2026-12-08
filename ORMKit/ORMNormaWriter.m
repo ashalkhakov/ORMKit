@@ -356,7 +356,10 @@ ORMDetachOthers(NSXMLElement *container, NSString *local, NSArray<ORMElement *> 
 			if (![ORMAttribute(factElement, @"_Name") isEqualToString:name]) {
 				ORMSetAttribute(factElement, @"_Name", name);
 			}
-			fact.savedDerivedName = name;
+			if (![fact.savedDerivedName isEqualToString:name]) {
+				[self.model willChange:fact];
+				fact.savedDerivedName = name;
+			}
 		}
 		for (ORMRole *role in fact.roles) {
 			NSString *local = [role.element localName];

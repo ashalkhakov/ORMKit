@@ -1050,6 +1050,7 @@ ORMWrapPart(NSString *name, BOOL composite)
 			}
 		}
 		[_editor modelChange:@"Rename Value" with:^{
+			[_editor willChange:instance];
 			instance.value = text;
 			if (instance.invariantValue != nil) {
 				instance.invariantValue = text;
@@ -1125,6 +1126,7 @@ ORMWrapPart(NSString *name, BOOL composite)
 			for (NSString *roleId in roleInstances) {
 				ORMRoleInstance *roleInstance = [roleInstances objectForKey:roleId];
 				[old addObject:roleInstance.instanceId ?: @""];
+				[self->_editor willChange:roleInstance];
 				roleInstance.instanceId = [parts objectForKey:roleId];
 				[self->_editor wrote:roleInstance];
 			}
