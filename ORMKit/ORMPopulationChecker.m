@@ -334,7 +334,7 @@ ORMOneFactType(NSArray<ORMRole *> *roles)
 			[self checkSetComparison:constraint];
 			break;
 		case ORMValueComparisonConstraint:
-			[_asRules addObject:constraint];
+			[self checkAsRule:constraint];
 			break;
 		}
 	}
@@ -356,6 +356,18 @@ ORMOneFactType(NSArray<ORMRole *> *roles)
 		}
 		for (NSString *identifier in made) {
 			[constraintOf setObject:constraint forKey:identifier];
+		}
+	}
+}
+
+/* The constraint said as rules (checkRules), when a fact type it spans has
+ * facts: without any, no sequence projects one, and it holds. */
+- (void)checkAsRule:(ORMConstraint *)constraint
+{
+	for (ORMFactType *fact in [constraint factTypes]) {
+		if ([[self factsOf:fact] count] > 0) {
+			[_asRules addObject:constraint];
+			return;
 		}
 	}
 }
@@ -675,7 +687,7 @@ ORMOneFactType(NSArray<ORMRole *> *roles)
 	for (ORMRoleSequence *sequence in constraint.roleSequences) {
 		ORMFactType *fact = ORMOneFactType(sequence.roles);
 		if (fact == nil) {
-			[_asRules addObject:constraint];
+			[self checkAsRule:constraint];
 			return;
 		}
 		NSMutableSet *set = [NSMutableSet set];
