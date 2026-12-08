@@ -441,6 +441,7 @@ TARGET_SETTINGS = {
     },
     "ORMKitTests": {
         "GENERATE_INFOPLIST_FILE": "YES",
+        "MACOSX_DEPLOYMENT_TARGET": "14.0",
         "LD_RUNPATH_SEARCH_PATHS": '("$(inherited)", "@executable_path/../Frameworks", "@loader_path/../Frameworks")',
         "PRODUCT_BUNDLE_IDENTIFIER": "org.ormkit.ORMKitTests",
         "PRODUCT_NAME": q("$(TARGET_NAME)"),
@@ -483,6 +484,7 @@ TARGET_SETTINGS = {
     },
     "ORM2Tests": {
         "GENERATE_INFOPLIST_FILE": "YES",
+        "MACOSX_DEPLOYMENT_TARGET": "14.0",
         "HEADER_SEARCH_PATHS": '("$(SRCROOT)/UDCodeExtension", "$(SRCROOT)/ORMDesignerKit")',
         "LD_RUNPATH_SEARCH_PATHS": '("$(inherited)", "@executable_path/../Frameworks", "@loader_path/../Frameworks")',
         "PRODUCT_BUNDLE_IDENTIFIER": "org.ormkit.ORM2Tests",
@@ -499,6 +501,7 @@ TARGET_SETTINGS = {
     },
     "ORMDesignerTests": {
         "GENERATE_INFOPLIST_FILE": "YES",
+        "MACOSX_DEPLOYMENT_TARGET": "14.0",
         "HEADER_SEARCH_PATHS": '("$(SRCROOT)/ORMDesigner", "$(SRCROOT)/ORMDesignerKit")',
         "LD_RUNPATH_SEARCH_PATHS": '("$(inherited)", "@executable_path/../Frameworks", "@loader_path/../Frameworks")',
         "PRODUCT_BUNDLE_IDENTIFIER": "org.ormkit.ORMDesignerTests",
