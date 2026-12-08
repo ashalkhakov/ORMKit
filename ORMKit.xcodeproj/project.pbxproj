@@ -138,6 +138,10 @@
 			fileRef = FDA2783CB7634D75F7062662 /* ORMRuntime.framework */;
 			settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); };
 		};
+		1CCB632834E31E636AF98577 /* ORM2Document.m */ = {
+			isa = PBXBuildFile;
+			fileRef = 81B312A09CA5C63BE738E5D0 /* ORM2Document.m */;
+		};
 		1E37B92EBF52BF569E9F56F9 /* ORMFlowDocument.m */ = {
 			isa = PBXBuildFile;
 			fileRef = 84D149204DBB496046284948 /* ORMFlowDocument.m */;
@@ -201,6 +205,10 @@
 		2618A6A806C01B664E3136DF /* DiagramKit.xcframework */ = {
 			isa = PBXBuildFile;
 			fileRef = D05619CA663F255145FD1F45 /* DiagramKit.xcframework */;
+		};
+		26C1A7CDF3BBB70D0891BD31 /* ORM2Document.m */ = {
+			isa = PBXBuildFile;
+			fileRef = 81B312A09CA5C63BE738E5D0 /* ORM2Document.m */;
 		};
 		277A1A8000807C925AE597BE /* ORMModelBrowser.h */ = {
 			isa = PBXBuildFile;
@@ -1711,6 +1719,12 @@
 			path = ORMPath.h;
 			sourceTree = "<group>";
 		};
+		232D437852198CFCD5F57954 /* ORM2Document.h */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.c.h;
+			path = ORM2Document.h;
+			sourceTree = "<group>";
+		};
 		235CC0E6730359D4FE3DF6A1 /* ORMLogic.m */ = {
 			isa = PBXFileReference;
 			lastKnownFileType = sourcecode.c.objc;
@@ -2323,6 +2337,12 @@
 			isa = PBXFileReference;
 			lastKnownFileType = sourcecode.c.objc;
 			path = ORMQueryPlan.m;
+			sourceTree = "<group>";
+		};
+		81B312A09CA5C63BE738E5D0 /* ORM2Document.m */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.c.objc;
+			path = ORM2Document.m;
 			sourceTree = "<group>";
 		};
 		83451447FBE6DD01C162372B /* ORMReferenceDataTests.m */ = {
@@ -3360,6 +3380,8 @@
 		2F822D97595894EE584C6611 /* UDCodeExtension */ = {
 			isa = PBXGroup;
 			children = (
+				232D437852198CFCD5F57954 /* ORM2Document.h */,
+				81B312A09CA5C63BE738E5D0 /* ORM2Document.m */,
 				CACA07AF28C916E8F1FE547B /* ORM2EditorViewController.h */,
 				F3B60357C05C8A9F48D4F03D /* ORM2EditorViewController.m */,
 				A1F5857FFC011FC851970678 /* ORM2Extension.h */,
@@ -4099,6 +4121,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				C17D68052DDED1D708CE2813 /* ORM2Extension.m */,
+				1CCB632834E31E636AF98577 /* ORM2Document.m */,
 				D52489AFF8D5A48B71F93023 /* ORM2EditorViewController.m */,
 				B740BE1E4C57DBB5211CC9D5 /* ORM2FlowEditorViewController.m */,
 				3C86C9C86F44E2330A83EACE /* ORM2TextDiff.m */,
@@ -4188,6 +4211,7 @@
 			files = (
 				379005D92590CC0874617298 /* ORM2Tests.m */,
 				776A21360DC7CAE06C073A84 /* ORM2Extension.m */,
+				26C1A7CDF3BBB70D0891BD31 /* ORM2Document.m */,
 				4557B76BE1465A66EEBAA7FD /* ORM2EditorViewController.m */,
 				8EC6B69E2D2491282EBC20CE /* ORM2FlowEditorViewController.m */,
 				B2DEB2B16EBFFA7BF0CE9EAA /* ORM2TextDiff.m */,

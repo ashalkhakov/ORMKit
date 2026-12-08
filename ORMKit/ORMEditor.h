@@ -35,6 +35,9 @@ extern const double ORMRoleBoxHeight;
 extern const NSPoint ORMAutomaticPlacement;
 BOOL ORMIsAutomaticPlacement(NSPoint point);
 
+/* Posted after every change, undo and redo too; object = the editor. */
+extern NSString *const ORMEditorDidChangeNotification;
+
 @interface ORMEditor : NSObject
 
 /* A new, empty model as NORMA would start one, with one diagram. */
@@ -58,6 +61,10 @@ BOOL ORMIsAutomaticPlacement(NSPoint point);
 @property (nonatomic, copy) void (^changed)(void);
 /* Whether the document differs from what was read. */
 @property (nonatomic, readonly) BOOL hasChanges;
+/* The model's state as a number: a new one after every change, the one it
+ * had again after an undo or redo; a document is edited while it differs
+ * from the one it had when saved. */
+@property (nonatomic, readonly) NSUInteger version;
 
 /* The document to write: what NORMA generates from the model (its
  * relational bridges, its model error list) dropped when the model has

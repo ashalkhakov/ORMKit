@@ -16,7 +16,7 @@ libraries they use; this has who does what.
 | **Structurer** keeps objects and the links between them | `ORMModel` (every element by id, read from the XML), `ORMModelJournal` (the elements a change touched, as they were), `ORMXMLPlaces` (where the writer took nodes out of the document), `ORMSamplePopulation` |
 | **Service provider** does one kind of work on request | `ORMVerbalizer`, `ORMQueryPlanner`, `ORMValidationGenerator`, `ORMJoinedFacade`, `ORMCoreDataMapper`, `ORMODataAnnotator`, `ORMFormDocument`, `ORMFormCustomization`, `ORMPopulationChecker`, `ORMPopulationGenerator`, `ORMPopulationStore`, `ORMRuleChecker`, `ORMDeriver`, `ORMIssueFinder`, `ORMEntityMerger`, the readers of text (`ORMValueConstraintParser`, `ORMReadingText`, `ORMFactSentence`, `ORMConstraintSentence`, `ORMOutlineReader`, `ORMSchemaText`); in ORMRuntime, `ORMQueryInterpreter`, `ORMValidator`, the cursors |
 | **Coordinator** runs a process by asking others, deciding little | `ORMEditor` (the editing session) and its parts (`ORMObjectTypeEditor`, `ORMFactTypeEditor`, `ORMConstraintEditor`, `ORMDiagramEditor`, `ORMElementEditor`, `ORMPopulationEditor`), the feature editors (`ORMQueryEditor`, `ORMMappingEditor`, `ORMFlowEditor`, `ORMSentenceEditor`, `ORMCoreDataImporter`), `ORMCoreDataSync`, `ORMFlowWalk`; in ORMRuntime, `ORMSaveHook`, `ORMFormSession`, `ORMFlowSession` |
-| **Controller** decides how a window answers the user | ORMDesignerKit's documents and window controllers: `ORMDocument`, `ORMWindowController`, `ORMModelViewController`, `ORMQueryController`, `ORMCoreDataController`, `ORMFlowDocument`, `ORMFlowWindowController`, `ORMFlowPlayController` |
+| **Controller** decides how a window answers the user | ORMDesignerKit's documents and window controllers: `ORMDocument`, `ORMWindowController`, `ORMModelViewController`, `ORMQueryController`, `ORMCoreDataController`, `ORMFlowDocument`, `ORMFlowWindowController`, `ORMFlowPlayController`; UDCode's ORM2 extension's: `ORM2Document` (an .orm file as UDCode's custom document), `ORM2EditorViewController`, `ORM2FlowEditorViewController` |
 | **Interfacer** turns objects into what a person or another system sees, and back | `ORMNormaWriter` and `ORMXML` (NORMA's file), `ORMCDModel`'s contents (Xcode's), `ORMDiagramPainter` (ORM2's notation, onto DiagramKit's surfaces), `ORMQueryOData` (the OData service), ormtool; ORMDesignerKit's views and panes: `ORMCanvasView`, `ORMFlowCanvasView`, `ORMInspectorView`, `ORMModelBrowser`, `ORMInsertPalette`, `ORMSearchNavigator`, `ORMIssuesView`, `ORMPopulationView` |
 
 ## Where a responsibility goes
@@ -122,9 +122,24 @@ libraries they use; this has who does what.
   journal on the model, and tells the model which elements the step
   wrote; on undo, redo or a refused step restores the journal; gives the
   document, written, for saving, for NORMA too.
+- **Knows:** the model's state as a number (`version`), a new one after
+  every change and the one it had again after an undo or redo, by which a
+  document knows whether it is edited.
 - **Collaborates with:** its parts (object types, fact types,
   constraints, diagrams, elements, population), `ORMModel`,
   `ORMModelJournal`.
+
+### UDCode's model document (`ORM2Document`)
+- **Knows:** its file, its editor and undo manager, the editor and version
+  it had when read or saved.
+- **Decides:** whether it is edited (another editor, or another version).
+- **Does:** reads the file into an editor once; writes it at saving and
+  gives its text when asked; makes text typed its model, replacing the
+  editor as an undoable step, or refuses it with the reason; reads the
+  file again on revert.
+- **Collaborates with:** `ORMEditor`, UDCode's `UDCodeDocument`
+  (`UDCustomDocument`), `ORM2EditorViewController`, which shows its
+  editor.
 
 ### Model journal (`ORMModelJournal`)
 - **Knows:** each element recorded, as it was the first time it was about

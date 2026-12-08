@@ -39,6 +39,8 @@ ORMDefaultFactTypeSize(NSUInteger roles)
 
 static BOOL ORMChecksAgreement;
 
+NSString *const ORMEditorDidChangeNotification = @"ORMEditorDidChangeNotification";
+
 @implementation ORMEditor
 {
 	NSUndoManager *_undoManager;
@@ -46,6 +48,8 @@ static BOOL ORMChecksAgreement;
 	 * takes the snapshot. */
 	NSUInteger _depth;
 	BOOL _hasChanges;
+	NSUInteger _version;
+	NSUInteger _lastVersion;
 	/* In tests, the check that the writer kept up NORMA's data. */
 	ORMNormalizer *_normalizer;
 	BOOL _writesExpandedData;
@@ -231,6 +235,11 @@ ORMFirstDifference(NSData *one, NSData *other)
 	return _hasChanges;
 }
 
+- (NSUInteger)version
+{
+	return _version;
+}
+
 @synthesize model = _model;
 @synthesize document = _document;
 
@@ -371,16 +380,18 @@ ORMDifferingIvars(ORMElement *one, ORMElement *other)
 		[_undoManager beginUndoGrouping];
 	}
 	[_undoManager registerUndoWithTarget:self selector:@selector(restoreJournal:)
-	                              object:@[ journal, written, @(hadChanges), was ?: (id)[NSNull null] ]];
+	                              object:@[ journal, written, @(hadChanges), was ?: (id)[NSNull null], @(_version) ]];
 	[_undoManager setActionName:name];
 	if (grouping) {
 		[_undoManager endUndoGrouping];
 	}
 	_hasChanges = YES;
+	_version = ++_lastVersion;
 	[self checkAgreement];
 	if (self.changed != nil) {
 		self.changed();
 	}
+	[[NSNotificationCenter defaultCenter] postNotificationName:ORMEditorDidChangeNotification object:self];
 	return done;
 }
 
@@ -620,8 +631,9 @@ ORMInListOrder(NSArray *elements, NSArray *list)
 		[_model needsWriting:element];
 	}
 	[_undoManager registerUndoWithTarget:self selector:@selector(restoreJournal:)
-	                              object:@[ again, written, @(_hasChanges), now ?: (id)[NSNull null] ]];
+	                              object:@[ again, written, @(_hasChanges), now ?: (id)[NSNull null], @(_version) ]];
 	_hasChanges = [[state objectAtIndex:2] boolValue];
+	_version = [[state objectAtIndex:4] unsignedIntegerValue];
 	id expected = [state objectAtIndex:3];
 	if (ORMChecksAgreement && expected != [NSNull null] && ![ORMDataOfDocument(self.document) isEqualToData:expected]) {
 		[NSException raise:NSInternalInconsistencyException
@@ -632,6 +644,7 @@ ORMInListOrder(NSArray *elements, NSArray *list)
 	if (self.changed != nil) {
 		self.changed();
 	}
+	[[NSNotificationCenter defaultCenter] postNotificationName:ORMEditorDidChangeNotification object:self];
 }
 
 #pragma mark Saving
