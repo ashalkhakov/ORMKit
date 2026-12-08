@@ -9,6 +9,13 @@
 #import "ORMCDModel+CoreData.h"
 #import <CoreData/CoreData.h>
 
+@interface ORMQueryPlan (ORMRuleChecker)
+/* A value calculation's plan, its computed column counting its values
+ * (distinct) and then giving the one where there is one (value); nil where
+ * its last column computes no aggregate of a bag. */
+- (ORMQueryPlan *)countingPlan;
+@end
+
 @interface ORMRuleViolation ()
 @property (nonatomic, readwrite, strong) ORMQuery *rule;
 @property (nonatomic, readwrite, copy) NSArray *values;
@@ -45,7 +52,6 @@ ORMRowValueText(id value)
 	return [value description];
 }
 
-static ORMQueryPlan *ORMCountingPlan(ORMQueryPlan *plan);
 
 @implementation ORMRuleChecker
 {
@@ -176,7 +182,7 @@ static ORMQueryPlan *ORMCountingPlan(ORMQueryPlan *plan);
 	NSMutableDictionary<NSArray *, NSMutableSet *> *ones = [NSMutableDictionary dictionary];
 	NSArray *titles = nil;
 	for (ORMQueryPlan *each in [plan.variants count] > 0 ? plan.variants : @[ plan ]) {
-		ORMQueryPlan *counting = ORMCountingPlan(each);
+		ORMQueryPlan *counting = [each countingPlan];
 		if (counting == nil) {
 			[_unchecked addObject:[NSString stringWithFormat:@"%@: its value is no aggregate of a bag.", calculation.name]];
 			return @[];
@@ -242,26 +248,29 @@ static ORMQueryPlan *ORMCountingPlan(ORMQueryPlan *plan);
 	return found;
 }
 
+@end
+
+@implementation ORMQueryPlan (ORMRuleChecker)
+
 /* A value calculation's plan, its computed column counting its values
  * (distinct) and then giving the one where there is one (value); nil where
  * its last column computes no aggregate of a bag. */
-static ORMQueryPlan *
-ORMCountingPlan(ORMQueryPlan *plan)
+- (ORMQueryPlan *)countingPlan
 {
-	ORMPlanColumn *computed = [plan.columns lastObject];
+	ORMPlanColumn *computed = [self.columns lastObject];
 	ORMPlanValue *value = computed.value;
 	if (value.bag == nil) {
 		return nil;
 	}
-	NSMutableArray *columns = [NSMutableArray arrayWithArray:plan.columns];
+	NSMutableArray *columns = [NSMutableArray arrayWithArray:self.columns];
 	[columns removeLastObject];
 	for (NSString *function in @[ @"distinct", @"value" ]) {
 		ORMPlanValue *each = [ORMPlanValue aggregate:function of:value.column in:value.bag where:value.groupColumn
 		                                          is:value.groupPath];
 		[columns addObject:[ORMPlanColumn columnTitled:computed.title node:computed.nodeId value:each]];
 	}
-	return [ORMQueryPlan planReading:plan.entityName where:plan.condition columns:columns sorts:@[] notes:@[]
-	                     definitions:plan.definitions];
+	return [ORMQueryPlan planReading:self.entityName where:self.condition columns:columns sorts:@[] notes:@[]
+	                     definitions:self.definitions];
 }
 
 @end

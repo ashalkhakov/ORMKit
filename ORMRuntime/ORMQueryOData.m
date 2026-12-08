@@ -10,6 +10,46 @@
 #import <ODataIncrementalStore/ODataQueryBuilder.h>
 #import <ODataKit/ODataTransport.h>
 
+@interface NSEntityDescription (ORMQueryOData)
+/* The entity's property of the name; else a subentity's, which a path
+ * whose casts are left out (a trail) reaches past one. */
+- (NSPropertyDescription *)orm_propertyNamed:(NSString *)key ofSubentity:(BOOL *)ofSubentity;
+@end
+
+@interface ORMPlanValue (ORMQueryOData)
+/* Whether $filter cannot say the value: a division, a rounding, a choice,
+ * or arithmetic over one; a path, a constant, or arithmetic it has (add,
+ * sub, mul, a minus) of such it says. */
+- (BOOL)isBeyondFilter;
+
+- (id)JSONConstant;
+
+- (ORMPlanValue *)valueOfMember:(NSString *)variable inverse:(NSString *)inverse ok:(BOOL *)ok;
+@end
+
+@interface ORMPlanCondition (ORMQueryOData)
+/* The keys of each variable the condition binds, from what bound holds,
+ * added to it. */
+- (void)addVariableKeysTo:(NSMutableDictionary<NSString *, NSArray *> *)bound;
+
+/* The condition as the member sees it; NO in ok for one that cannot be
+ * (a join on values, among a trail). */
+- (ORMPlanCondition *)conditionOfMember:(NSString *)variable inverse:(NSString *)inverse ok:(BOOL *)ok;
+
+/* The variables a join that binds binds, and those bound from them. */
+- (void)addJoinedVariablesInside:(BOOL)inside to:(NSMutableSet *)variables;
+@end
+
+@interface ORMPlanPath (ORMQueryOData)
+/* The path's keys from the object read; nil for one from what the rows do
+ * not bind (an enclosing plan's object). */
+- (NSArray *)keysFromReadWith:(NSDictionary<NSString *, NSArray *> *)bound;
+
+/* The path as the bag's member sees it: the object read's paths through
+ * its inverse, the member's (the variable) its own. */
+- (ORMPlanPath *)pathOfMember:(NSString *)variable inverse:(NSString *)inverse;
+@end
+
 static NSDictionary<NSString *, NSString *> *
 ORMODataOperators(void)
 {
@@ -407,35 +447,6 @@ static BOOL ORMJSONCompare(id left, NSString *comparison, id right);
 
 #pragma mark What the rows read
 
-/* The path's keys from the object read; nil for one from what the rows do
- * not bind (an enclosing plan's object). */
-static NSArray *
-ORMKeysFromRead(ORMPlanPath *path, NSDictionary<NSString *, NSArray *> *bound)
-{
-	NSArray *base = path.variable != nil ? [bound objectForKey:path.variable] : @[];
-	return base != nil ? [base arrayByAddingObjectsFromArray:path.keys] : nil;
-}
-
-/* The keys of each variable the condition binds, from what bound holds,
- * added to it. */
-static void
-ORMVariableKeys(ORMPlanCondition *condition, NSMutableDictionary<NSString *, NSArray *> *bound)
-{
-	if (condition == nil) {
-		return;
-	}
-	if (condition.variable != nil && condition.kind != ORMPlanMatches && condition.kind != ORMPlanNot) {
-		NSArray *collection = ORMKeysFromRead(condition.path, bound);
-		if (collection != nil) {
-			[bound setObject:collection forKey:condition.variable];
-		}
-	}
-	for (ORMPlanCondition *operand in condition.operands) {
-		ORMVariableKeys(operand, bound);
-	}
-	ORMVariableKeys(condition.operand, bound);
-}
-
 - (void)collect:(ORMPlanCondition *)condition bound:(NSDictionary *)bound into:(NSMutableArray *)paths top:(BOOL)top
 {
 	if (condition == nil) {
@@ -455,7 +466,7 @@ ORMVariableKeys(ORMPlanCondition *condition, NSMutableDictionary<NSString *, NSA
 		return;
 	}
 	void (^add)(ORMPlanPath *, NSDictionary *) = ^(ORMPlanPath *path, NSDictionary *in) {
-		NSArray *keys = path != nil ? ORMKeysFromRead(path, in) : nil;
+		NSArray *keys = path != nil ? [path keysFromReadWith:in] : nil;
 		if (keys != nil) {
 			[paths addObject:keys];
 		}
@@ -476,7 +487,7 @@ ORMVariableKeys(ORMPlanCondition *condition, NSMutableDictionary<NSString *, NSA
 		}
 	}
 	if (condition.kind == ORMPlanAmong) {
-		NSArray *base = condition.otherPath != nil ? ORMKeysFromRead(condition.otherPath, bound) : @[];
+		NSArray *base = condition.otherPath != nil ? [condition.otherPath keysFromReadWith:bound] : @[];
 		if (base != nil) {
 			[paths addObject:[base arrayByAddingObjectsFromArray:condition.trail ?: @[]]];
 		}
@@ -486,7 +497,7 @@ ORMVariableKeys(ORMPlanCondition *condition, NSMutableDictionary<NSString *, NSA
 	}
 	NSDictionary *inner = bound;
 	if (condition.variable != nil && condition.kind != ORMPlanMatches) {
-		NSArray *collection = ORMKeysFromRead(condition.path, bound);
+		NSArray *collection = [condition.path keysFromReadWith:bound];
 		if (collection != nil) {
 			NSMutableDictionary *more = [NSMutableDictionary dictionaryWithDictionary:bound];
 			[more setObject:collection forKey:condition.variable];
@@ -672,25 +683,6 @@ ORMJSONProbeKey(id value)
 }
 
 /* A constant as JSON has its type: a number, a truth, or text. */
-/* Whether $filter says the value: a path, a constant, or arithmetic it has
- * (add, sub, mul, a minus) of such; a division, a rounding, a choice not. */
-static BOOL
-ORMSayable(ORMPlanValue *value)
-{
-	if (value.operands == nil) {
-		return YES;
-	}
-	if (![@[ @"add", @"subtract", @"multiply", @"negate" ] containsObject:value.function ?: @""]) {
-		return NO;
-	}
-	for (ORMPlanValue *operand in value.operands) {
-		if (!ORMSayable(operand)) {
-			return NO;
-		}
-	}
-	return YES;
-}
-
 /* A computed value as an answer would have it: a moment as its text. */
 static id
 ORMJSONOfComputed(id value)
@@ -703,24 +695,6 @@ ORMJSONOfComputed(id value)
 	formatter.timeZone = [NSTimeZone timeZoneForSecondsFromGMT:0];
 	formatter.dateFormat = @"yyyy-MM-dd'T'HH:mm:ss'Z'";
 	return [formatter stringFromDate:value];
-}
-
-static id
-ORMJSONConstant(ORMPlanValue *value)
-{
-	NSString *type = value.attributeType;
-	NSString *text = value.text ?: @"";
-	if ([type hasPrefix:@"Integer"] || [@[ @"Decimal", @"Double", @"Float" ] containsObject:type]) {
-		NSScanner *scanner = [NSScanner scannerWithString:text];
-		double number = 0;
-		if ([scanner scanDouble:&number] && [scanner isAtEnd]) {
-			return @(number);
-		}
-	}
-	if ([type isEqualToString:@"Boolean"]) {
-		return @([@[ @"true", @"yes", @"1" ] containsObject:[text lowercaseString]]);
-	}
-	return text;
 }
 
 /* A value an answer gave, as a literal of the property at the wire path:
@@ -986,7 +960,7 @@ ORMJSONCompare(id left, NSString *comparison, id right)
 		}
 		return ORMJSONOfComputed(ORMPlanApply(value.function, values));
 	}
-	return value.path != nil ? [[self valuesAt:value.path object:read bindings:bindings] firstObject] : ORMJSONConstant(value);
+	return value.path != nil ? [[self valuesAt:value.path object:read bindings:bindings] firstObject] : [value JSONConstant];
 }
 
 - (BOOL)holds:(ORMPlanCondition *)condition object:(ORMODataObject *)read bindings:(NSDictionary *)bindings
@@ -1041,7 +1015,7 @@ ORMJSONCompare(id left, NSString *comparison, id right)
 		NSString *function = [@{ @"sum": @"@sum.self", @"average": @"@avg.self", @"max": @"@max.self",
 		                         @"min": @"@min.self" } objectForKey:condition.function];
 		id aggregate = [kept count] > 0 || [condition.function isEqualToString:@"sum"] ? [kept valueForKeyPath:function] : nil;
-		return ORMJSONCompare(aggregate, condition.comparison, ORMJSONConstant(condition.constant));
+		return ORMJSONCompare(aggregate, condition.comparison, [condition.constant JSONConstant]);
 	}
 	case ORMPlanSame:
 		return [self object:[[self valuesAt:condition.path object:read bindings:bindings] firstObject]
@@ -1449,7 +1423,7 @@ ORMJSONCompare(id left, NSString *comparison, id right)
 		/* A join that binds: what is asked of the objects it binds, and
 		 * what the columns list of them, or of what is bound from them. */
 		NSMutableDictionary *bound = [NSMutableDictionary dictionaryWithObject:@[] forKey:condition.boundVariable];
-		ORMVariableKeys(condition.operand, bound);
+		[condition.operand addVariableKeysTo:bound];
 		[paths collect:condition.operand bound:bound into:read top:NO];
 		for (ORMPlanColumn *column in _plan.columns) {
 			NSArray *base = column.path.variable != nil ? [bound objectForKey:column.path.variable] : nil;
@@ -1727,102 +1701,6 @@ ORMJSONCompare(id left, NSString *comparison, id right)
 
 #pragma mark Bags the service aggregates
 
-/* The path as the bag's member sees it: the object read's paths through
- * its inverse, the member's (the variable) its own. */
-static ORMPlanPath *
-ORMMemberPath(ORMPlanPath *path, NSString *variable, NSString *inverse)
-{
-	if (path == nil) {
-		return nil;
-	}
-	if ([path.variable isEqualToString:variable]) {
-		return [ORMPlanPath pathFrom:nil steps:path.steps];
-	}
-	if (path.variable != nil) {
-		return path;
-	}
-	return [ORMPlanPath pathFrom:nil steps:[@[ [ORMPlanStep stepWithKey:inverse] ] arrayByAddingObjectsFromArray:path.steps]];
-}
-
-static ORMPlanValue *
-ORMMemberValue(ORMPlanValue *value, NSString *variable, NSString *inverse, BOOL *ok)
-{
-	if (value.bag != nil) {
-		*ok = NO;
-		return nil;
-	}
-	if (value.path != nil) {
-		return [ORMPlanValue valueAtPath:ORMMemberPath(value.path, variable, inverse)];
-	}
-	if (value.operands != nil) {
-		NSMutableArray *operands = [NSMutableArray array];
-		for (ORMPlanValue *operand in value.operands) {
-			ORMPlanValue *each = ORMMemberValue(operand, variable, inverse, ok);
-			if (!*ok) {
-				return nil;
-			}
-			[operands addObject:each];
-		}
-		return [ORMPlanValue apply:value.function to:operands];
-	}
-	return value;
-}
-
-/* The condition as the member sees it; NO in ok for one that cannot be
- * (a join on values, among a trail). */
-static ORMPlanCondition *
-ORMMemberCondition(ORMPlanCondition *condition, NSString *variable, NSString *inverse, BOOL *ok)
-{
-	if (condition == nil || !*ok) {
-		return nil;
-	}
-	NSMutableArray *operands = [NSMutableArray array];
-	for (ORMPlanCondition *operand in condition.operands) {
-		ORMPlanCondition *each = ORMMemberCondition(operand, variable, inverse, ok);
-		if (each != nil) {
-			[operands addObject:each];
-		}
-	}
-	ORMPlanCondition *inner = ORMMemberCondition(condition.operand, variable, inverse, ok);
-	ORMPlanPath *path = ORMMemberPath(condition.path, variable, inverse);
-	switch (condition.kind) {
-	case ORMPlanAnd:
-		return [ORMPlanCondition all:operands];
-	case ORMPlanOr:
-		return [ORMPlanCondition any:operands];
-	case ORMPlanNot:
-		return [ORMPlanCondition not:inner];
-	case ORMPlanCompare: {
-		ORMPlanValue *left = ORMMemberValue(condition.left, variable, inverse, ok);
-		ORMPlanValue *right = ORMMemberValue(condition.right, variable, inverse, ok);
-		return *ok ? [ORMPlanCondition compare:left comparison:condition.comparison with:right] : nil;
-	}
-	case ORMPlanNotNull:
-		return [ORMPlanCondition notNull:path];
-	case ORMPlanExists:
-		return [ORMPlanCondition exists:path variable:condition.variable where:inner];
-	case ORMPlanMaybe:
-		return [ORMPlanCondition maybe:path variable:condition.variable where:inner];
-	case ORMPlanCount:
-		return [ORMPlanCondition count:path variable:condition.variable where:inner comparison:condition.comparison
-		                        number:condition.number];
-	case ORMPlanAggregate:
-		return [ORMPlanCondition aggregate:condition.function of:ORMMemberPath(condition.valuePath, variable, inverse) over:path
-		                          variable:condition.variable where:inner comparison:condition.comparison
-		                          constant:condition.constant];
-	case ORMPlanIsOf:
-		return [ORMPlanCondition isOf:path entity:condition.entityName];
-	case ORMPlanSame:
-		return [ORMPlanCondition same:path as:ORMMemberPath(condition.otherPath, variable, inverse)];
-	case ORMPlanAmong:
-	case ORMPlanMatches:
-		*ok = NO;
-		return nil;
-	}
-	*ok = NO;
-	return nil;
-}
-
 /* The bag aggregated by the service, where it can be ($apply): a bag of
  * the object read, of a member of one of its to-many relationships (each
  * tuple the object, the member, and the member's value aggregated), for a
@@ -1870,8 +1748,8 @@ ORMMemberCondition(ORMPlanCondition *condition, NSString *variable, NSString *in
 	BOOL ok = YES;
 	NSMutableArray *member = [NSMutableArray array];
 	for (ORMPlanCondition *each in conjuncts) {
-		ORMPlanCondition *seen = each == binding ? ORMMemberCondition(each.operand, variable, inverse.name, &ok)
-		                                         : ORMMemberCondition(each, variable, inverse.name, &ok);
+		ORMPlanCondition *seen = each == binding ? [each.operand conditionOfMember:variable inverse:inverse.name ok:&ok]
+		                                         : [each conditionOfMember:variable inverse:inverse.name ok:&ok];
 		if (seen != nil) {
 			[member addObject:seen];
 		}
@@ -2039,27 +1917,6 @@ ORMMemberCondition(ORMPlanCondition *condition, NSString *variable, NSString *in
 
 #pragma mark Paths
 
-/* The entity's property of the name; else a subentity's, which a path
- * whose casts are left out (a trail) reaches past one. */
-static NSPropertyDescription *
-ORMPropertyOf(NSEntityDescription *entity, NSString *key, BOOL *ofSubentity)
-{
-	NSPropertyDescription *property = key != nil ? [[entity propertiesByName] objectForKey:key] : nil;
-	if (property != nil || entity == nil) {
-		return property;
-	}
-	for (NSEntityDescription *sub in entity.subentities) {
-		property = ORMPropertyOf(sub, key, NULL);
-		if (property != nil) {
-			if (ofSubentity != NULL) {
-				*ofSubentity = YES;
-			}
-			return property;
-		}
-	}
-	return nil;
-}
-
 /* The path as the filter says it, and the entity it reaches (nil: a value). */
 - (ODataExpression *)expressionFor:(ORMPlanPath *)path entity:(NSEntityDescription **)reached
 {
@@ -2109,7 +1966,7 @@ ORMPropertyOf(NSEntityDescription *entity, NSString *key, BOOL *ofSubentity)
 	NSMutableArray *names = [NSMutableArray array];
 	NSEntityDescription *at = start;
 	for (NSString *key in keys) {
-		NSPropertyDescription *property = ORMPropertyOf(at, key, NULL);
+		NSPropertyDescription *property = [at orm_propertyNamed:key ofSubentity:NULL];
 		if (property == nil) {
 			[self fail:ORMODataError([NSString stringWithFormat:@"%@ has no property %@.", at.name ?: @"A value", key])];
 			return nil;
@@ -2361,8 +2218,8 @@ ORMPropertyOf(NSEntityDescription *entity, NSString *key, BOOL *ofSubentity)
 	case ORMPlanNot:
 		return [self not:[self lower:condition.operand]];
 	case ORMPlanCompare:
-		if ([condition.left usesBag] || [condition.right usesBag] || !ORMSayable(condition.left)
-		    || !ORMSayable(condition.right)) {
+		if ([condition.left usesBag] || [condition.right usesBag] || [condition.left isBeyondFilter]
+		    || [condition.right isBeyondFilter]) {
 			/* Checked on the answers where it is a condition of its own;
 			 * inside another, said by nothing. */
 			[self note:[NSString stringWithFormat:@"%@ is not asked of the service.", condition]];
@@ -2697,8 +2554,8 @@ ORMPropertyOf(NSEntityDescription *entity, NSString *key, BOOL *ofSubentity)
 		return NO;
 	}
 	if (condition.kind == ORMPlanCompare) {
-		return [condition.left usesBag] || [condition.right usesBag] || !ORMSayable(condition.left)
-			|| !ORMSayable(condition.right);
+		return [condition.left usesBag] || [condition.right usesBag] || [condition.left isBeyondFilter]
+			|| [condition.right isBeyondFilter];
 	}
 	if (condition.kind == ORMPlanAggregate && condition.operand != nil) {
 		return YES;
@@ -2814,40 +2671,21 @@ ORMPropertyOf(NSEntityDescription *entity, NSString *key, BOOL *ofSubentity)
 
 /* $select and $expand: each column's identifier, or its value, at the level
  * its path expands to; the key wherever nothing else is. */
-/* The variables a join that binds binds, and those bound from them. */
-static void
-ORMJoinedVariables(ORMPlanCondition *condition, BOOL inside, NSMutableSet *variables)
-{
-	if (condition == nil) {
-		return;
-	}
-	BOOL binding = condition.kind == ORMPlanMatches && condition.boundVariable != nil;
-	if (binding) {
-		[variables addObject:condition.boundVariable];
-	} else if (inside && condition.variable != nil && condition.kind != ORMPlanMatches) {
-		[variables addObject:condition.variable];
-	}
-	for (ORMPlanCondition *operand in condition.operands) {
-		ORMJoinedVariables(operand, inside, variables);
-	}
-	ORMJoinedVariables(condition.operand, inside || binding, variables);
-}
-
 - (BOOL)selectInto:(ODataMutableQueryOptions *)options
 {
 	NSMutableSet *joinedVariables = [NSMutableSet set];
-	ORMJoinedVariables(_plan.condition, NO, joinedVariables);
+	[_plan.condition addJoinedVariablesInside:NO to:joinedVariables];
 	ORMODataLevel *top = [ORMODataLevel levelOf:_read];
 	NSMutableArray *computed = [NSMutableArray array];
 	/* What each variable a column may use stands for, from the object read. */
 	NSMutableDictionary *variables = [NSMutableDictionary dictionary];
-	ORMVariableKeys(_plan.condition, variables);
+	[_plan.condition addVariableKeysTo:variables];
 	NSMutableArray *computeItems = [NSMutableArray array];
 	NSMutableDictionary *aliases = [NSMutableDictionary dictionary];
 	for (ORMPlanColumn *column in _plan.columns) {
 		/* Computed of the object read alone, in arithmetic $compute says:
 		 * by the service, its value in the answer. */
-		BOOL own = column.value.operands != nil && ORMSayable(column.value) && ![column.value usesBag];
+		BOOL own = column.value.operands != nil && ![column.value isBeyondFilter] && ![column.value usesBag];
 		for (ORMPlanPath *path in own ? [column.value paths] : @[]) {
 			own = own && path.variable == nil;
 			for (ORMPlanStep *step in path.steps) {
@@ -2882,7 +2720,7 @@ ORMJoinedVariables(ORMPlanCondition *condition, BOOL inside, NSMutableSet *varia
 		NSArray *keys = column.trail;
 		for (NSUInteger i = 0; i < [keys count]; i++) {
 			BOOL derived = NO;
-			NSPropertyDescription *property = ORMPropertyOf(at, [keys objectAtIndex:i], &derived);
+			NSPropertyDescription *property = [at orm_propertyNamed:[keys objectAtIndex:i] ofSubentity:&derived];
 			if (property == nil) {
 				[self fail:ORMODataError([NSString stringWithFormat:@"%@ has no property %@.", at.name, [keys objectAtIndex:i]])];
 				return NO;
@@ -2992,7 +2830,7 @@ ORMJoinedVariables(ORMPlanCondition *condition, BOOL inside, NSMutableSet *varia
 		NSEntityDescription *at = entity;
 		for (NSUInteger i = 0; i < [keys count]; i++) {
 			BOOL derived = NO;
-			NSPropertyDescription *property = ORMPropertyOf(at, [keys objectAtIndex:i], &derived);
+			NSPropertyDescription *property = [at orm_propertyNamed:[keys objectAtIndex:i] ofSubentity:&derived];
 			if (derived) {
 				level.all = YES;
 			}
@@ -4093,6 +3931,207 @@ ORMWithGraft(id json, NSUInteger depth, ORMODataGraft *graft, NSDictionary *memb
 			completion(kept != nil ? [batch batchWithObjects:kept] : nil, failed);
 		}];
 	}];
+}
+
+@end
+
+@implementation ORMPlanPath (ORMQueryOData)
+
+/* The path's keys from the object read; nil for one from what the rows do
+ * not bind (an enclosing plan's object). */
+- (NSArray *)keysFromReadWith:(NSDictionary<NSString *, NSArray *> *)bound
+{
+	NSArray *base = self.variable != nil ? [bound objectForKey:self.variable] : @[];
+	return base != nil ? [base arrayByAddingObjectsFromArray:self.keys] : nil;
+}
+
+/* The path as the bag's member sees it: the object read's paths through
+ * its inverse, the member's (the variable) its own. */
+- (ORMPlanPath *)pathOfMember:(NSString *)variable inverse:(NSString *)inverse
+{
+	if ([self.variable isEqualToString:variable]) {
+		return [ORMPlanPath pathFrom:nil steps:self.steps];
+	}
+	if (self.variable != nil) {
+		return self;
+	}
+	return [ORMPlanPath pathFrom:nil steps:[@[ [ORMPlanStep stepWithKey:inverse] ] arrayByAddingObjectsFromArray:self.steps]];
+}
+
+@end
+
+@implementation ORMPlanCondition (ORMQueryOData)
+
+/* The keys of each variable the condition binds, from what bound holds,
+ * added to it. */
+- (void)addVariableKeysTo:(NSMutableDictionary<NSString *, NSArray *> *)bound
+{
+	if (self.variable != nil && self.kind != ORMPlanMatches && self.kind != ORMPlanNot) {
+		NSArray *collection = [self.path keysFromReadWith:bound];
+		if (collection != nil) {
+			[bound setObject:collection forKey:self.variable];
+		}
+	}
+	for (ORMPlanCondition *operand in self.operands) {
+		[operand addVariableKeysTo:bound];
+	}
+	[self.operand addVariableKeysTo:bound];
+}
+
+/* The condition as the member sees it; NO in ok for one that cannot be
+ * (a join on values, among a trail). */
+- (ORMPlanCondition *)conditionOfMember:(NSString *)variable inverse:(NSString *)inverse ok:(BOOL *)ok
+{
+	if (!*ok) {
+		return nil;
+	}
+	NSMutableArray *operands = [NSMutableArray array];
+	for (ORMPlanCondition *operand in self.operands) {
+		ORMPlanCondition *each = [operand conditionOfMember:variable inverse:inverse ok:ok];
+		if (each != nil) {
+			[operands addObject:each];
+		}
+	}
+	ORMPlanCondition *inner = [self.operand conditionOfMember:variable inverse:inverse ok:ok];
+	ORMPlanPath *path = [self.path pathOfMember:variable inverse:inverse];
+	switch (self.kind) {
+	case ORMPlanAnd:
+		return [ORMPlanCondition all:operands];
+	case ORMPlanOr:
+		return [ORMPlanCondition any:operands];
+	case ORMPlanNot:
+		return [ORMPlanCondition not:inner];
+	case ORMPlanCompare: {
+		ORMPlanValue *left = [self.left valueOfMember:variable inverse:inverse ok:ok];
+		ORMPlanValue *right = [self.right valueOfMember:variable inverse:inverse ok:ok];
+		return *ok ? [ORMPlanCondition compare:left comparison:self.comparison with:right] : nil;
+	}
+	case ORMPlanNotNull:
+		return [ORMPlanCondition notNull:path];
+	case ORMPlanExists:
+		return [ORMPlanCondition exists:path variable:self.variable where:inner];
+	case ORMPlanMaybe:
+		return [ORMPlanCondition maybe:path variable:self.variable where:inner];
+	case ORMPlanCount:
+		return [ORMPlanCondition count:path variable:self.variable where:inner comparison:self.comparison
+		                        number:self.number];
+	case ORMPlanAggregate:
+		return [ORMPlanCondition aggregate:self.function of:[self.valuePath pathOfMember:variable inverse:inverse] over:path
+		                          variable:self.variable where:inner comparison:self.comparison
+		                          constant:self.constant];
+	case ORMPlanIsOf:
+		return [ORMPlanCondition isOf:path entity:self.entityName];
+	case ORMPlanSame:
+		return [ORMPlanCondition same:path as:[self.otherPath pathOfMember:variable inverse:inverse]];
+	case ORMPlanAmong:
+	case ORMPlanMatches:
+		*ok = NO;
+		return nil;
+	}
+	*ok = NO;
+	return nil;
+}
+
+/* The variables a join that binds binds, and those bound from them. */
+- (void)addJoinedVariablesInside:(BOOL)inside to:(NSMutableSet *)variables
+{
+	BOOL binding = self.kind == ORMPlanMatches && self.boundVariable != nil;
+	if (binding) {
+		[variables addObject:self.boundVariable];
+	} else if (inside && self.variable != nil && self.kind != ORMPlanMatches) {
+		[variables addObject:self.variable];
+	}
+	for (ORMPlanCondition *operand in self.operands) {
+		[operand addJoinedVariablesInside:inside to:variables];
+	}
+	[self.operand addJoinedVariablesInside:inside || binding to:variables];
+}
+
+@end
+
+@implementation ORMPlanValue (ORMQueryOData)
+
+/* Whether $filter cannot say the value: a division, a rounding, a choice,
+ * or arithmetic over one; a path, a constant, or arithmetic it has (add,
+ * sub, mul, a minus) of such it says. */
+- (BOOL)isBeyondFilter
+{
+	if (self.operands == nil) {
+		return NO;
+	}
+	if (![@[ @"add", @"subtract", @"multiply", @"negate" ] containsObject:self.function ?: @""]) {
+		return YES;
+	}
+	for (ORMPlanValue *operand in self.operands) {
+		if ([operand isBeyondFilter]) {
+			return YES;
+		}
+	}
+	return NO;
+}
+
+- (id)JSONConstant
+{
+	NSString *type = self.attributeType;
+	NSString *text = self.text ?: @"";
+	if ([type hasPrefix:@"Integer"] || [@[ @"Decimal", @"Double", @"Float" ] containsObject:type]) {
+		NSScanner *scanner = [NSScanner scannerWithString:text];
+		double number = 0;
+		if ([scanner scanDouble:&number] && [scanner isAtEnd]) {
+			return @(number);
+		}
+	}
+	if ([type isEqualToString:@"Boolean"]) {
+		return @([@[ @"true", @"yes", @"1" ] containsObject:[text lowercaseString]]);
+	}
+	return text;
+}
+
+- (ORMPlanValue *)valueOfMember:(NSString *)variable inverse:(NSString *)inverse ok:(BOOL *)ok
+{
+	if (self.bag != nil) {
+		*ok = NO;
+		return nil;
+	}
+	if (self.path != nil) {
+		return [ORMPlanValue valueAtPath:[self.path pathOfMember:variable inverse:inverse]];
+	}
+	if (self.operands != nil) {
+		NSMutableArray *operands = [NSMutableArray array];
+		for (ORMPlanValue *operand in self.operands) {
+			ORMPlanValue *each = [operand valueOfMember:variable inverse:inverse ok:ok];
+			if (!*ok) {
+				return nil;
+			}
+			[operands addObject:each];
+		}
+		return [ORMPlanValue apply:self.function to:operands];
+	}
+	return self;
+}
+
+@end
+
+@implementation NSEntityDescription (ORMQueryOData)
+
+/* The entity's property of the name; else a subentity's, which a path
+ * whose casts are left out (a trail) reaches past one. */
+- (NSPropertyDescription *)orm_propertyNamed:(NSString *)key ofSubentity:(BOOL *)ofSubentity
+{
+	NSPropertyDescription *property = key != nil ? [[self propertiesByName] objectForKey:key] : nil;
+	if (property != nil) {
+		return property;
+	}
+	for (NSEntityDescription *sub in self.subentities) {
+		property = [sub orm_propertyNamed:key ofSubentity:NULL];
+		if (property != nil) {
+			if (ofSubentity != NULL) {
+				*ofSubentity = YES;
+			}
+			return property;
+		}
+	}
+	return nil;
 }
 
 @end

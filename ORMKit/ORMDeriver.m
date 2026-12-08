@@ -12,6 +12,15 @@
 #import "ORMPath.h"
 #import <CoreData/CoreData.h>
 
+@interface ORMInstance (ORMDeriver)
+/* The values that identify an instance, in its preferred identifier's
+ * order, each part's own taken apart the same way: a value type
+ * instance's value; an entity's identifying instances', or, for an
+ * objectifying type's, its fact's players in those roles. nil where one
+ * is missing. */
+- (NSArray<NSString *> *)identifyingValues;
+@end
+
 @interface ORMDerivedFact ()
 @property (nonatomic, readwrite, strong) ORMFactType *factType;
 @property (nonatomic, readwrite, copy) NSDictionary<NSString *, id> *players;
@@ -30,44 +39,6 @@
 }
 
 @end
-
-/* The instance an instance is identified as: a subtype's with no
- * identifier of its own is its supertype's. */
-static ORMInstance *
-ORMIdentifiedInstance(ORMInstance *instance)
-{
-	while ([instance supertypeInstance] != nil && instance.objectType.preferredIdentifier == nil) {
-		instance = [instance supertypeInstance];
-	}
-	return instance;
-}
-
-/* The values that identify an instance, in its preferred identifier's
- * order, each part's own taken apart the same way: a value type
- * instance's value; an entity's identifying instances', or, for an
- * objectifying type's, its fact's players in those roles. nil where one
- * is missing. */
-static NSArray<NSString *> *
-ORMIdentifyingValues(ORMInstance *instance)
-{
-	instance = ORMIdentifiedInstance(instance);
-	if (instance.value != nil) {
-		return @[ instance.value ];
-	}
-	NSArray *roles = [instance.objectType.preferredIdentifier allRoles];
-	NSDictionary *identifying = [instance identifyingInstancesByRole];
-	NSDictionary *players = [[instance objectifiedInstance] instancesByRole];
-	NSMutableArray *values = [NSMutableArray array];
-	for (ORMRole *role in roles) {
-		ORMInstance *part = [identifying objectForKey:role.identifier] ?: [players objectForKey:role.identifier];
-		NSArray *own = part != nil ? ORMIdentifyingValues(part) : nil;
-		if (own == nil) {
-			return nil;
-		}
-		[values addObjectsFromArray:own];
-	}
-	return [values count] > 0 ? values : nil;
-}
 
 /* A row's value taken apart: its parts' values, in order. */
 static void
@@ -144,7 +115,7 @@ ORMRowValueIs(id value, ORMInstance *instance)
 	if (value == nil || value == [NSNull null] || instance == nil) {
 		return NO;
 	}
-	NSArray *texts = ORMIdentifyingValues(instance);
+	NSArray *texts = [instance identifyingValues];
 	NSMutableArray *leaves = [NSMutableArray array];
 	ORMLeafValues(value, leaves);
 	if (texts == nil || [texts count] != [leaves count]) {
@@ -337,6 +308,36 @@ ORMRowValueIs(id value, ORMInstance *instance)
 		[facts setObject:derived forKey:fact.identifier];
 	}
 	return _facts;
+}
+
+@end
+
+@implementation ORMInstance (ORMDeriver)
+
+/* The values that identify an instance, in its preferred identifier's
+ * order, each part's own taken apart the same way: a value type
+ * instance's value; an entity's identifying instances', or, for an
+ * objectifying type's, its fact's players in those roles. nil where one
+ * is missing. */
+- (NSArray<NSString *> *)identifyingValues
+{
+	ORMInstance *instance = [self identifiedInstance];
+	if (instance.value != nil) {
+		return @[ instance.value ];
+	}
+	NSArray *roles = [instance.objectType.preferredIdentifier allRoles];
+	NSDictionary *identifying = [instance identifyingInstancesByRole];
+	NSDictionary *players = [[instance objectifiedInstance] instancesByRole];
+	NSMutableArray *values = [NSMutableArray array];
+	for (ORMRole *role in roles) {
+		ORMInstance *part = [identifying objectForKey:role.identifier] ?: [players objectForKey:role.identifier];
+		NSArray *own = part != nil ? [part identifyingValues] : nil;
+		if (own == nil) {
+			return nil;
+		}
+		[values addObjectsFromArray:own];
+	}
+	return [values count] > 0 ? values : nil;
 }
 
 @end

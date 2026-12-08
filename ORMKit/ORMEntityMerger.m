@@ -7,6 +7,34 @@
 #import "ORMConstraintEditor.h"
 #import "ORMElementEditor.h"
 
+@interface ORMCDModel (ORMEntityMerger)
+/* An entity's name in a mapping, as it maps now. */
+- (NSString *)entityNameOf:(ORMObjectType *)type;
+@end
+
+@interface ORMObjectType (ORMEntityMerger)
+/* The value roles of the one-to-one binary fact types it plays the other
+ * role of. */
+- (NSArray<ORMRole *> *)oneToOneValueRoles;
+
+/* What the value is called, as the table had it: a popular reference
+ * mode's mode, else its value type's name. */
+- (NSString *)valueNameOf:(ORMRole *)far;
+
+/* Whether the value role is the type's preferred identifier's. */
+- (BOOL)isIdentifiedBy:(ORMRole *)far;
+@end
+
+@interface ORMRole (ORMEntityMerger)
+/* The value role of a one-to-one binary fact type the type plays the other
+ * role of; nil for another role. */
+- (ORMRole *)oneToOneValueRole;
+
+/* What a property of the role is traced by: a binary's other role, a
+ * unary's implicit one, an n-ary or objectified fact type's inverse. */
+- (NSString *)propertyTrace;
+@end
+
 @interface ORMMergeCandidate ()
 @property (nonatomic, readwrite, strong) ORMObjectType *kept;
 @property (nonatomic, readwrite, strong) ORMRole *keptRole;
@@ -26,39 +54,6 @@
 
 @end
 
-/* The value role of a one-to-one binary fact type the type plays the other
- * role of; nil for another role. */
-static ORMRole *
-ORMOneToOneValue(ORMRole *own)
-{
-	ORMRole *far = [own oppositeRole];
-	if (far == nil || [[own.factType roles] count] != 2 || own.factType.kind != ORMFactTypeOrdinary
-	    || far.player.kind != ORMValueType || !own.isUnique || !far.isUnique) {
-		return nil;
-	}
-	return far;
-}
-
-/* What the value is called, as the table had it: a popular reference
- * mode's mode, else its value type's name. */
-static NSString *
-ORMValueNameOf(ORMObjectType *type, ORMRole *far)
-{
-	if (far.factType == type.referenceModeFactType && type.referenceModeKind == ORMReferenceModePopular
-	    && [type.referenceMode length] > 0) {
-		return type.referenceMode;
-	}
-	return far.player.name;
-}
-
-/* Whether the value role is the type's preferred identifier's. */
-static BOOL
-ORMIdentifies(ORMObjectType *type, ORMRole *far)
-{
-	NSArray *roles = [type.preferredIdentifier allRoles];
-	return [roles count] == 1 && [roles firstObject] == far;
-}
-
 @implementation ORMEntityMerger
 
 - (instancetype)initWithEditor:(ORMEditor *)editor
@@ -76,6 +71,34 @@ ORMIdentifies(ORMObjectType *type, ORMRole *far)
 	       && [type.subtypes count] == 0 && type.nestedFactType == nil;
 }
 
+- (NSArray<NSArray *> *)mergesOf:(ORMObjectType *)first and:(ORMObjectType *)second
+{
+	if (![first isKindOfClass:[ORMObjectType class]] || ![second isKindOfClass:[ORMObjectType class]] || !first.isEntity
+	    || !second.isEntity || first == second) {
+		return @[];
+	}
+	NSMutableArray *merges = [NSMutableArray array];
+	for (ORMMergeCandidate *candidate in [self candidates]) {
+		NSSet *pair = [NSSet setWithObjects:candidate.kept, candidate.absorbed, nil];
+		if ([pair isEqualToSet:[NSSet setWithObjects:first, second, nil]]) {
+			[merges addObject:@[ candidate.kept, candidate.keptRole, candidate.absorbed, candidate.absorbedRole ]];
+		}
+	}
+	for (ORMRole *kept in [first oneToOneValueRoles]) {
+		for (ORMRole *absorbed in [second oneToOneValueRoles]) {
+			BOOL known = NO;
+			for (NSArray *merge in merges) {
+				known = known || ([merge objectAtIndex:1] == kept && [merge lastObject] == absorbed)
+				        || ([merge objectAtIndex:1] == absorbed && [merge lastObject] == kept);
+			}
+			if (!known && [kept.player.dataType.typeName isEqualToString:absorbed.player.dataType.typeName ?: @""]) {
+				[merges addObject:@[ first, kept, second, absorbed ]];
+			}
+		}
+	}
+	return merges;
+}
+
 - (NSArray<ORMMergeCandidate *> *)candidates
 {
 	ORMModel *model = _editor.model;
@@ -86,11 +109,11 @@ ORMIdentifies(ORMObjectType *type, ORMRole *far)
 			continue;
 		}
 		for (ORMRole *own in type.playedRoles) {
-			ORMRole *far = ORMOneToOneValue(own);
+			ORMRole *far = [own oneToOneValueRole];
 			if (far == nil) {
 				continue;
 			}
-			NSString *key = [NSString stringWithFormat:@"%@ %@", [ORMValueNameOf(type, far) lowercaseString],
+			NSString *key = [NSString stringWithFormat:@"%@ %@", [[type valueNameOf:far] lowercaseString],
 			                                           far.player.dataType.typeName ?: @""];
 			[values addObject:@[ key, type, far ]];
 		}
@@ -113,36 +136,17 @@ ORMIdentifies(ORMObjectType *type, ORMRole *far)
 			}
 			[pairs addObject:pair];
 			/* Kept: the one the value identifies, where only one is. */
-			BOOL swap = !ORMIdentifies(first, [a lastObject]) && ORMIdentifies(second, [b lastObject]);
+			BOOL swap = ![first isIdentifiedBy:[a lastObject]] && [second isIdentifiedBy:[b lastObject]];
 			ORMMergeCandidate *candidate = [[ORMMergeCandidate alloc] init];
 			candidate.kept = swap ? second : first;
 			candidate.keptRole = swap ? [b lastObject] : [a lastObject];
 			candidate.absorbed = swap ? first : second;
 			candidate.absorbedRole = swap ? [a lastObject] : [b lastObject];
-			candidate.valueName = ORMValueNameOf(candidate.kept, candidate.keptRole);
+			candidate.valueName = [candidate.kept valueNameOf:candidate.keptRole];
 			[candidates addObject:candidate];
 		}
 	}
 	return candidates;
-}
-
-/* What a property of the role is traced by: a binary's other role, a
- * unary's implicit one, an n-ary or objectified fact type's inverse. */
-static NSString *
-ORMTraceOf(ORMRole *role)
-{
-	ORMFactType *fact = role.factType;
-	if ([fact.roles count] == 2 && fact.objectifyingType == nil) {
-		return [[role oppositeRole] identifier];
-	}
-	return [fact.identifier stringByAppendingFormat:@".%@", role.identifier];
-}
-
-/* An entity's name in a mapping, as it maps now. */
-static NSString *
-ORMEntityNameIn(ORMCDModel *mapped, ORMObjectType *type)
-{
-	return [mapped entityWithSource:type.identifier].name ?: [ORMCoreDataMapper entityNameFor:type.name];
 }
 
 - (BOOL)merge:(NSString *)absorbedId
@@ -163,7 +167,7 @@ ORMEntityNameIn(ORMCDModel *mapped, ORMObjectType *type)
 	           || [keptFar oppositeRole].player != kept || [absorbedFar oppositeRole].player != absorbed
 	           || keptFar.player.kind != ORMValueType || absorbedFar.player.kind != ORMValueType) {
 		why = @"Each is matched by a value it has.";
-	} else if (ORMOneToOneValue([absorbedFar oppositeRole]) == nil || ![keptFar oppositeRole].isUnique) {
+	} else if ([[absorbedFar oppositeRole] oneToOneValueRole] == nil || ![keptFar oppositeRole].isUnique) {
 		why = [NSString stringWithFormat:@"%@ has one %@, and each %@ is one %@'s.", absorbed.name, absorbedFar.player.name,
 		                                 absorbedFar.player.name, absorbed.name];
 	} else if (![keptFar.player.dataType.typeName isEqualToString:absorbedFar.player.dataType.typeName ?: @""]) {
@@ -185,7 +189,7 @@ ORMEntityNameIn(ORMCDModel *mapped, ORMObjectType *type)
 	for (ORMRole *role in absorbed.playedRoles) {
 		if (role.factType != matched && !role.isSubtypeMetaRole && !role.isSupertypeMetaRole) {
 			[moved addObject:role.identifier];
-			[traces addObject:ORMTraceOf(role)];
+			[traces addObject:[role propertyTrace]];
 		}
 	}
 	NSArray *mappings = _editor.model.coreDataMappings;
@@ -224,10 +228,10 @@ ORMEntityNameIn(ORMCDModel *mapped, ORMObjectType *type)
 				via = member.identifier;
 			}
 		}
-		[places addObject:@[ mapping, ORMEntityNameIn(mapped, kept), ORMEntityNameIn(mapped, absorbed), names, required,
+		[places addObject:@[ mapping, [mapped entityNameOf:kept], [mapped entityNameOf:absorbed], names, required,
 		                     @(looseValue), valueName ?: [NSNull null], via ?: [NSNull null] ]];
 	}
-	BOOL preferred = ORMIdentifies(kept, keptFar);
+	BOOL preferred = [kept isIdentifiedBy:keptFar];
 	ORMObjectType *valueTypeGone = absorbedFar.player;
 	__block NSString *failed = nil;
 	BOOL done = [_editor group:@"Merge Entity Types" trying:^BOOL {
@@ -311,6 +315,79 @@ ORMEntityNameIn(ORMCDModel *mapped, ORMObjectType *type)
 		*reason = failed ?: @"The entity types could not be merged.";
 	}
 	return done;
+}
+
+@end
+
+@implementation ORMRole (ORMEntityMerger)
+
+/* The value role of a one-to-one binary fact type the type plays the other
+ * role of; nil for another role. */
+- (ORMRole *)oneToOneValueRole
+{
+	ORMRole *far = [self oppositeRole];
+	if (far == nil || [[self.factType roles] count] != 2 || self.factType.kind != ORMFactTypeOrdinary
+	    || far.player.kind != ORMValueType || !self.isUnique || !far.isUnique) {
+		return nil;
+	}
+	return far;
+}
+
+/* What a property of the role is traced by: a binary's other role, a
+ * unary's implicit one, an n-ary or objectified fact type's inverse. */
+- (NSString *)propertyTrace
+{
+	ORMFactType *fact = self.factType;
+	if ([fact.roles count] == 2 && fact.objectifyingType == nil) {
+		return [[self oppositeRole] identifier];
+	}
+	return [fact.identifier stringByAppendingFormat:@".%@", self.identifier];
+}
+
+@end
+
+@implementation ORMObjectType (ORMEntityMerger)
+
+/* The value roles of the one-to-one binary fact types it plays the other
+ * role of. */
+- (NSArray<ORMRole *> *)oneToOneValueRoles
+{
+	NSMutableArray *values = [NSMutableArray array];
+	for (ORMRole *own in self.playedRoles) {
+		ORMRole *far = [own oneToOneValueRole];
+		if (far != nil) {
+			[values addObject:far];
+		}
+	}
+	return values;
+}
+
+/* What the value is called, as the table had it: a popular reference
+ * mode's mode, else its value type's name. */
+- (NSString *)valueNameOf:(ORMRole *)far
+{
+	if (far.factType == self.referenceModeFactType && self.referenceModeKind == ORMReferenceModePopular
+	    && [self.referenceMode length] > 0) {
+		return self.referenceMode;
+	}
+	return far.player.name;
+}
+
+/* Whether the value role is the type's preferred identifier's. */
+- (BOOL)isIdentifiedBy:(ORMRole *)far
+{
+	NSArray *roles = [self.preferredIdentifier allRoles];
+	return [roles count] == 1 && [roles firstObject] == far;
+}
+
+@end
+
+@implementation ORMCDModel (ORMEntityMerger)
+
+/* An entity's name in a mapping, as it maps now. */
+- (NSString *)entityNameOf:(ORMObjectType *)type
+{
+	return [self entityWithSource:type.identifier].name ?: [ORMCoreDataMapper entityNameFor:type.name];
 }
 
 @end

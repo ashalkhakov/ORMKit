@@ -10,6 +10,11 @@
 #import "ORMXML.h"
 #import <CoreData/CoreData.h>
 
+@interface ORMConstraint (ORMPopulationChecker)
+/* The fact type a set comparison constraint's sequence is over. */
+- (NSString *)readingOfSequence:(NSUInteger)i;
+@end
+
 @interface ORMPopulationViolation ()
 @property (nonatomic, readwrite, strong) ORMConstraint *constraint;
 @property (nonatomic, readwrite, strong) ORMQuery *rule;
@@ -60,15 +65,6 @@
 
 #pragma mark The population
 
-static ORMInstance *
-ORMRootInstance(ORMInstance *instance)
-{
-	while ([instance supertypeInstance] != nil) {
-		instance = [instance supertypeInstance];
-	}
-	return instance;
-}
-
 - (NSString *)keyOf:(ORMInstance *)instance
 {
 	if (instance.value != nil) {
@@ -77,7 +73,7 @@ ORMRootInstance(ORMInstance *instance)
 		[_names setObject:[instance displayText] forKey:key];
 		return key;
 	}
-	ORMInstance *root = ORMRootInstance(instance);
+	ORMInstance *root = [instance rootInstance];
 	if ([_names objectForKey:root.identifier] == nil) {
 		[_names setObject:[NSString stringWithFormat:@"%@ %@", root.objectType.name, [root displayText]]
 		           forKey:root.identifier];
@@ -667,13 +663,6 @@ ORMOneFactType(NSArray<ORMRole *> *roles)
 	return NO;
 }
 
-/* The fact type a set comparison constraint's sequence is over. */
-static NSString *
-ORMSequenceReading(ORMConstraint *constraint, NSUInteger i)
-{
-	return [[[[[constraint.roleSequences objectAtIndex:i] roles] firstObject] factType] displayText];
-}
-
 - (void)checkSetComparison:(ORMConstraint *)constraint
 {
 	NSMutableArray<NSSet *> *projections = [NSMutableArray array];
@@ -703,7 +692,7 @@ ORMSequenceReading(ORMConstraint *constraint, NSUInteger i)
 				for (NSArray *keys in both) {
 					[self violate:constraint fact:nil
 					         text:[NSString stringWithFormat:@"%@ is in both \"%@\" and \"%@\".", [self namesOf:keys],
-					                                         ORMSequenceReading(constraint, i), ORMSequenceReading(constraint, j)]];
+					                                         [constraint readingOfSequence:i], [constraint readingOfSequence:j]]];
 				}
 			}
 		}
@@ -721,7 +710,7 @@ ORMSequenceReading(ORMConstraint *constraint, NSUInteger i)
 			for (NSArray *keys in missing) {
 				[self violate:constraint fact:nil
 				         text:[NSString stringWithFormat:@"%@ is in \"%@\" but not in \"%@\".", [self namesOf:keys],
-				                                         ORMSequenceReading(constraint, i), ORMSequenceReading(constraint, j)]];
+				                                         [constraint readingOfSequence:i], [constraint readingOfSequence:j]]];
 			}
 		}
 	}
@@ -819,6 +808,16 @@ ORMValueAllowed(NSString *value, ORMValueConstraint *constraint, BOOL numeric)
 			}
 		}
 	}
+}
+
+@end
+
+@implementation ORMConstraint (ORMPopulationChecker)
+
+/* The fact type a set comparison constraint's sequence is over. */
+- (NSString *)readingOfSequence:(NSUInteger)i
+{
+	return [[[[[self.roleSequences objectAtIndex:i] roles] firstObject] factType] displayText];
 }
 
 @end

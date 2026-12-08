@@ -117,6 +117,27 @@
 	return [parts count] > 0 ? [parts componentsJoinedByString:@", "] : @"?";
 }
 
+
+/* The instance an instance is identified as: a subtype's with no
+ * identifier of its own is its supertype's. */
+- (ORMInstance *)identifiedInstance
+{
+	ORMInstance *instance = self;
+	while ([instance supertypeInstance] != nil && instance.objectType.preferredIdentifier == nil) {
+		instance = [instance supertypeInstance];
+	}
+	return instance;
+}
+
+/* The instance a subtype's instances come down to. */
+- (ORMInstance *)rootInstance
+{
+	ORMInstance *instance = self;
+	while ([instance supertypeInstance] != nil) {
+		instance = [instance supertypeInstance];
+	}
+	return instance;
+}
 @end
 
 @implementation ORMFactInstance

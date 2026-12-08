@@ -5,6 +5,16 @@
 #import "ORMQuery.h"
 #import "ORMVerbalizer.h"
 
+@interface ORMRolePath (ORMSchemaText)
+/* The fact types a role path goes through. */
+- (void)addSchemaFactsTo:(NSMutableArray<ORMFactType *> *)facts;
+@end
+
+@interface ORMObjectType (ORMSchemaText)
+/* "Numeric: Decimal(19, 4)". */
+- (NSString *)schemaDataType;
+@end
+
 @interface ORMSchemaLine ()
 @property (nonatomic, readwrite, copy) NSString *text;
 @property (nonatomic, readwrite) ORMSchemaLineKind kind;
@@ -86,19 +96,6 @@ ORMSchemaDefaultDataType(NSString *mode, ORMReferenceModeKind kind)
 	return @"VariableLengthTextDataType";
 }
 
-/* "Numeric: Decimal(19, 4)". */
-static NSString *
-ORMSchemaDataType(ORMObjectType *valueType)
-{
-	NSMutableString *text = [[valueType.dataType displayName] mutableCopy];
-	if (valueType.dataTypeLength > 0 && valueType.dataTypeScale > 0) {
-		[text appendFormat:@"(%ld, %ld)", (long)valueType.dataTypeLength, (long)valueType.dataTypeScale];
-	} else if (valueType.dataTypeLength > 0) {
-		[text appendFormat:@"(%ld)", (long)valueType.dataTypeLength];
-	}
-	return text;
-}
-
 /* A part of a fact of reference data, as -addFromText: reads it back: in
  * parentheses when several values name it, quoted when it has a comma, a
  * parenthesis or a quote. */
@@ -113,20 +110,6 @@ ORMSchemaPart(NSString *name, BOOL composite)
 		return [NSString stringWithFormat:@"'%@'", [name stringByReplacingOccurrencesOfString:@"'" withString:@"''"]];
 	}
 	return name;
-}
-
-/* The fact types a role path goes through. */
-static void
-ORMSchemaPathFacts(ORMRolePath *path, NSMutableArray<ORMFactType *> *facts)
-{
-	for (ORMPathedRole *pathed in path.pathedRoles) {
-		if (pathed.role.factType != nil) {
-			[facts addObject:pathed.role.factType];
-		}
-	}
-	for (ORMRolePath *sub in path.subPaths) {
-		ORMSchemaPathFacts(sub, facts);
-	}
 }
 
 @implementation ORMSchemaText {
@@ -281,7 +264,7 @@ ORMSchemaPathFacts(ORMRolePath *path, NSMutableArray<ORMFactType *> *facts)
 	}
 	if (type.kind == ORMValueType) {
 		if (type.dataType != nil && ![type.dataType.typeName isEqualToString:@"UnspecifiedDataType"]) {
-			[self add:[@"Portable data type: " stringByAppendingString:ORMSchemaDataType(type)] kind:ORMSchemaDetail
+			[self add:[@"Portable data type: " stringByAppendingString:[type schemaDataType]] kind:ORMSchemaDetail
 			      ids:@[ type.identifier ]];
 		}
 	} else if (type.referenceMode != nil) {
@@ -293,7 +276,7 @@ ORMSchemaPathFacts(ORMRolePath *path, NSMutableArray<ORMFactType *> *facts)
 		NSString *fallback = ORMSchemaDefaultDataType(type.referenceMode, type.referenceModeKind);
 		if (valueType.dataType != nil
 		    && (![valueType.dataType.typeName isEqualToString:fallback] || valueType.dataTypeLength > 0 || valueType.dataTypeScale > 0)) {
-			[self add:[@"Portable data type: " stringByAppendingString:ORMSchemaDataType(valueType)] kind:ORMSchemaDetail
+			[self add:[@"Portable data type: " stringByAppendingString:[valueType schemaDataType]] kind:ORMSchemaDetail
 			      ids:@[ type.identifier ]];
 		}
 	}
@@ -649,7 +632,7 @@ ORMSchemaPathFacts(ORMRolePath *path, NSMutableArray<ORMFactType *> *facts)
 		for (ORMRoleSequence *sequence in constraint.roleSequences) {
 			ORMRolePathOwner *join = [sequence joinPath];
 			for (ORMRolePath *path in join.paths) {
-				ORMSchemaPathFacts(path, facts);
+				[path addSchemaFactsTo:facts];
 			}
 		}
 		for (ORMFactType *fact in facts) {
@@ -843,6 +826,39 @@ ORMSchemaPathFacts(ORMRolePath *path, NSMutableArray<ORMFactType *> *facts)
 		[text deleteCharactersInRange:NSMakeRange([text length] - 1, 1)];
 	}
 	return text;
+}
+
+@end
+
+@implementation ORMObjectType (ORMSchemaText)
+
+/* "Numeric: Decimal(19, 4)". */
+- (NSString *)schemaDataType
+{
+	NSMutableString *text = [[self.dataType displayName] mutableCopy];
+	if (self.dataTypeLength > 0 && self.dataTypeScale > 0) {
+		[text appendFormat:@"(%ld, %ld)", (long)self.dataTypeLength, (long)self.dataTypeScale];
+	} else if (self.dataTypeLength > 0) {
+		[text appendFormat:@"(%ld)", (long)self.dataTypeLength];
+	}
+	return text;
+}
+
+@end
+
+@implementation ORMRolePath (ORMSchemaText)
+
+/* The fact types a role path goes through. */
+- (void)addSchemaFactsTo:(NSMutableArray<ORMFactType *> *)facts
+{
+	for (ORMPathedRole *pathed in self.pathedRoles) {
+		if (pathed.role.factType != nil) {
+			[facts addObject:pathed.role.factType];
+		}
+	}
+	for (ORMRolePath *sub in self.subPaths) {
+		[sub addSchemaFactsTo:facts];
+	}
 }
 
 @end

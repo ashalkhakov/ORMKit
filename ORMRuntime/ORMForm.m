@@ -6,6 +6,22 @@
 #import <ODataKit/ODataPropertyMapper.h>
 #import <ODataKit/ODataValue.h>
 
+@interface NSManagedObject (ORMForm)
+/* The object as it was, where its save was refused: one made, gone. One
+ * gone already (a new customer, with the new contact it cascades from) is
+ * left so: it is no longer the context's to change. */
+- (void)orm_putBackMade:(BOOL)made asWas:(NSDictionary *)before inContext:(NSManagedObjectContext *)context;
+@end
+
+@interface NSEntityDescription (ORMForm)
+/* The object of the entity whose attribute has the value. */
+- (NSManagedObject *)orm_objectWhose:(NSString *)key is:(id)value inContext:(NSManagedObjectContext *)context;
+
+/* A new object's key, where it has none: a UUID's text, or one more than
+ * the greatest whole number there is, as a service makes one. */
+- (id)orm_newKey:(NSAttributeDescription *)key inContext:(NSManagedObjectContext *)context;
+@end
+
 const NSUInteger ORMFormFormat = 1;
 NSString * const ORMFormErrorDomain = @"ORMFormErrorDomain";
 
@@ -181,7 +197,6 @@ ORMFormValue(NSString *text, NSAttributeDescription *attribute, NSString **probl
 	}
 }
 
-static NSManagedObject *ORMFormFind(NSEntityDescription *entity, NSString *key, id value, NSManagedObjectContext *context);
 
 /* A set of choices' keys as its element holds them: in order, space
  * separated; and its text as the keys, none for "". */
@@ -712,7 +727,7 @@ ORMFormCollect(id value, NSArray<NSString *> *path, NSMutableArray<NSString *> *
 		NSAttributeDescription *keyAttribute = [[entity attributesByName] objectForKey:_keyElement ?: @""];
 		NSString *problem = nil;
 		id typed = ORMFormValue(key ?: @"", keyAttribute, &problem);
-		NSString *name = [[(typed != nil ? ORMFormFind(entity, _keyElement, typed, context) : nil) entity] name];
+		NSString *name = [[(typed != nil ? [entity orm_objectWhose:_keyElement is:typed inContext:context] : nil) entity] name];
 		[instance setObject:[kind.items containsObject:name ?: @""] ? name : @"" forKey:kind.name];
 	}
 	for (NSString *name in _repeats) {
@@ -837,17 +852,6 @@ ORMFormCollect(id value, NSArray<NSString *> *path, NSMutableArray<NSString *> *
 	return found;
 }
 
-/* The object of the entity whose attribute has the value. */
-static NSManagedObject *
-ORMFormFind(NSEntityDescription *entity, NSString *key, id value, NSManagedObjectContext *context)
-{
-	NSFetchRequest *request = [[NSFetchRequest alloc] init];
-	[request setEntity:entity];
-	[request setPredicate:[NSPredicate predicateWithFormat:@"%K == %@", key, value]];
-	[request setFetchLimit:1];
-	return [[context executeFetchRequest:request error:NULL] firstObject];
-}
-
 - (NSDictionary<NSString *, NSString *> *)throughValuesOf:(NSDictionary<NSString *, id> *)instance
                                                 inContext:(NSManagedObjectContext *)context
 {
@@ -864,37 +868,11 @@ ORMFormFind(NSEntityDescription *entity, NSString *key, id value, NSManagedObjec
 		NSAttributeDescription *key = [[destination attributesByName] objectForKey:reference.keyName ?: @""];
 		NSString *problem = nil;
 		id typed = ORMFormValue([[instance objectForKey:reference.name] description] ?: @"", key, &problem);
-		NSManagedObject *object = typed != nil ? ORMFormFind(destination, reference.keyName, typed, context) : nil;
+		NSManagedObject *object = typed != nil ? [destination orm_objectWhose:reference.keyName is:typed inContext:context] : nil;
 		NSString *rest = [[element.path subarrayWithRange:NSMakeRange(1, [element.path count] - 1)] componentsJoinedByString:@"."];
 		[values setObject:ORMFormText([object valueForKeyPath:rest], element.schemaType, element.keyName) forKey:element.name];
 	}
 	return values;
-}
-
-/* A new object's key, where it has none: a UUID's text, or one more than
- * the greatest whole number there is, as a service makes one. */
-static id
-ORMFormNewKey(NSEntityDescription *entity, NSAttributeDescription *key, NSManagedObjectContext *context)
-{
-	switch ([key attributeType]) {
-	case NSStringAttributeType:
-		return [[NSUUID UUID] UUIDString];
-	case NSUUIDAttributeType:
-		return [NSUUID UUID];
-	case NSInteger16AttributeType:
-	case NSInteger32AttributeType:
-	case NSInteger64AttributeType: {
-		NSFetchRequest *request = [[NSFetchRequest alloc] init];
-		[request setEntity:entity];
-		[request setPredicate:[NSPredicate predicateWithFormat:@"%K != nil", [key name]]];
-		[request setSortDescriptors:@[ [NSSortDescriptor sortDescriptorWithKey:[key name] ascending:NO] ]];
-		[request setFetchLimit:1];
-		NSManagedObject *greatest = [[context executeFetchRequest:request error:NULL] firstObject];
-		return [NSNumber numberWithLongLong:[[greatest valueForKey:[key name]] longLongValue] + 1];
-	}
-	default:
-		return nil;
-	}
 }
 
 - (NSManagedObject *)save:(NSDictionary<NSString *, id> *)instance
@@ -929,7 +907,7 @@ ORMFormNewKey(NSEntityDescription *entity, NSAttributeDescription *key, NSManage
 	}
 	NSString *problem = nil;
 	id key = ORMFormValue([instance objectForKey:_keyElement] ?: @"", keyAttribute, &problem);
-	NSManagedObject *object = key != nil ? ORMFormFind(entity, _keyElement, key, context) : nil;
+	NSManagedObject *object = key != nil ? [entity orm_objectWhose:_keyElement is:key inContext:context] : nil;
 	/* Of the subtype chosen, a subentity of the anchor's; one read stays
 	 * what it is. */
 	ORMFormElement *kind = [self subtypeElement];
@@ -948,7 +926,7 @@ ORMFormNewKey(NSEntityDescription *entity, NSAttributeDescription *key, NSManage
 	if (*made) {
 		object = [NSEntityDescription insertNewObjectForEntityForName:[subentity name] ?: _entityName inManagedObjectContext:context];
 		if (keyAttribute != nil) {
-			[object setValue:key ?: ORMFormNewKey(entity, keyAttribute, context) forKey:_keyElement];
+			[object setValue:key ?: [entity orm_newKey:keyAttribute inContext:context] forKey:_keyElement];
 		}
 	}
 	for (ORMFormElement *element in _elements) {
@@ -990,7 +968,7 @@ ORMFormNewKey(NSEntityDescription *entity, NSAttributeDescription *key, NSManage
 		NSMutableSet *picked = [NSMutableSet set];
 		for (NSString *key in ORMFormKeysOf(text)) {
 			id typed = ORMFormValue(key, destinationKey, &problem);
-			NSManagedObject *one = typed != nil ? ORMFormFind(destination, element.keyName, typed, context) : nil;
+			NSManagedObject *one = typed != nil ? [destination orm_objectWhose:element.keyName is:typed inContext:context] : nil;
 			if (one == nil) {
 				problem = problem ?: [NSString stringWithFormat:@"There is no %@ %@.", [destination name] ?: element.entityName, key];
 				break;
@@ -1012,7 +990,7 @@ ORMFormNewKey(NSEntityDescription *entity, NSAttributeDescription *key, NSManage
 		NSEntityDescription *destination = [relationship destinationEntity];
 		NSAttributeDescription *destinationKey = [[destination attributesByName] objectForKey:element.keyName ?: @""];
 		id typed = ORMFormValue(text, destinationKey, &problem);
-		value = typed != nil ? ORMFormFind(destination, element.keyName, typed, context) : nil;
+		value = typed != nil ? [destination orm_objectWhose:element.keyName is:typed inContext:context] : nil;
 		if (relationship == nil || (typed != nil && value == nil)) {
 			problem = problem ?: [NSString stringWithFormat:@"There is no %@ %@.", [destination name] ?: element.entityName, text];
 		}
@@ -1112,7 +1090,7 @@ ORMFormNewKey(NSEntityDescription *entity, NSAttributeDescription *key, NSManage
 			object = [NSEntityDescription insertNewObjectForEntityForName:[entity name] inManagedObjectContext:context];
 			NSAttributeDescription *key = [[entity attributesByName] objectForKey:[group objectForKey:@"key"] ?: @""];
 			if (key != nil) {
-				[object setValue:ORMFormNewKey(entity, key, context) forKey:[key name]];
+				[object setValue:[entity orm_newKey:key inContext:context] forKey:[key name]];
 			}
 			[owned addObject:@{ @"object" : above, @"made" : @NO, @"before" : @{ link : [NSNull null] } }];
 			[above setValue:object forKey:link];
@@ -1132,29 +1110,6 @@ ORMFormNewKey(NSEntityDescription *entity, NSAttributeDescription *key, NSManage
 		[objects setObject:object forKey:name];
 	}
 }
-
-/* The object as it was, where its save was refused: one made, gone. One
- * gone already (a new customer, with the new contact it cascades from) is
- * left so: it is no longer the context's to change. */
-static void
-ORMFormPutBack(NSManagedObject *object, BOOL made, NSDictionary *before, NSManagedObjectContext *context)
-{
-	if ([object managedObjectContext] == nil || [object isDeleted]) {
-		return;
-	}
-	if (made) {
-		[context deleteObject:object];
-		/* Gone now, its relationships' other ends too, before anything else
-		 * is done with the context (a rollback). */
-		[context processPendingChanges];
-		return;
-	}
-	for (NSString *name in before) {
-		id value = [before objectForKey:name];
-		[object setValue:value == [NSNull null] ? nil : value forKey:name];
-	}
-}
-
 
 /* The instance written into the context, nothing saved: its object, its
  * owned objects, its rows (those the rows no longer have deleted). nil,
@@ -1284,13 +1239,13 @@ static void
 ORMFormPutBackWriting(ORMFormWriting *w, NSManagedObjectContext *context)
 {
 	for (NSUInteger i = [w.rowObjects count]; i > 0; i--) {
-		ORMFormPutBack([w.rowObjects objectAtIndex:i - 1], [[w.rowMade objectAtIndex:i - 1] boolValue], [w.rowBefores objectAtIndex:i - 1], context);
+		[[w.rowObjects objectAtIndex:i - 1] orm_putBackMade:[[w.rowMade objectAtIndex:i - 1] boolValue] asWas:[w.rowBefores objectAtIndex:i - 1] inContext:context];
 	}
 	for (NSUInteger i = [w.owned count]; i > 0; i--) {
 		NSDictionary *each = [w.owned objectAtIndex:i - 1];
-		ORMFormPutBack([each objectForKey:@"object"], [[each objectForKey:@"made"] boolValue], [each objectForKey:@"before"], context);
+		[[each objectForKey:@"object"] orm_putBackMade:[[each objectForKey:@"made"] boolValue] asWas:[each objectForKey:@"before"] inContext:context];
 	}
-	ORMFormPutBack(w.object, w.made, w.before, context);
+	[w.object orm_putBackMade:w.made asWas:w.before inContext:context];
 }
 
 - (NSManagedObject *)save:(NSDictionary<NSString *, id> *)instance
@@ -1762,6 +1717,70 @@ ORMFormMessage(NSError *error)
 		[errors setObject:said != nil ? [NSString stringWithFormat:@"%@ %@", said, message] : message forKey:name];
 	}
 	return errors;
+}
+
+@end
+
+@implementation NSEntityDescription (ORMForm)
+
+/* The object of the entity whose attribute has the value. */
+- (NSManagedObject *)orm_objectWhose:(NSString *)key is:(id)value inContext:(NSManagedObjectContext *)context
+{
+	NSFetchRequest *request = [[NSFetchRequest alloc] init];
+	[request setEntity:self];
+	[request setPredicate:[NSPredicate predicateWithFormat:@"%K == %@", key, value]];
+	[request setFetchLimit:1];
+	return [[context executeFetchRequest:request error:NULL] firstObject];
+}
+
+/* A new object's key, where it has none: a UUID's text, or one more than
+ * the greatest whole number there is, as a service makes one. */
+- (id)orm_newKey:(NSAttributeDescription *)key inContext:(NSManagedObjectContext *)context
+{
+	switch ([key attributeType]) {
+	case NSStringAttributeType:
+		return [[NSUUID UUID] UUIDString];
+	case NSUUIDAttributeType:
+		return [NSUUID UUID];
+	case NSInteger16AttributeType:
+	case NSInteger32AttributeType:
+	case NSInteger64AttributeType: {
+		NSFetchRequest *request = [[NSFetchRequest alloc] init];
+		[request setEntity:self];
+		[request setPredicate:[NSPredicate predicateWithFormat:@"%K != nil", [key name]]];
+		[request setSortDescriptors:@[ [NSSortDescriptor sortDescriptorWithKey:[key name] ascending:NO] ]];
+		[request setFetchLimit:1];
+		NSManagedObject *greatest = [[context executeFetchRequest:request error:NULL] firstObject];
+		return [NSNumber numberWithLongLong:[[greatest valueForKey:[key name]] longLongValue] + 1];
+	}
+	default:
+		return nil;
+	}
+}
+
+@end
+
+@implementation NSManagedObject (ORMForm)
+
+/* The object as it was, where its save was refused: one made, gone. One
+ * gone already (a new customer, with the new contact it cascades from) is
+ * left so: it is no longer the context's to change. */
+- (void)orm_putBackMade:(BOOL)made asWas:(NSDictionary *)before inContext:(NSManagedObjectContext *)context
+{
+	if ([self managedObjectContext] == nil || [self isDeleted]) {
+		return;
+	}
+	if (made) {
+		[context deleteObject:self];
+		/* Gone now, its relationships' other ends too, before anything else
+		 * is done with the context (a rollback). */
+		[context processPendingChanges];
+		return;
+	}
+	for (NSString *name in before) {
+		id value = [before objectForKey:name];
+		[self setValue:value == [NSNull null] ? nil : value forKey:name];
+	}
 }
 
 @end

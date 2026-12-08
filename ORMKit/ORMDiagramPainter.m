@@ -5,6 +5,39 @@
 #include <float.h>
 #include <math.h>
 
+@interface ORMConstraint (ORMDiagramPainter)
+- (NSString *)frequencyText;
+@end
+
+@interface ORMDiagram (ORMDiagramPainter)
+/* The elements of the shapes on every diagram of the model, seen more than
+ * once. */
+- (NSSet<NSString *> *)shadedElements;
+
+/* The roles of a constraint's sequence grouped by the fact type shape
+ * that shows them, and the point a dashed line goes to for each group. */
+- (NSArray<NSValue *> *)attachmentsOfSequence:(NSArray<ORMRole *> *)roles from:(NSPoint)from;
+@end
+
+@interface ORMObjectType (ORMDiagramPainter)
+- (NSString *)referenceModeLine;
+
+- (NSString *)nameLine;
+@end
+
+@interface ORMShape (ORMDiagramPainter)
+- (NSArray<ORMRole *> *)shownRoles;
+
+/* The outline an objectified fact type is drawn in. */
+- (NSRect)objectifiedOutline;
+
+/* What stands for the object type on the diagram: its shape, or the
+ * objectified fact type's outline. */
+- (NSRect)objectTypeRect;
+
+- (NSString *)phraseOfReading:(ORMReadingOrder *)order;
+@end
+
 /* A role box, in points: NORMA's 0.16 by 0.11 inches. */
 static const double ORMBoxWidth = 0.16 * 72.0;
 static const double ORMBoxHeight = 0.11 * 72.0;
@@ -58,14 +91,6 @@ ORMDiagramShadow(BOOL dark)
 	return dark ? DKColorMake(0.40, 0.40, 0.40, 1) : DKColorMake(0.70, 0.70, 0.70, 1);
 }
 
-DKFont *
-ORMDiagramFont(ORMDiagram *diagram, BOOL bold)
-{
-	double size = diagram.baseFontSize > 1 ? diagram.baseFontSize : 7.0;
-	NSString *name = [diagram.baseFontName length] > 0 ? diagram.baseFontName : nil;
-	return [DKFont fontWithName:name size:size bold:bold];
-}
-
 /* NORMA's rounding: a third of the shorter side, at most 9 points. */
 static DKPath *
 ORMRoundedPath(NSRect rect)
@@ -88,240 +113,13 @@ ORMRoundedPath(NSRect rect)
 
 #pragma mark Geometry
 
-static NSArray<ORMRole *> *
-ORMShownRoles(ORMShape *shape)
-{
-	NSMutableArray *roles = [NSMutableArray array];
-	for (ORMRole *role in shape.roleDisplayOrder) {
-		if (!role.player.isImplicitBooleanValue) {
-			[roles addObject:role];
-		}
-	}
-	return roles;
-}
-
-NSRect
-ORMRoleStrip(ORMShape *shape)
-{
-	NSUInteger count = MAX([ORMShownRoles(shape) count], (NSUInteger)1);
-	NSRect bounds = shape.bounds;
-	if (shape.orientation == ORMFactTypeHorizontal) {
-		double width = ORMBoxWidth * count;
-		return NSMakeRect(NSMidX(bounds) - width / 2, NSMidY(bounds) - ORMBoxHeight / 2, width, ORMBoxHeight);
-	}
-	double height = ORMBoxWidth * count;
-	return NSMakeRect(NSMidX(bounds) - ORMBoxHeight / 2, NSMidY(bounds) - height / 2, ORMBoxHeight, height);
-}
-
-NSArray<NSValue *> *
-ORMRoleBoxes(ORMShape *shape)
-{
-	NSArray *roles = ORMShownRoles(shape);
-	NSRect strip = ORMRoleStrip(shape);
-	NSMutableArray *boxes = [NSMutableArray array];
-	for (NSUInteger i = 0; i < [roles count]; i++) {
-		NSRect box = NSZeroRect;
-		switch (shape.orientation) {
-		case ORMFactTypeHorizontal:
-			box = NSMakeRect(NSMinX(strip) + i * ORMBoxWidth, NSMinY(strip), ORMBoxWidth, ORMBoxHeight);
-			break;
-		case ORMFactTypeVerticalRotatedRight:
-			box = NSMakeRect(NSMinX(strip), NSMinY(strip) + i * ORMBoxWidth, ORMBoxHeight, ORMBoxWidth);
-			break;
-		case ORMFactTypeVerticalRotatedLeft:
-			box = NSMakeRect(NSMinX(strip), NSMaxY(strip) - (i + 1) * ORMBoxWidth, ORMBoxHeight, ORMBoxWidth);
-			break;
-		}
-		[boxes addObject:[NSValue valueWithRect:box]];
-	}
-	return boxes;
-}
-
-NSRect
-ORMRoleBox(ORMShape *shape, ORMRole *role)
-{
-	NSArray *roles = ORMShownRoles(shape);
-	NSUInteger index = [roles indexOfObjectIdenticalTo:role];
-	if (index == NSNotFound) {
-		return NSZeroRect;
-	}
-	return [[ORMRoleBoxes(shape) objectAtIndex:index] rectValue];
-}
-
-/* The outline an objectified fact type is drawn in. */
-static NSRect
-ORMObjectifiedOutline(ORMShape *factTypeShape)
-{
-	return NSInsetRect(ORMRoleStrip(factTypeShape), -ORMObjectifiedPadding - 3, -ORMObjectifiedPadding);
-}
-
-/* What stands for the object type on the diagram: its shape, or the
- * objectified fact type's outline. */
-static NSRect
-ORMObjectTypeRect(ORMShape *shape)
-{
-	if (shape.kind == ORMShapeFactType) {
-		return ORMObjectifiedOutline(shape);
-	}
-	return shape.bounds;
-}
-
-ORMShape *
-ORMShapeOfObjectType(ORMDiagram *diagram, ORMObjectType *type, NSPoint near)
-{
-	if (type == nil) {
-		return nil;
-	}
-	NSMutableArray *candidates = [[diagram shapesForSubject:type.identifier] mutableCopy];
-	if (type.nestedFactType != nil) {
-		[candidates addObjectsFromArray:[diagram shapesForSubject:type.nestedFactType.identifier]];
-	}
-	ORMShape *best = nil;
-	double distance = DBL_MAX;
-	for (ORMShape *shape in candidates) {
-		if (shape.kind != ORMShapeObjectType && shape.kind != ORMShapeFactType) {
-			continue;
-		}
-		NSRect rect = ORMObjectTypeRect(shape);
-		double d = hypot(NSMidX(rect) - near.x, NSMidY(rect) - near.y);
-		if (d < distance) {
-			distance = d;
-			best = shape;
-		}
-	}
-	return best;
-}
-
-BOOL
-ORMRoleLine(ORMDiagram *diagram, ORMShape *factTypeShape, ORMRole *role, NSPoint *atRole, NSPoint *atPlayer)
-{
-	NSRect box = ORMRoleBox(factTypeShape, role);
-	if (NSIsEmptyRect(box)) {
-		return NO;
-	}
-	NSPoint center = NSMakePoint(NSMidX(box), NSMidY(box));
-	ORMShape *player = ORMShapeOfObjectType(diagram, role.player, center);
-	if (player == nil || player == factTypeShape) {
-		return NO;
-	}
-	NSRect target = ORMObjectTypeRect(player);
-	NSPoint targetCenter = NSMakePoint(NSMidX(target), NSMidY(target));
-	/* A binary's end roles leave from the strip's ends, as NORMA draws
-	 * them, when the player lies that way. */
-	NSRect strip = ORMRoleStrip(factTypeShape);
-	NSArray *roles = ORMShownRoles(factTypeShape);
-	NSPoint from = DKEdgePoint(box, targetCenter);
-	if (factTypeShape.orientation == ORMFactTypeHorizontal && [roles count] > 1) {
-		if ([roles firstObject] == role && targetCenter.x < NSMinX(strip)) {
-			from = NSMakePoint(NSMinX(box), NSMidY(box));
-		} else if ([roles lastObject] == role && targetCenter.x > NSMaxX(strip)) {
-			from = NSMakePoint(NSMaxX(box), NSMidY(box));
-		} else {
-			from = NSMakePoint(NSMidX(box), targetCenter.y < NSMidY(box) ? NSMinY(box) : NSMaxY(box));
-		}
-	}
-	*atRole = from;
-	*atPlayer = DKEdgePoint(target, from);
-	return YES;
-}
-
-NSPoint
-ORMRoleAttachment(ORMShape *factTypeShape, ORMRole *role, NSPoint from)
-{
-	NSRect box = ORMRoleBox(factTypeShape, role);
-	if (factTypeShape.orientation == ORMFactTypeHorizontal) {
-		return NSMakePoint(NSMidX(box), from.y < NSMidY(box) ? NSMinY(box) : NSMaxY(box));
-	}
-	return NSMakePoint(from.x < NSMidX(box) ? NSMinX(box) : NSMaxX(box), NSMidY(box));
-}
-
-static NSString *ORMReadingPhrase(ORMShape *factTypeShape, ORMReadingOrder *order);
-
-NSString *
-ORMReadingDisplayText(ORMShape *factTypeShape, ORMReadingOrder *order)
-{
-	NSString *phrase = ORMReadingPhrase(factTypeShape, order);
-	/* NORMA's marks after a derived fact type's reading: * derived, +
-	 * partly; doubled, stored. */
-	ORMDerivationRule *rule = order.factType.isDerived ? [order.factType derivationRule] : nil;
-	if (rule == nil || [phrase length] == 0) {
-		return phrase;
-	}
-	NSString *mark = rule.isPartial ? @"+" : @"*";
-	return [NSString stringWithFormat:@"%@ %@%@", phrase, mark, rule.isStored ? mark : @""];
-}
-
-static NSString *
-ORMReadingPhrase(ORMShape *factTypeShape, ORMReadingOrder *order)
-{
-	ORMReading *reading = [order.readings firstObject];
-	if (reading == nil) {
-		return @"";
-	}
-	NSArray *shown = ORMShownRoles(factTypeShape);
-	ORMReadingText *text = [reading parsedText];
-	if (text == nil) {
-		return reading.text;
-	}
-	/* A binary or unary reading in its boxes' order loses its
-	 * placeholders; one against them is marked so. */
-	BOOL simple = [shown count] <= 2;
-	/* The boxes as they are seen: down, on a fact type turned left, from
-	 * the bottom. Against them, a reading is marked: ◀ across, ▲ down. */
-	BOOL vertical = factTypeShape.orientation != ORMFactTypeHorizontal;
-	NSArray *seen = factTypeShape.orientation == ORMFactTypeVerticalRotatedLeft ? [[shown reverseObjectEnumerator] allObjects] : shown;
-	BOOL along = [order.roles isEqualToArray:seen];
-	BOOL against = [shown count] == 2 && [order.roles isEqualToArray:[[seen reverseObjectEnumerator] allObjects]];
-	if (simple && (along || against || [shown count] == 1)) {
-		NSString *phrase = [text expandWithNames:^NSString *(NSUInteger index, NSString *pre, NSString *post) {
-			(void)index;
-			return [NSString stringWithFormat:@"%@%@", pre ?: @"", post ?: @""];
-		}];
-		phrase = [phrase stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
-		return against ? [(vertical ? @"▲ " : @"◀ ") stringByAppendingString:phrase] : phrase;
-	}
-	NSString *phrase = [text expandWithNames:^NSString *(NSUInteger index, NSString *pre, NSString *post) {
-		(void)index;
-		return [NSString stringWithFormat:@"%@…%@", pre ?: @"", post ?: @""];
-	}];
-	return [phrase stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
-}
-
-static NSString *
-ORMReferenceModeLine(ORMObjectType *type)
-{
-	if (type.referenceMode == nil) {
-		return nil;
-	}
-	switch (type.referenceModeKind) {
-	case ORMReferenceModePopular:
-		return [NSString stringWithFormat:@"(.%@)", type.referenceMode];
-	case ORMReferenceModeUnitBased:
-		return [NSString stringWithFormat:@"(%@:)", type.referenceMode];
-	default:
-		return [NSString stringWithFormat:@"(%@)", type.referenceMode];
-	}
-}
-
-static NSString *
-ORMNameLine(ORMObjectType *type)
-{
-	NSMutableString *name = [NSMutableString stringWithString:type.name ?: @""];
-	if (type.isIndependent && type.kind != ORMObjectifiedType) {
-		[name appendString:@" !"];
-	}
-	if (type.isExternal) {
-		[name appendString:@" ^"];
-	}
-	return name;
-}
 
 NSSize
 ORMObjectTypeSizeOn(id<DKSurface> surface, ORMObjectType *type, ORMDiagram *diagram)
 {
-	DKFont *font = ORMDiagramFont(diagram, NO);
-	NSSize name = [surface sizeOfText:ORMNameLine(type) font:font];
-	NSString *mode = ORMReferenceModeLine(type);
+	DKFont *font = [diagram fontBold:NO];
+	NSSize name = [surface sizeOfText:[type nameLine] font:font];
+	NSString *mode = [type referenceModeLine];
 	NSSize modeSize = mode != nil ? [surface sizeOfText:mode font:font] : NSZeroSize;
 	double width = MAX(name.width, modeSize.width) + 12;
 	double height = name.height + modeSize.height + 8;
@@ -331,7 +129,7 @@ ORMObjectTypeSizeOn(id<DKSurface> surface, ORMObjectType *type, ORMDiagram *diag
 NSSize
 ORMReadingSizeOn(id<DKSurface> surface, NSString *text, ORMDiagram *diagram)
 {
-	NSSize size = [surface sizeOfText:text font:ORMDiagramFont(diagram, NO)];
+	NSSize size = [surface sizeOfText:text font:[diagram fontBold:NO]];
 	return NSMakeSize(ceil(size.width + 2), ceil(size.height));
 }
 
@@ -353,29 +151,6 @@ static void
 ORMDrawShadow(ORMPainting *p, DKPath *path)
 {
 	[p->surface fillPath:path color:ORMDiagramShadow(p->dark)];
-}
-
-/* The elements of the shapes on every diagram of the model, seen more than
- * once. */
-static NSSet<NSString *> *
-ORMShadedElements(ORMDiagram *diagram)
-{
-	NSArray *diagrams = diagram.model.diagrams ?: @[ diagram ];
-	NSCountedSet *seen = [NSCountedSet set];
-	for (ORMDiagram *each in diagrams) {
-		for (ORMShape *shape in each.shapes) {
-			if ((shape.kind == ORMShapeObjectType || shape.kind == ORMShapeFactType) && shape.subjectId != nil) {
-				[seen addObject:shape.subjectId];
-			}
-		}
-	}
-	NSMutableSet *shaded = [NSMutableSet set];
-	for (NSString *subject in seen) {
-		if ([seen countForObject:subject] > 1) {
-			[shaded addObject:subject];
-		}
-	}
-	return shaded;
 }
 
 static void
@@ -414,10 +189,10 @@ ORMDrawObjectType(ORMPainting *p, ORMShape *shape)
 	}
 	[p->surface fillPath:outline color:ORMDiagramPaper(p->dark)];
 	ORMStroke(p, outline, ORMDiagramObjectType(p->dark), 1.0, type.kind == ORMValueType ? DKStrokeDashed : DKStrokeSolid);
-	DKFont *font = ORMDiagramFont(shape.diagram, NO);
+	DKFont *font = [shape.diagram fontBold:NO];
 	DKColor ink = ORMDiagramInk(p->dark);
-	NSString *name = ORMNameLine(type);
-	NSString *mode = ORMReferenceModeLine(type);
+	NSString *name = [type nameLine];
+	NSString *mode = [type referenceModeLine];
 	if (mode == nil) {
 		ORMDrawCentered(p, name, rect, font, ink);
 	} else {
@@ -442,8 +217,8 @@ ORMDrawObjectType(ORMPainting *p, ORMShape *shape)
 static void
 ORMDrawUniquenessBar(ORMPainting *p, ORMShape *shape, ORMConstraint *constraint, NSUInteger level, BOOL selected)
 {
-	NSArray *roles = ORMShownRoles(shape);
-	NSArray *boxes = ORMRoleBoxes(shape);
+	NSArray *roles = [shape shownRoles];
+	NSArray *boxes = [shape roleBoxes];
 	NSSet *covered = [NSSet setWithArray:[constraint allRoles]];
 	NSInteger first = -1;
 	NSInteger last = -1;
@@ -507,8 +282,8 @@ ORMDrawFactType(ORMPainting *p, ORMShape *shape)
 	}
 	ORMDrawingState *state = p->state;
 	ORMDiagram *diagram = shape.diagram;
-	NSArray *roles = ORMShownRoles(shape);
-	NSArray *boxes = ORMRoleBoxes(shape);
+	NSArray *roles = [shape shownRoles];
+	NSArray *boxes = [shape roleBoxes];
 	DKColor ink = ORMDiagramInk(p->dark);
 	DKColor paper = ORMDiagramPaper(p->dark);
 
@@ -516,7 +291,7 @@ ORMDrawFactType(ORMPainting *p, ORMShape *shape)
 	for (ORMRole *role in roles) {
 		NSPoint atRole;
 		NSPoint atPlayer;
-		if (!ORMRoleLine(diagram, shape, role, &atRole, &atPlayer)) {
+		if (![diagram lineFrom:shape role:role atRole:&atRole atPlayer:&atPlayer]) {
 			continue;
 		}
 		ORMStroke(p, [DKPath pathWithLineFrom:atRole to:atPlayer], ink, 0.75, DKStrokeSolid);
@@ -535,11 +310,11 @@ ORMDrawFactType(ORMPainting *p, ORMShape *shape)
 	}
 
 	if (fact.objectifyingType != nil) {
-		NSRect outline = ORMObjectifiedOutline(shape);
+		NSRect outline = [shape objectifiedOutline];
 		DKPath *path = ORMRoundedPath(outline);
 		[p->surface fillPath:path color:paper];
 		ORMStroke(p, path, ORMDiagramObjectType(p->dark), 1.0, DKStrokeSolid);
-		DKFont *font = ORMDiagramFont(diagram, NO);
+		DKFont *font = [diagram fontBold:NO];
 		NSString *name = [NSString stringWithFormat:@"\"%@\"", fact.objectifyingType.name];
 		NSSize size = [p->surface sizeOfText:name font:font];
 		BOOL hasLabelShape = NO;
@@ -610,8 +385,8 @@ ORMDrawFactType(ORMPainting *p, ORMShape *shape)
 	}
 
 	if ([state showsSelected:shape.identifier]) {
-		ORMDrawSelection(p, fact.objectifyingType != nil ? ORMObjectifiedOutline(shape)
-		                                                  : NSInsetRect(ORMRoleStrip(shape), -3, -3),
+		ORMDrawSelection(p, fact.objectifyingType != nil ? [shape objectifiedOutline]
+		                                                  : NSInsetRect([shape roleStrip], -3, -3),
 		                 fact.objectifyingType != nil);
 	}
 }
@@ -624,53 +399,13 @@ ORMDrawReading(ORMPainting *p, ORMShape *shape)
 	if (order == nil || factTypeShape == nil) {
 		return;
 	}
-	NSString *text = ORMReadingDisplayText(factTypeShape, order);
-	DKFont *font = ORMDiagramFont(shape.diagram, NO);
+	NSString *text = [factTypeShape displayTextOfReading:order];
+	DKFont *font = [shape.diagram fontBold:NO];
 	[p->surface drawText:text at:shape.bounds.origin font:font color:ORMDiagramInk(p->dark) centered:NO];
 	if ([p->state showsSelected:shape.identifier]) {
 		NSSize size = [p->surface sizeOfText:text font:font];
 		ORMDrawSelection(p, NSMakeRect(NSMinX(shape.bounds), NSMinY(shape.bounds), size.width, size.height), NO);
 	}
-}
-
-/* The roles of a constraint's sequence grouped by the fact type shape
- * that shows them, and the point a dashed line goes to for each group. */
-static NSArray<NSValue *> *
-ORMSequenceAttachments(ORMDiagram *diagram, NSArray<ORMRole *> *roles, NSPoint from)
-{
-	NSMutableArray *points = [NSMutableArray array];
-	NSMutableArray *facts = [NSMutableArray array];
-	for (ORMRole *role in roles) {
-		if (role.factType != nil && [facts indexOfObjectIdenticalTo:role.factType] == NSNotFound) {
-			[facts addObject:role.factType];
-		}
-	}
-	for (ORMFactType *fact in facts) {
-		ORMShape *shape = nil;
-		double distance = DBL_MAX;
-		for (ORMShape *candidate in [diagram shapesForSubject:fact.identifier]) {
-			double d = hypot(NSMidX(candidate.bounds) - from.x, NSMidY(candidate.bounds) - from.y);
-			if (candidate.kind == ORMShapeFactType && d < distance) {
-				distance = d;
-				shape = candidate;
-			}
-		}
-		if (shape == nil) {
-			continue;
-		}
-		NSRect span = NSZeroRect;
-		for (ORMRole *role in roles) {
-			if (role.factType == fact) {
-				NSRect box = ORMRoleBox(shape, role);
-				span = NSIsEmptyRect(span) ? box : NSUnionRect(span, box);
-			}
-		}
-		if (NSIsEmptyRect(span)) {
-			continue;
-		}
-		[points addObject:[NSValue valueWithPoint:DKEdgePoint(span, from)]];
-	}
-	return points;
 }
 
 static NSString *
@@ -688,22 +423,6 @@ ORMRingAbbreviation(ORMRingType type)
 		}
 	}
 	return [names componentsJoinedByString:@","];
-}
-
-static NSString *
-ORMFrequencyText(ORMConstraint *constraint)
-{
-	if (constraint.maxFrequency == constraint.minFrequency) {
-		return [NSString stringWithFormat:@"%lu", (unsigned long)constraint.minFrequency];
-	}
-	if (constraint.maxFrequency == 0) {
-		return [NSString stringWithFormat:@"≥%lu", (unsigned long)constraint.minFrequency];
-	}
-	if (constraint.minFrequency <= 1) {
-		return [NSString stringWithFormat:@"≤%lu", (unsigned long)constraint.maxFrequency];
-	}
-	return [NSString stringWithFormat:@"%lu..%lu", (unsigned long)constraint.minFrequency,
-	        (unsigned long)constraint.maxFrequency];
 }
 
 /* NORMA's arrowhead, its size given: smaller than DiagramKit's
@@ -742,7 +461,7 @@ ORMDrawConstraintShape(ORMPainting *p, ORMShape *shape)
 	 * in an arrow. */
 	for (NSUInteger s = 0; s < [constraint.roleSequences count]; s++) {
 		ORMRoleSequence *sequence = [constraint.roleSequences objectAtIndex:s];
-		for (NSValue *value in ORMSequenceAttachments(diagram, sequence.roles, center)) {
+		for (NSValue *value in [diagram attachmentsOfSequence:sequence.roles from:center]) {
 			NSPoint end = [value pointValue];
 			NSPoint start = DKEdgePoint(rect, end);
 			ORMStroke(p, [DKPath pathWithLineFrom:start to:end], color, 0.75, DKStrokeDashed);
@@ -799,7 +518,7 @@ ORMDrawConstraintShape(ORMPainting *p, ORMShape *shape)
 		                [DKFont fontWithName:nil size:MAX(NSHeight(rect) * 0.32, 4) bold:NO], color);
 		break;
 	case ORMFrequencyConstraint:
-		ORMDrawCentered(p, ORMFrequencyText(constraint), rect, ORMDiagramFont(diagram, NO), color);
+		ORMDrawCentered(p, [constraint frequencyText], rect, [diagram fontBold:NO], color);
 		break;
 	case ORMValueComparisonConstraint: {
 		NSDictionary *operators = @{ @"Equal": @"=", @"NotEqual": @"≠", @"LessThan": @"<",
@@ -838,11 +557,11 @@ ORMDrawSubtypeLinks(ORMPainting *p, ORMDiagram *diagram)
 				if (each.kind != ORMShapeObjectType) {
 					continue;
 				}
-				ORMShape *nearest = ORMShapeOfObjectType(diagram, sup, [each center]);
+				ORMShape *nearest = [diagram shapeOfObjectType:sup near:[each center]];
 				if (nearest == nil) {
 					continue;
 				}
-				NSRect rect = ORMObjectTypeRect(nearest);
+				NSRect rect = [nearest objectTypeRect];
 				double d = hypot(NSMidX(rect) - [each center].x, NSMidY(rect) - [each center].y);
 				if (d < distance) {
 					distance = d;
@@ -853,7 +572,7 @@ ORMDrawSubtypeLinks(ORMPainting *p, ORMDiagram *diagram)
 			if (target == nil) {
 				continue;
 			}
-			NSRect to = ORMObjectTypeRect(target);
+			NSRect to = [target objectTypeRect];
 			NSPoint end = DKEdgePoint(to, [from center]);
 			NSPoint start = DKEdgePoint(from.bounds, NSMakePoint(NSMidX(to), NSMidY(to)));
 			DKColor color = ORMDiagramConstraint(ORMAlethic, p->dark);
@@ -894,7 +613,7 @@ ORMDrawNote(ORMPainting *p, ORMShape *shape)
 	DKColor fill = DKColorMake(paper.r * 0.94 + 0.06, paper.g * 0.94 + 0.06 * 0.85, paper.b * 0.94, 1);
 	[p->surface fillPath:path color:fill];
 	ORMStroke(p, path, ink, 0.6, DKStrokeSolid);
-	[p->surface drawText:note.text inRect:NSInsetRect(rect, 2, 1) font:ORMDiagramFont(diagram, NO)
+	[p->surface drawText:note.text inRect:NSInsetRect(rect, 2, 1) font:[diagram fontBold:NO]
 	               color:ink];
 	if ([p->state showsSelected:shape.identifier]) {
 		ORMDrawSelection(p, rect, NO);
@@ -904,7 +623,7 @@ ORMDrawNote(ORMPainting *p, ORMShape *shape)
 static void
 ORMDrawTextShape(ORMPainting *p, ORMShape *shape, NSString *text)
 {
-	DKFont *font = ORMDiagramFont(shape.diagram, NO);
+	DKFont *font = [shape.diagram fontBold:NO];
 	[p->surface drawText:text at:shape.bounds.origin font:font color:ORMDiagramConstraint(ORMAlethic, p->dark)
 	            centered:NO];
 	if ([p->state showsSelected:shape.identifier]) {
@@ -947,27 +666,92 @@ ORMDrawRelative(ORMPainting *p, ORMShape *shape)
 
 #pragma mark The diagram
 
-void
-ORMPaintDiagram(ORMDiagram *diagram, id<DKSurface> surface, ORMDrawingState *state)
+@implementation ORMDiagram (ORMDrawing)
+
+- (DKFont *)fontBold:(BOOL)bold
+{
+	double size = self.baseFontSize > 1 ? self.baseFontSize : 7.0;
+	NSString *name = [self.baseFontName length] > 0 ? self.baseFontName : nil;
+	return [DKFont fontWithName:name size:size bold:bold];
+}
+
+- (ORMShape *)shapeOfObjectType:(ORMObjectType *)type near:(NSPoint)near
+{
+	if (type == nil) {
+		return nil;
+	}
+	NSMutableArray *candidates = [[self shapesForSubject:type.identifier] mutableCopy];
+	if (type.nestedFactType != nil) {
+		[candidates addObjectsFromArray:[self shapesForSubject:type.nestedFactType.identifier]];
+	}
+	ORMShape *best = nil;
+	double distance = DBL_MAX;
+	for (ORMShape *shape in candidates) {
+		if (shape.kind != ORMShapeObjectType && shape.kind != ORMShapeFactType) {
+			continue;
+		}
+		NSRect rect = [shape objectTypeRect];
+		double d = hypot(NSMidX(rect) - near.x, NSMidY(rect) - near.y);
+		if (d < distance) {
+			distance = d;
+			best = shape;
+		}
+	}
+	return best;
+}
+
+- (BOOL)lineFrom:(ORMShape *)factTypeShape role:(ORMRole *)role atRole:(NSPoint *)atRole atPlayer:(NSPoint *)atPlayer
+{
+	NSRect box = [factTypeShape boxOfRole:role];
+	if (NSIsEmptyRect(box)) {
+		return NO;
+	}
+	NSPoint center = NSMakePoint(NSMidX(box), NSMidY(box));
+	ORMShape *player = [self shapeOfObjectType:role.player near:center];
+	if (player == nil || player == factTypeShape) {
+		return NO;
+	}
+	NSRect target = [player objectTypeRect];
+	NSPoint targetCenter = NSMakePoint(NSMidX(target), NSMidY(target));
+	/* A binary's end roles leave from the strip's ends, as NORMA draws
+	 * them, when the player lies that way. */
+	NSRect strip = [factTypeShape roleStrip];
+	NSArray *roles = [factTypeShape shownRoles];
+	NSPoint from = DKEdgePoint(box, targetCenter);
+	if (factTypeShape.orientation == ORMFactTypeHorizontal && [roles count] > 1) {
+		if ([roles firstObject] == role && targetCenter.x < NSMinX(strip)) {
+			from = NSMakePoint(NSMinX(box), NSMidY(box));
+		} else if ([roles lastObject] == role && targetCenter.x > NSMaxX(strip)) {
+			from = NSMakePoint(NSMaxX(box), NSMidY(box));
+		} else {
+			from = NSMakePoint(NSMidX(box), targetCenter.y < NSMidY(box) ? NSMinY(box) : NSMaxY(box));
+		}
+	}
+	*atRole = from;
+	*atPlayer = DKEdgePoint(target, from);
+	return YES;
+}
+
+- (void)paintOn:(id<DKSurface>)surface state:(ORMDrawingState *)state
 {
 	ORMDrawingState *drawing = state ?: [[ORMDrawingState alloc] init];
-	NSSet *shaded = ORMShadedElements(diagram);
+	NSSet *shaded = [self shadedElements];
 	ORMPainting painting = { surface, drawing, drawing.dark, shaded };
 	ORMPainting *p = &painting;
-	ORMDrawSubtypeLinks(p, diagram);
+	ORMDrawSubtypeLinks(p, self);
 	/* Fact types (with their lines) under object types, constraints and
 	 * notes over both. */
-	for (ORMShape *shape in diagram.shapes) {
+	for (ORMShape *shape in self.shapes) {
 		if (shape.kind == ORMShapeFactType) {
 			ORMDrawFactType(p, shape);
 		}
 	}
-	for (ORMShape *shape in diagram.shapes) {
+	for (ORMShape *shape in self.shapes) {
 		if (shape.kind == ORMShapeObjectType) {
 			ORMDrawObjectType(p, shape);
 		}
 	}
-	for (ORMShape *shape in diagram.shapes) {
+	for (ORMShape *shape in self.shapes) {
 		switch (shape.kind) {
 		case ORMShapeExternalConstraint:
 		case ORMShapeFrequencyConstraint:
@@ -982,14 +766,14 @@ ORMPaintDiagram(ORMDiagram *diagram, id<DKSurface> surface, ORMDrawingState *sta
 			break;
 		}
 	}
-	for (ORMShape *shape in diagram.shapes) {
+	for (ORMShape *shape in self.shapes) {
 		for (ORMShape *child in shape.relativeShapes) {
 			ORMDrawRelative(p, child);
 		}
 	}
 	/* A value type's possible values, when the diagram has no shape of its
 	 * own for them. */
-	for (ORMShape *shape in diagram.shapes) {
+	for (ORMShape *shape in self.shapes) {
 		ORMObjectType *type = shape.objectType;
 		if (type.valueConstraint == nil || type.kind != ORMValueType) {
 			continue;
@@ -999,7 +783,7 @@ ORMPaintDiagram(ORMDiagram *diagram, id<DKSurface> surface, ORMDrawingState *sta
 			shown = shown || child.kind == ORMShapeValueConstraint;
 		}
 		if (!shown) {
-			DKFont *font = ORMDiagramFont(diagram, NO);
+			DKFont *font = [self fontBold:NO];
 			NSString *text = [type.valueConstraint displayText];
 			NSSize size = [surface sizeOfText:text font:font];
 			[surface drawText:text at:NSMakePoint(NSMaxX(shape.bounds), NSMinY(shape.bounds) - size.height) font:font
@@ -1009,17 +793,16 @@ ORMPaintDiagram(ORMDiagram *diagram, id<DKSurface> surface, ORMDrawingState *sta
 	}
 }
 
-NSRect
-ORMPaintedBounds(ORMDiagram *diagram, id<DKSurface> surface)
+- (NSRect)paintedBoundsOn:(id<DKSurface>)surface
 {
-	NSRect bounds = [diagram extent];
-	for (ORMShape *shape in diagram.shapes) {
+	NSRect bounds = [self extent];
+	for (ORMShape *shape in self.shapes) {
 		if (shape.kind == ORMShapeFactType && shape.factType.objectifyingType != nil) {
-			bounds = NSUnionRect(bounds, NSInsetRect(ORMObjectifiedOutline(shape), 0, -14));
+			bounds = NSUnionRect(bounds, NSInsetRect([shape objectifiedOutline], 0, -14));
 		}
 		for (ORMShape *child in shape.relativeShapes) {
 			if (child.kind == ORMShapeReading && [child.subject isKindOfClass:[ORMReadingOrder class]]) {
-				NSSize size = ORMReadingSizeOn(surface, ORMReadingDisplayText(shape, child.subject), diagram);
+				NSSize size = ORMReadingSizeOn(surface, [shape displayTextOfReading:child.subject], self);
 				bounds = NSUnionRect(bounds, NSMakeRect(NSMinX(child.bounds), NSMinY(child.bounds), size.width,
 				                                        size.height));
 			}
@@ -1028,17 +811,270 @@ ORMPaintedBounds(ORMDiagram *diagram, id<DKSurface> surface)
 	return NSInsetRect(bounds, -12, -12);
 }
 
-NSString *
-ORMSVGOfDiagram(ORMDiagram *diagram, BOOL dark)
+- (NSString *)SVGDark:(BOOL)dark
 {
 	/* The bounds measured as the SVG sets text, then the drawing. */
-	NSRect bounds = ORMPaintedBounds(diagram, [[DKSVGSurface alloc] init]);
+	NSRect bounds = [self paintedBoundsOn:[[DKSVGSurface alloc] init]];
 	DKSVGSurface *surface = [[DKSVGSurface alloc] initWithBounds:bounds];
-	surface.title = diagram.name;
+	surface.title = self.name;
 	surface.background = ORMDiagramPaper(dark);
 	ORMDrawingState *state = [[ORMDrawingState alloc] init];
 	state.forPrinting = YES;
 	state.dark = dark;
-	ORMPaintDiagram(diagram, surface, state);
+	[self paintOn:surface state:state];
 	return [surface SVGString];
 }
+
+@end
+
+@implementation ORMShape (ORMDiagramPainter)
+
+- (NSArray<ORMRole *> *)shownRoles
+{
+	NSMutableArray *roles = [NSMutableArray array];
+	for (ORMRole *role in self.roleDisplayOrder) {
+		if (!role.player.isImplicitBooleanValue) {
+			[roles addObject:role];
+		}
+	}
+	return roles;
+}
+
+/* The outline an objectified fact type is drawn in. */
+- (NSRect)objectifiedOutline
+{
+	return NSInsetRect([self roleStrip], -ORMObjectifiedPadding - 3, -ORMObjectifiedPadding);
+}
+
+/* What stands for the object type on the diagram: its shape, or the
+ * objectified fact type's outline. */
+- (NSRect)objectTypeRect
+{
+	if (self.kind == ORMShapeFactType) {
+		return [self objectifiedOutline];
+	}
+	return self.bounds;
+}
+
+- (NSString *)phraseOfReading:(ORMReadingOrder *)order
+{
+	ORMReading *reading = [order.readings firstObject];
+	if (reading == nil) {
+		return @"";
+	}
+	NSArray *shown = [self shownRoles];
+	ORMReadingText *text = [reading parsedText];
+	if (text == nil) {
+		return reading.text;
+	}
+	/* A binary or unary reading in its boxes' order loses its
+	 * placeholders; one against them is marked so. */
+	BOOL simple = [shown count] <= 2;
+	/* The boxes as they are seen: down, on a fact type turned left, from
+	 * the bottom. Against them, a reading is marked: ◀ across, ▲ down. */
+	BOOL vertical = self.orientation != ORMFactTypeHorizontal;
+	NSArray *seen = self.orientation == ORMFactTypeVerticalRotatedLeft ? [[shown reverseObjectEnumerator] allObjects] : shown;
+	BOOL along = [order.roles isEqualToArray:seen];
+	BOOL against = [shown count] == 2 && [order.roles isEqualToArray:[[seen reverseObjectEnumerator] allObjects]];
+	if (simple && (along || against || [shown count] == 1)) {
+		NSString *phrase = [text expandWithNames:^NSString *(NSUInteger index, NSString *pre, NSString *post) {
+			(void)index;
+			return [NSString stringWithFormat:@"%@%@", pre ?: @"", post ?: @""];
+		}];
+		phrase = [phrase stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
+		return against ? [(vertical ? @"▲ " : @"◀ ") stringByAppendingString:phrase] : phrase;
+	}
+	NSString *phrase = [text expandWithNames:^NSString *(NSUInteger index, NSString *pre, NSString *post) {
+		(void)index;
+		return [NSString stringWithFormat:@"%@…%@", pre ?: @"", post ?: @""];
+	}];
+	return [phrase stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
+}
+
+@end
+
+@implementation ORMShape (ORMDrawing)
+
+- (NSRect)roleStrip
+{
+	NSUInteger count = MAX([[self shownRoles] count], (NSUInteger)1);
+	NSRect bounds = self.bounds;
+	if (self.orientation == ORMFactTypeHorizontal) {
+		double width = ORMBoxWidth * count;
+		return NSMakeRect(NSMidX(bounds) - width / 2, NSMidY(bounds) - ORMBoxHeight / 2, width, ORMBoxHeight);
+	}
+	double height = ORMBoxWidth * count;
+	return NSMakeRect(NSMidX(bounds) - ORMBoxHeight / 2, NSMidY(bounds) - height / 2, ORMBoxHeight, height);
+}
+
+- (NSArray<NSValue *> *)roleBoxes
+{
+	NSArray *roles = [self shownRoles];
+	NSRect strip = [self roleStrip];
+	NSMutableArray *boxes = [NSMutableArray array];
+	for (NSUInteger i = 0; i < [roles count]; i++) {
+		NSRect box = NSZeroRect;
+		switch (self.orientation) {
+		case ORMFactTypeHorizontal:
+			box = NSMakeRect(NSMinX(strip) + i * ORMBoxWidth, NSMinY(strip), ORMBoxWidth, ORMBoxHeight);
+			break;
+		case ORMFactTypeVerticalRotatedRight:
+			box = NSMakeRect(NSMinX(strip), NSMinY(strip) + i * ORMBoxWidth, ORMBoxHeight, ORMBoxWidth);
+			break;
+		case ORMFactTypeVerticalRotatedLeft:
+			box = NSMakeRect(NSMinX(strip), NSMaxY(strip) - (i + 1) * ORMBoxWidth, ORMBoxHeight, ORMBoxWidth);
+			break;
+		}
+		[boxes addObject:[NSValue valueWithRect:box]];
+	}
+	return boxes;
+}
+
+- (NSRect)boxOfRole:(ORMRole *)role
+{
+	NSArray *roles = [self shownRoles];
+	NSUInteger index = [roles indexOfObjectIdenticalTo:role];
+	if (index == NSNotFound) {
+		return NSZeroRect;
+	}
+	return [[[self roleBoxes] objectAtIndex:index] rectValue];
+}
+
+- (NSPoint)attachmentOfRole:(ORMRole *)role from:(NSPoint)from
+{
+	NSRect box = [self boxOfRole:role];
+	if (self.orientation == ORMFactTypeHorizontal) {
+		return NSMakePoint(NSMidX(box), from.y < NSMidY(box) ? NSMinY(box) : NSMaxY(box));
+	}
+	return NSMakePoint(from.x < NSMidX(box) ? NSMinX(box) : NSMaxX(box), NSMidY(box));
+}
+
+- (NSString *)displayTextOfReading:(ORMReadingOrder *)order
+{
+	NSString *phrase = [self phraseOfReading:order];
+	/* NORMA's marks after a derived fact type's reading: * derived, +
+	 * partly; doubled, stored. */
+	ORMDerivationRule *rule = order.factType.isDerived ? [order.factType derivationRule] : nil;
+	if (rule == nil || [phrase length] == 0) {
+		return phrase;
+	}
+	NSString *mark = rule.isPartial ? @"+" : @"*";
+	return [NSString stringWithFormat:@"%@ %@%@", phrase, mark, rule.isStored ? mark : @""];
+}
+
+@end
+
+@implementation ORMObjectType (ORMDiagramPainter)
+
+- (NSString *)referenceModeLine
+{
+	if (self.referenceMode == nil) {
+		return nil;
+	}
+	switch (self.referenceModeKind) {
+	case ORMReferenceModePopular:
+		return [NSString stringWithFormat:@"(.%@)", self.referenceMode];
+	case ORMReferenceModeUnitBased:
+		return [NSString stringWithFormat:@"(%@:)", self.referenceMode];
+	default:
+		return [NSString stringWithFormat:@"(%@)", self.referenceMode];
+	}
+}
+
+- (NSString *)nameLine
+{
+	NSMutableString *name = [NSMutableString stringWithString:self.name ?: @""];
+	if (self.isIndependent && self.kind != ORMObjectifiedType) {
+		[name appendString:@" !"];
+	}
+	if (self.isExternal) {
+		[name appendString:@" ^"];
+	}
+	return name;
+}
+
+@end
+
+@implementation ORMDiagram (ORMDiagramPainter)
+
+/* The elements of the shapes on every diagram of the model, seen more than
+ * once. */
+- (NSSet<NSString *> *)shadedElements
+{
+	NSArray *diagrams = self.model.diagrams ?: @[ self ];
+	NSCountedSet *seen = [NSCountedSet set];
+	for (ORMDiagram *each in diagrams) {
+		for (ORMShape *shape in each.shapes) {
+			if ((shape.kind == ORMShapeObjectType || shape.kind == ORMShapeFactType) && shape.subjectId != nil) {
+				[seen addObject:shape.subjectId];
+			}
+		}
+	}
+	NSMutableSet *shaded = [NSMutableSet set];
+	for (NSString *subject in seen) {
+		if ([seen countForObject:subject] > 1) {
+			[shaded addObject:subject];
+		}
+	}
+	return shaded;
+}
+
+/* The roles of a constraint's sequence grouped by the fact type shape
+ * that shows them, and the point a dashed line goes to for each group. */
+- (NSArray<NSValue *> *)attachmentsOfSequence:(NSArray<ORMRole *> *)roles from:(NSPoint)from
+{
+	NSMutableArray *points = [NSMutableArray array];
+	NSMutableArray *facts = [NSMutableArray array];
+	for (ORMRole *role in roles) {
+		if (role.factType != nil && [facts indexOfObjectIdenticalTo:role.factType] == NSNotFound) {
+			[facts addObject:role.factType];
+		}
+	}
+	for (ORMFactType *fact in facts) {
+		ORMShape *shape = nil;
+		double distance = DBL_MAX;
+		for (ORMShape *candidate in [self shapesForSubject:fact.identifier]) {
+			double d = hypot(NSMidX(candidate.bounds) - from.x, NSMidY(candidate.bounds) - from.y);
+			if (candidate.kind == ORMShapeFactType && d < distance) {
+				distance = d;
+				shape = candidate;
+			}
+		}
+		if (shape == nil) {
+			continue;
+		}
+		NSRect span = NSZeroRect;
+		for (ORMRole *role in roles) {
+			if (role.factType == fact) {
+				NSRect box = [shape boxOfRole:role];
+				span = NSIsEmptyRect(span) ? box : NSUnionRect(span, box);
+			}
+		}
+		if (NSIsEmptyRect(span)) {
+			continue;
+		}
+		[points addObject:[NSValue valueWithPoint:DKEdgePoint(span, from)]];
+	}
+	return points;
+}
+
+@end
+
+@implementation ORMConstraint (ORMDiagramPainter)
+
+- (NSString *)frequencyText
+{
+	if (self.maxFrequency == self.minFrequency) {
+		return [NSString stringWithFormat:@"%lu", (unsigned long)self.minFrequency];
+	}
+	if (self.maxFrequency == 0) {
+		return [NSString stringWithFormat:@"≥%lu", (unsigned long)self.minFrequency];
+	}
+	if (self.minFrequency <= 1) {
+		return [NSString stringWithFormat:@"≤%lu", (unsigned long)self.maxFrequency];
+	}
+	return [NSString stringWithFormat:@"%lu..%lu", (unsigned long)self.minFrequency,
+	        (unsigned long)self.maxFrequency];
+}
+
+@end

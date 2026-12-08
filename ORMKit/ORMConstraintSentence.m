@@ -6,6 +6,14 @@
 #import "ORMReadingText.h"
 #import "ORMXML.h"
 
+@interface ORMObjectType (ORMConstraintSentence)
+/* The names the player may go by in a sentence: its family's
+ * (ORMObjectType's familyNames); "?" for a placeholder of no player. A
+ * sibling's ("that Driver" for a Witness's role, both Persons) is only for
+ * one named before (ORMSiblingNamed). */
+- (NSArray<NSString *> *)sentenceNames;
+@end
+
 /* The quantifiers the verbalizer puts before a name, tried in this order:
  * '#' is a number, a space one space; letters in any case. */
 static const char *const ORMQuantifiers[] = {
@@ -538,16 +546,6 @@ ORMHasPrefix(NSString *text, NSString *prefix)
 
 #pragma mark Clauses
 
-/* The names the player may go by in a sentence: its family's
- * (ORMObjectType's familyNames); "?" for a placeholder of no player. A
- * sibling's ("that Driver" for a Witness's role, both Persons) is only for
- * one named before (ORMSiblingNamed). */
-static NSArray<NSString *> *
-ORMNamesOf(ORMObjectType *player)
-{
-	return [player.familyNames count] > 0 ? player.familyNames : @[ @"?" ];
-}
-
 /* A reading's atoms: each placeholder an optionally quantified,
  * optionally numbered name, the first left out when omit is set; nil for
  * one that cannot be matched so. */
@@ -597,7 +595,7 @@ ORMNamesOf(ORMObjectType *player)
 	for (NSUInteger i = 0; i < parts; i++) {
 		ORMReadingPart *part = [reading.parts objectAtIndex:i];
 		ORMRole *role = part.roleIndex < [roles count] ? [roles objectAtIndex:part.roleIndex] : nil;
-		NSArray *each = ORMNamesOf(role.player);
+		NSArray *each = [role.player sentenceNames] ?: @[ @"?" ];
 		sets[i].count = [each count];
 		sets[i].names = calloc([each count], sizeof(unichar *));
 		sets[i].lengths = calloc([each count], sizeof(NSUInteger));
@@ -2087,6 +2085,19 @@ ORMFrequencyBounds(NSString *quantifier, NSUInteger *min, NSUInteger *max)
 		/* What was made before the failure stays undoable as the step. */
 	}
 	return [made count] > 0 ? made : (failure == nil ? @[] : nil);
+}
+
+@end
+
+@implementation ORMObjectType (ORMConstraintSentence)
+
+/* The names the player may go by in a sentence: its family's
+ * (ORMObjectType's familyNames); "?" for a placeholder of no player. A
+ * sibling's ("that Driver" for a Witness's role, both Persons) is only for
+ * one named before (ORMSiblingNamed). */
+- (NSArray<NSString *> *)sentenceNames
+{
+	return [self.familyNames count] > 0 ? self.familyNames : @[ @"?" ];
 }
 
 @end

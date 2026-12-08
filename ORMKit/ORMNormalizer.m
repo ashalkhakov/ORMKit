@@ -278,58 +278,6 @@ ORMExpandedData(NSXMLDocument *document, NSString *text, NSUInteger arity)
 	return rules;
 }
 
-/* NORMA's implied disjunctive mandatory constraints: every instance of
- * an object type that is not independent plays some role. Roles opposite
- * its preferred identifier's roles (a link fact type's proxy stands for
- * the objectified role) and roles of fully derived fact types say nothing
- * of that. An object type that has a mandatory role (alone or in an
- * inclusive-or) among the others needs nothing more; one that has none
- * has an implied inclusive-or over them, its subtypes' roles too. Kept
- * as NORMA keeps them, one per object type, pointing at it with
- * ImpliedByObjectType. */
-/* The roles each object type's implied inclusive-or covers, by the
- * type's id: only the types that need one. */
-NSDictionary<NSString *, NSArray<NSString *> *> *
-ORMImpliedMandatoryRoles(ORMModel *model)
-{
-	NSMutableDictionary *needed = [NSMutableDictionary dictionary];
-	for (ORMObjectType *type in model.objectTypes) {
-		NSArray *roles = ORMImpliedMandatoryRolesOf(type);
-		if (roles != nil) {
-			[needed setObject:roles forKey:type.identifier];
-		}
-	}
-	return needed;
-}
-
-NSArray<NSString *> *
-ORMImpliedMandatoryRolesOf(ORMObjectType *type)
-{
-	NSArray *identifierRoles = [type.preferredIdentifier allRoles] ?: @[];
-	NSMutableArray *roles = [NSMutableArray array];
-	BOOL mandatory = NO;
-	for (ORMRole *role in type.playedRoles) {
-		if (role.proxiedRole != nil) {
-			continue;
-		}
-		ORMRole *opposite = [role oppositeRole];
-		ORMRole *identifying = opposite.proxiedRole ?: opposite;
-		ORMDerivationRule *derivation = [role.factType derivationRule];
-		if ((identifying != nil && [identifierRoles containsObject:identifying])
-		    || (derivation != nil && !derivation.isPartial)) {
-			continue;
-		}
-		for (ORMConstraint *constraint in role.constraints) {
-			if (constraint.kind == ORMMandatoryConstraint && !constraint.isImplied && constraint.modality == ORMAlethic) {
-				mandatory = YES;
-			}
-		}
-		[roles addObject:role.identifier];
-	}
-	return !type.isIndependent && !mandatory && [roles count] > 0 && type.identifier != nil ? roles : nil;
-}
-
-
 /* A derivation query's fact type keeps the query's words as its rule's,
  * which NORMA shows (docs/DERIVATION.md). Only where a query derives one:
  * a file without queries is left as it is. */
@@ -373,7 +321,7 @@ ORMImpliedMandatoryRolesOf(ORMObjectType *type)
 			}
 		}
 	}
-	NSDictionary *needed = ORMImpliedMandatoryRoles(model);
+	NSDictionary *needed = [model impliedMandatoryRoles];
 	for (ORMObjectType *type in model.objectTypes) {
 		NSArray *roles = [needed objectForKey:type.identifier ?: @""];
 		ORMConstraint *current = [existing objectForKey:type.identifier ?: @""];
@@ -409,6 +357,63 @@ ORMImpliedMandatoryRolesOf(ORMObjectType *type)
 			ORMAddChild(constraint, ORMNewRef(_editor.document, CORE, @"ImpliedByObjectType", type.identifier));
 		}
 	}
+}
+
+@end
+
+@implementation ORMModel (ORMImpliedMandatories)
+
+/* The roles each object type's implied inclusive-or covers, by the
+ * type's id: only the types that need one. */
+- (NSDictionary<NSString *, NSArray<NSString *> *> *)impliedMandatoryRoles
+{
+	NSMutableDictionary *needed = [NSMutableDictionary dictionary];
+	for (ORMObjectType *type in self.objectTypes) {
+		NSArray *roles = [type impliedMandatoryRoles];
+		if (roles != nil) {
+			[needed setObject:roles forKey:type.identifier];
+		}
+	}
+	return needed;
+}
+
+@end
+
+@implementation ORMObjectType (ORMImpliedMandatories)
+
+/* NORMA's implied disjunctive mandatory constraints: every instance of
+ * an object type that is not independent plays some role. Roles opposite
+ * its preferred identifier's roles (a link fact type's proxy stands for
+ * the objectified role) and roles of fully derived fact types say nothing
+ * of that. An object type that has a mandatory role (alone or in an
+ * inclusive-or) among the others needs nothing more; one that has none
+ * has an implied inclusive-or over them, its subtypes' roles too. Kept
+ * as NORMA keeps them, one per object type, pointing at it with
+ * ImpliedByObjectType. */
+- (NSArray<NSString *> *)impliedMandatoryRoles
+{
+	NSArray *identifierRoles = [self.preferredIdentifier allRoles] ?: @[];
+	NSMutableArray *roles = [NSMutableArray array];
+	BOOL mandatory = NO;
+	for (ORMRole *role in self.playedRoles) {
+		if (role.proxiedRole != nil) {
+			continue;
+		}
+		ORMRole *opposite = [role oppositeRole];
+		ORMRole *identifying = opposite.proxiedRole ?: opposite;
+		ORMDerivationRule *derivation = [role.factType derivationRule];
+		if ((identifying != nil && [identifierRoles containsObject:identifying])
+		    || (derivation != nil && !derivation.isPartial)) {
+			continue;
+		}
+		for (ORMConstraint *constraint in role.constraints) {
+			if (constraint.kind == ORMMandatoryConstraint && !constraint.isImplied && constraint.modality == ORMAlethic) {
+				mandatory = YES;
+			}
+		}
+		[roles addObject:role.identifier];
+	}
+	return !self.isIndependent && !mandatory && [roles count] > 0 && self.identifier != nil ? roles : nil;
 }
 
 @end

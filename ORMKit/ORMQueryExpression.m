@@ -1,6 +1,19 @@
 /* Copyright (c) 2026 the ORMKit contributors. LGPL 2.1. */
 #import "ORMQueryExpression.h"
 
+@interface ORMQueryExpression (ORMQueryExpression)
+/* How tightly each infix function binds, said: sums, then products, then a
+ * leading minus; 4 for what is said as a function or a value. */
+- (NSInteger)precedence;
+
+/* Whether an aggregate is in it but as the whole of it. */
+- (BOOL)nestsAnAggregate;
+
+/* The argument said, in parentheses where it binds less tightly than its
+ * place wants: the right of a "-" or "/" also where it binds as tightly. */
+- (NSString *)saidAt:(NSInteger)place right:(BOOL)right designations:(NSDictionary *)designations;
+@end
+
 @interface ORMQueryExpression ()
 @property (nonatomic, readwrite) ORMQueryExpressionKind kind;
 @property (nonatomic, readwrite, copy) NSString *nodeId;
@@ -281,18 +294,6 @@ ORMReadSum(ORMExpressionReader *r)
 	return left;
 }
 
-/* How tightly each infix function binds, said: sums, then products, then a
- * leading minus; 4 for what is said as a function or a value. */
-static NSInteger
-ORMPrecedence(ORMQueryExpression *expression)
-{
-	if (expression.kind != ORMQueryExpressionFunction) {
-		return 4;
-	}
-	NSDictionary *precedence = @{ @"add": @1, @"subtract": @1, @"multiply": @2, @"divide": @2, @"negate": @3 };
-	return [[precedence objectForKey:expression.function] integerValue] ?: 4;
-}
-
 @implementation ORMQueryExpression
 
 + (instancetype)node:(NSString *)nodeId
@@ -335,18 +336,6 @@ ORMPrecedence(ORMQueryExpression *expression)
 	return @[ @"count", @"total", @"avg", @"max", @"min" ];
 }
 
-/* Whether an aggregate is in it but as the whole of it. */
-static BOOL
-ORMNestsAnAggregate(ORMQueryExpression *expression)
-{
-	for (ORMQueryExpression *argument in expression.kind == ORMQueryExpressionFunction ? expression.arguments : @[]) {
-		if (argument.kind == ORMQueryExpressionAggregate || ORMNestsAnAggregate(argument)) {
-			return YES;
-		}
-	}
-	return NO;
-}
-
 + (NSDictionary<NSString *, NSNumber *> *)functionArities
 {
 	NSMutableDictionary *arities = [NSMutableDictionary dictionary];
@@ -385,7 +374,7 @@ ORMNestsAnAggregate(ORMQueryExpression *expression)
 {
 	ORMExpressionReader r = { text ?: @"", 0, designations, nil };
 	ORMQueryExpression *expression = ORMReadSum(&r);
-	if (expression != nil && ORMNestsAnAggregate(expression)) {
+	if (expression != nil && [expression nestsAnAggregate]) {
 		expression = ORMFail(&r, @"an aggregate is a value node's whole expression: give it a value node of its own");
 	}
 	if (expression != nil && ORMPeek(&r) != 0) {
@@ -436,16 +425,6 @@ ORMNestsAnAggregate(ORMQueryExpression *expression)
 	return @"";
 }
 
-/* The argument said, in parentheses where it binds less tightly than its
- * place wants: the right of a "-" or "/" also where it binds as tightly. */
-static NSString *
-ORMSaidIn(ORMQueryExpression *argument, NSInteger place, BOOL right, NSDictionary *designations)
-{
-	NSString *said = [argument textWithDesignations:designations];
-	NSInteger own = ORMPrecedence(argument);
-	return own < place || (right && own == place && place < 3) ? [NSString stringWithFormat:@"(%@)", said] : said;
-}
-
 - (NSString *)textWithDesignations:(NSDictionary<NSString *, NSString *> *)designations
 {
 	switch (self.kind) {
@@ -467,16 +446,16 @@ ORMSaidIn(ORMQueryExpression *argument, NSInteger place, BOOL right, NSDictionar
 	}
 	NSDictionary *symbols = @{ @"add": @"+", @"subtract": @"-", @"multiply": @"*", @"divide": @"/" };
 	NSString *symbol = [symbols objectForKey:self.function];
-	NSInteger place = ORMPrecedence(self);
+	NSInteger place = [self precedence];
 	if (symbol != nil && [self.arguments count] == 2) {
 		/* "-" and "/" are not associative: the right side bracketed where it
 		 * binds as tightly ("a - (b - c)"); "+" and "*" are. */
 		BOOL strict = [self.function isEqualToString:@"subtract"] || [self.function isEqualToString:@"divide"];
-		return [NSString stringWithFormat:@"%@ %@ %@", ORMSaidIn([self.arguments firstObject], place, NO, designations), symbol,
-		                                  ORMSaidIn([self.arguments lastObject], place, strict, designations)];
+		return [NSString stringWithFormat:@"%@ %@ %@", [[self.arguments firstObject] saidAt:place right:NO designations:designations], symbol,
+		                                  [[self.arguments lastObject] saidAt:place right:strict designations:designations]];
 	}
 	if ([self.function isEqualToString:@"negate"] && [self.arguments count] == 1) {
-		return [@"-" stringByAppendingString:ORMSaidIn([self.arguments firstObject], place, NO, designations)];
+		return [@"-" stringByAppendingString:[[self.arguments firstObject] saidAt:place right:NO designations:designations]];
 	}
 	NSMutableArray *arguments = [NSMutableArray array];
 	for (ORMQueryExpression *argument in self.arguments) {
@@ -548,6 +527,41 @@ ORMSaidIn(ORMQueryExpression *argument, NSInteger place, BOOL right, NSDictionar
 			|| [[self.arguments firstObject] isNumericGivenNumericNodes:numeric];
 	}
 	return NO;
+}
+
+@end
+
+@implementation ORMQueryExpression (ORMQueryExpression)
+
+/* How tightly each infix function binds, said: sums, then products, then a
+ * leading minus; 4 for what is said as a function or a value. */
+- (NSInteger)precedence
+{
+	if (self.kind != ORMQueryExpressionFunction) {
+		return 4;
+	}
+	NSDictionary *precedence = @{ @"add": @1, @"subtract": @1, @"multiply": @2, @"divide": @2, @"negate": @3 };
+	return [[precedence objectForKey:self.function] integerValue] ?: 4;
+}
+
+/* Whether an aggregate is in it but as the whole of it. */
+- (BOOL)nestsAnAggregate
+{
+	for (ORMQueryExpression *argument in self.kind == ORMQueryExpressionFunction ? self.arguments : @[]) {
+		if (argument.kind == ORMQueryExpressionAggregate || [argument nestsAnAggregate]) {
+			return YES;
+		}
+	}
+	return NO;
+}
+
+/* The argument said, in parentheses where it binds less tightly than its
+ * place wants: the right of a "-" or "/" also where it binds as tightly. */
+- (NSString *)saidAt:(NSInteger)place right:(BOOL)right designations:(NSDictionary *)designations
+{
+	NSString *said = [self textWithDesignations:designations];
+	NSInteger own = [self precedence];
+	return own < place || (right && own == place && place < 3) ? [NSString stringWithFormat:@"(%@)", said] : said;
 }
 
 @end

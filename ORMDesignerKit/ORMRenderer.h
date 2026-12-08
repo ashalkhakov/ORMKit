@@ -18,5 +18,7 @@ NSColor *ORMConstraintColor(ORMModality modality);
 
 /* The size a reading shape needs, as AppKit sets its text. */
 NSSize ORMReadingSizeFor(NSString *text, ORMDiagram *diagram);
-/* The rectangle the diagram's drawing covers: shapes, lines and labels. */
-NSRect ORMDrawingBounds(ORMDiagram *diagram);
+
+@interface ORMDiagram (ORMRendering)
+- (NSRect)drawingBounds;
+@end

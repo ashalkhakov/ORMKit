@@ -368,6 +368,14 @@
 
 @interface ORMModel (ORMQueryReading)
 - (void)readQueries;
+/* The query the document keeps by the id; nil for none. */
+- (ORMStoredQuery *)storedQueryWithId:(NSString *)identifier;
+/* A node (or a step) of any of its queries, by its id; nil for none. */
+- (ORMQueryPart *)storedQueryPartWithId:(NSString *)identifier step:(BOOL)isStep;
+/* The query a part is in; nil for one in none. */
+- (ORMStoredQuery *)storedQueryOfPart:(ORMQueryPart *)part;
+/* The derivation query of the fact type or subtype of the id; nil for none. */
+- (ORMStoredQuery *)storedDerivationOf:(NSString *)identifier;
 @end
 
 @interface ORMNormaWriter (ORMDerivations)
@@ -386,9 +394,6 @@
 - (void)writeCoreDataMapping:(ORMCoreDataMapping *)mapping;
 @end
 
-/* Where two models read differ, the first place found, in words; nil when
- * they agree element for element (docs/MODEL.md, the agreement check). */
-NSString *ORMModelDisagreement(ORMModel *model, ORMModel *other);
 
 /* The array without the object (the same object, not an equal one);
  * the array itself where it is not there. */
@@ -544,3 +549,6 @@ NSXMLElement *ORMModelElementOfDocument(NSXMLDocument *document);
 - (void)setDerivationRule:(ORMDerivationRule *)rule ofSubtype:(ORMObjectType *)type;
 @end
 
+@interface ORMModel (ORMComparing)
+- (NSString *)disagreementWith:(ORMModel *)other;
+@end

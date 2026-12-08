@@ -88,7 +88,7 @@ describe a model that is gone; NORMA rebuilds them when it opens the file.
 | `ORMXML` | namespaces, element helpers, ids (`_` + GUID), inches to points, NORMA's serialization |
 | `ORMModel`, `ORMDiagram` | the model: every element, read once from the XML |
 | `ORMNormaWriter` | the model written into the document as NORMA writes it |
-| `ORMDiagramPainter` | ORM2 notation and its geometry, drawn onto any of DiagramKit's surfaces (`DKSurface`): the editor's canvas, `DKSVGSurface` (`ORMSVGOfDiagram`) |
+| `ORMDiagramPainter` | ORM2 notation and its geometry, drawn onto any of DiagramKit's surfaces (`DKSurface`): the editor's canvas, `DKSVGSurface` (`-[ORMDiagram SVGDark:]`) |
 | `ORMEditor` | the editing session: every change as an undoable step, saving |
 | `ORMObjectTypeEditor`, `ORMFactTypeEditor`, `ORMConstraintEditor`, `ORMDiagramEditor`, `ORMElementEditor` | the session's parts: each kind of element edited |
 | `ORMNormalizer` | in tests, NORMA's denormalized data worked out from the XML: the writer's check |

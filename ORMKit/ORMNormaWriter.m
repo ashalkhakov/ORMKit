@@ -823,19 +823,6 @@ ORMSameXML(NSXMLNode *a, NSXMLNode *b)
 	return YES;
 }
 
-/* The derivation query of the fact type or subtype of the id, as the model
- * keeps it; nil for none. */
-static ORMQuery *
-ORMStoredDerivationOf(NSString *identifier, ORMModel *model)
-{
-	for (ORMStoredQuery *query in identifier != nil ? model.storedQueries : @[]) {
-		if ([query.kind isEqualToString:@"Derivation"] && [query.of isEqualToString:identifier]) {
-			return [ORMQuery queryWithId:query.identifier inModel:model];
-		}
-	}
-	return nil;
-}
-
 /* A rule's role path where the model has none of NORMA's own: its
  * derivation query's, written as NORMA's path where one says it, with the
  * functions it calculates with; else none, a path written of a query
@@ -845,7 +832,7 @@ ORMStoredDerivationOf(NSString *identifier, ORMModel *model)
 	if (path == nil || rule.hasRolePath) {
 		return;
 	}
-	ORMQuery *query = ORMStoredDerivationOf(identifier, self.model);
+	ORMQuery *query = [ORMQuery queryWithId:[self.model storedDerivationOf:identifier].identifier inModel:self.model];
 	ORMDerivationPathWriter *writer = [[ORMDerivationPathWriter alloc] initWithDocument:_document];
 	NSArray *made = (query != nil ? [writer elementsOf:query reason:NULL] : nil) ?: @[];
 	NSMutableArray *had = [NSMutableArray array];

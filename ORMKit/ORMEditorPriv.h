@@ -51,11 +51,6 @@
  * out from the XML as the version of NORMA that wrote the file keeps it:
  * in tests, a check that the writer, which keeps it from the model, left
  * nothing to do. */
-/* The roles each object type's implied inclusive-or covers, by the
- * type's id: only the types that need one (ORMNormalizer.m). */
-NSDictionary<NSString *, NSArray<NSString *> *> *ORMImpliedMandatoryRoles(ORMModel *model);
-/* The same for one object type: nil where it needs none. */
-NSArray<NSString *> *ORMImpliedMandatoryRolesOf(ORMObjectType *type);
 
 @interface ORMNormalizer : NSObject
 - (instancetype)initWithEditor:(ORMEditor *)editor;
@@ -127,3 +122,21 @@ NSArray<NSString *> *ORMImpliedMandatoryRolesOf(ORMObjectType *type);
 - (BOOL)keepImpliedMandatoriesOf:(NSArray<ORMObjectType *> *)types;
 @end
 
+@interface ORMModel (ORMImpliedMandatories)
+/* The roles each object type's implied inclusive-or covers, by the
+ * type's id: only the types that need one. */
+- (NSDictionary<NSString *, NSArray<NSString *> *> *)impliedMandatoryRoles;
+@end
+
+@interface ORMObjectType (ORMImpliedMandatories)
+/* NORMA's implied disjunctive mandatory constraints: every instance of
+ * an object type that is not independent plays some role. Roles opposite
+ * its preferred identifier's roles (a link fact type's proxy stands for
+ * the objectified role) and roles of fully derived fact types say nothing
+ * of that. An object type that has a mandatory role (alone or in an
+ * inclusive-or) among the others needs nothing more; one that has none
+ * has an implied inclusive-or over them, its subtypes' roles too. Kept
+ * as NORMA keeps them, one per object type, pointing at it with
+ * ImpliedByObjectType. */
+- (NSArray<NSString *> *)impliedMandatoryRoles;
+@end

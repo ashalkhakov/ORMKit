@@ -897,7 +897,7 @@
 	XCTAssertEqualObjects([self.undoManager undoActionName], @"Orient Fact Types");
 	XCTAssertEqual(fact.orientation, ORMFactTypeHorizontal);
 	XCTAssertEqualObjects(fact.roleDisplayOrder, (@[ roles[1], roles[0] ]), @"City's box on the left");
-	XCTAssertTrue([ORMSVGOfDiagram(diagram, NO) containsString:@"◀ lives in"]);
+	XCTAssertTrue([[diagram SVGDark:NO] containsString:@"◀ lives in"]);
 	XCTAssertEqual([editor.diagramEditor orientFactTypes:@[] onDiagram:diagramId], (NSUInteger)0, @"nothing to do");
 
 	[self move:[diagram shapeForSubject:person] to:NSMakePoint(300, 500) in:editor];
@@ -906,7 +906,7 @@
 	XCTAssertEqual(fact.orientation, ORMFactTypeVerticalRotatedRight);
 	XCTAssertEqualObjects(fact.roleDisplayOrder, (@[ roles[1], roles[0] ]), @"City's box on top");
 	XCTAssertGreaterThan(NSHeight(fact.bounds), NSWidth(fact.bounds));
-	XCTAssertTrue([ORMSVGOfDiagram(diagram, NO) containsString:@"▲ lives in"]);
+	XCTAssertTrue([[diagram SVGDark:NO] containsString:@"▲ lives in"]);
 	ORMShape *reading = nil;
 	for (ORMShape *child in fact.relativeShapes) {
 		if (child.kind == ORMShapeReading) {
@@ -919,7 +919,7 @@
 	[self move:[diagram shapeForSubject:city] to:NSMakePoint(300, 500) in:editor];
 	[editor.diagramEditor orientFactTypes:@[] onDiagram:diagramId];
 	XCTAssertEqualObjects(fact.roleDisplayOrder, (@[ roles[0], roles[1] ]));
-	NSString *svg = ORMSVGOfDiagram(diagram, NO);
+	NSString *svg = [diagram SVGDark:NO];
 	XCTAssertTrue([svg containsString:@">lives in<"], @"read downward, unmarked");
 	[self.undoManager undo];
 	XCTAssertEqualObjects(fact.roleDisplayOrder, (@[ roles[1], roles[0] ]));

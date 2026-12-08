@@ -5,6 +5,16 @@
 #import "ORMQuery.h"
 #import "ORMVerbalizer.h"
 
+@interface ORMModel (ORMEditor)
+/* An older NORMA wrote no ExpandedData: a file with readings and none
+ * gets none. */
+- (BOOL)keepsExpandedData;
+
+/* An older NORMA wrote no implied mandatory constraints: a file that
+ * needs some and has none stays as it is. */
+- (BOOL)keepsImpliedMandatories;
+@end
+
 /* NORMA's role box: 0.16 by 0.11 inches, with 0.032 a side around them
  * inside a fact type shape. */
 const double ORMRoleBoxWidth = 0.16 * 72.0;
@@ -92,8 +102,8 @@ static BOOL ORMChecksAgreement;
 		_document = document;
 		_undoManager = undoManager;
 		_model = [ORMModel modelOfDocument:document reason:NULL];
-		_writesExpandedData = ORMWritesExpandedData(_model);
-		_writesImpliedMandatories = ORMWritesImpliedMandatories(_model);
+		_writesExpandedData = [_model keepsExpandedData];
+		_writesImpliedMandatories = [_model keepsImpliedMandatories];
 		_normalizer = [[ORMNormalizer alloc] initWithEditor:self];
 	}
 	return self;
@@ -154,37 +164,6 @@ static BOOL ORMChecksAgreement;
 @synthesize writesExpandedData = _writesExpandedData;
 @synthesize writesImpliedMandatories = _writesImpliedMandatories;
 
-/* An older NORMA wrote no ExpandedData: a file with readings and none
- * gets none. */
-static BOOL
-ORMWritesExpandedData(ORMModel *model)
-{
-	if (model.readingsHaveExpandedData) {
-		return YES;
-	}
-	for (ORMFactType *fact in model.factTypes) {
-		for (ORMReadingOrder *order in fact.readingOrders) {
-			if ([order.readings count] > 0) {
-				return NO;
-			}
-		}
-	}
-	return YES;
-}
-
-/* An older NORMA wrote no implied mandatory constraints: a file that
- * needs some and has none stays as it is. */
-static BOOL
-ORMWritesImpliedMandatories(ORMModel *model)
-{
-	for (ORMConstraint *constraint in model.constraints) {
-		if (constraint.kind == ORMMandatoryConstraint && constraint.isImplied && constraint.impliedByObjectTypeId != nil) {
-			return YES;
-		}
-	}
-	return [ORMImpliedMandatoryRoles(model) count] == 0;
-}
-
 + (BOOL)checksAgreement
 {
 	return ORMChecksAgreement;
@@ -202,7 +181,7 @@ ORMWritesImpliedMandatories(ORMModel *model)
 	}
 	@autoreleasepool {
 		ORMModel *fresh = [ORMModel modelOfDocument:_document reason:NULL];
-		NSString *difference = ORMModelDisagreement(_model, fresh);
+		NSString *difference = [_model disagreementWith:fresh];
 		if (difference != nil) {
 			[NSException raise:NSInternalInconsistencyException
 			            format:@"The model and the document disagree: %@", difference];
@@ -285,14 +264,14 @@ ORMFirstDifference(NSData *one, NSData *other)
 		 * again from that when next asked for. */
 		ORMXMLJournal *inner = rollback ? [[ORMXMLJournal alloc] initWithDocument:_document] : nil;
 		if (inner != nil) {
-			ORMOpenJournal(inner);
+			[inner open];
 		}
 		BOOL done;
 		@autoreleasepool {
 			done = change();
 		}
 		if (inner != nil) {
-			ORMCloseJournal(inner);
+			[inner close];
 		}
 		if (!done && inner != nil) {
 			[inner restore];
@@ -305,13 +284,13 @@ ORMFirstDifference(NSData *one, NSData *other)
 	}
 	/* Undo puts back the elements the change touched, each as it was. */
 	ORMXMLJournal *journal = [[ORMXMLJournal alloc] initWithDocument:_document];
-	ORMOpenJournal(journal);
+	[journal open];
 	NSData *was = ORMChecksAgreement ? ORMDataOfDocument(_document) : nil;
 	BOOL hadChanges = _hasChanges;
 	_depth++;
 	BOOL done = change();
 	if (!done && rollback) {
-		ORMCloseJournal(journal);
+		[journal close];
 		_depth--;
 		[journal restore];
 		_hasChanges = hadChanges;
@@ -324,7 +303,7 @@ ORMFirstDifference(NSData *one, NSData *other)
 	/* A derivation rule's words come from its query. */
 	[self keepDerivationWords];
 	[self checkNormalized];
-	ORMCloseJournal(journal);
+	[journal close];
 	_depth--;
 	/* What changed nothing in the document (text applied that the model
 	 * says already) is no step, and leaves the document as read. */
@@ -786,6 +765,39 @@ ORMInListOrder(NSArray *elements, NSArray *list)
 		return nil;
 	}
 	return roles;
+}
+
+@end
+
+@implementation ORMModel (ORMEditor)
+
+/* An older NORMA wrote no ExpandedData: a file with readings and none
+ * gets none. */
+- (BOOL)keepsExpandedData
+{
+	if (self.readingsHaveExpandedData) {
+		return YES;
+	}
+	for (ORMFactType *fact in self.factTypes) {
+		for (ORMReadingOrder *order in fact.readingOrders) {
+			if ([order.readings count] > 0) {
+				return NO;
+			}
+		}
+	}
+	return YES;
+}
+
+/* An older NORMA wrote no implied mandatory constraints: a file that
+ * needs some and has none stays as it is. */
+- (BOOL)keepsImpliedMandatories
+{
+	for (ORMConstraint *constraint in self.constraints) {
+		if (constraint.kind == ORMMandatoryConstraint && constraint.isImplied && constraint.impliedByObjectTypeId != nil) {
+			return YES;
+		}
+	}
+	return [[self impliedMandatoryRoles] count] == 0;
 }
 
 @end

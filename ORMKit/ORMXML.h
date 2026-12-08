@@ -132,12 +132,13 @@ NSXMLDocument *ORMParseDocument(NSData *data, NSString **reason);
 - (void)willChange:(NSXMLElement *)element;
 /* Each element put back as it was; the journal that does the change again. */
 - (ORMXMLJournal *)restore;
+/* Kept from now until closed: a change is recorded in each journal open,
+ * so that one opened inside another (a group that may be refused) puts
+ * back its own part. */
+- (void)open;
+- (void)close;
 @end
 
-/* Journals kept: a change is recorded in each, so that one opened inside
- * another (a group that may be refused) puts back its own part. */
-void ORMOpenJournal(ORMXMLJournal *journal);
-void ORMCloseJournal(ORMXMLJournal *journal);
 void ORMWillChange(NSXMLNode *node);
 void ORMAddChild(NSXMLElement *parent, NSXMLNode *child);
 void ORMInsertChildAt(NSXMLElement *parent, NSXMLNode *child, NSUInteger index);

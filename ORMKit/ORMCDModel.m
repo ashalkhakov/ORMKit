@@ -3,26 +3,6 @@
 
 NSString * const ORMCDSourceKey = @"ormkit.source";
 
-NSString *
-ORMCDIndexName(ORMCDEntity *entity, NSArray<NSString *> *names)
-{
-	NSMutableString *name = [NSMutableString string];
-	if ([entity.parentName length] > 0 && [entity.name length] > 0) {
-		[name appendString:[[[entity.name substringToIndex:1] lowercaseString]
-		                       stringByAppendingString:[entity.name substringFromIndex:1]]];
-		[name appendString:@"By"];
-	} else {
-		[name appendString:@"by"];
-	}
-	for (NSString *each in names) {
-		[name appendString:[each length] > 0 ? [[[each substringToIndex:1] uppercaseString]
-		                                           stringByAppendingString:[each substringFromIndex:1]]
-		                                     : @""];
-	}
-	[name appendString:@"Index"];
-	return name;
-}
-
 static NSString *
 ORMCDAttr(NSXMLElement *element, NSString *name)
 {
@@ -257,6 +237,25 @@ ORMCDUserInfo(NSXMLElement *element)
 	        self.parentName ? [@" : " stringByAppendingString:self.parentName] : @"", [self properties]];
 }
 
+
+- (NSString *)indexNameFor:(NSArray<NSString *> *)names
+{
+	NSMutableString *name = [NSMutableString string];
+	if ([self.parentName length] > 0 && [self.name length] > 0) {
+		[name appendString:[[[self.name substringToIndex:1] lowercaseString]
+		                       stringByAppendingString:[self.name substringFromIndex:1]]];
+		[name appendString:@"By"];
+	} else {
+		[name appendString:@"by"];
+	}
+	for (NSString *each in names) {
+		[name appendString:[each length] > 0 ? [[[each substringToIndex:1] uppercaseString]
+		                                           stringByAppendingString:[each substringFromIndex:1]]
+		                                     : @""];
+	}
+	[name appendString:@"Index"];
+	return name;
+}
 @end
 
 #pragma mark The model
@@ -372,7 +371,7 @@ ORMCDUserInfo(NSXMLElement *element)
 	 * kept as they are. */
 	NSMutableSet *implied = [NSMutableSet set];
 	for (NSArray *names in entity.uniquenessConstraints) {
-		[implied addObject:ORMCDIndexName(entity, names)];
+		[implied addObject:[entity indexNameFor:names]];
 	}
 	for (NSXMLElement *index in indexes) {
 		if (![implied containsObject:ORMCDAttr(index, @"name") ?: @""]) {
@@ -655,12 +654,12 @@ ORMCDIsScalar(NSString *type)
 		NSMutableSet *indexed = [NSMutableSet set];
 		for (NSArray *names in entity.uniquenessConstraints) {
 			/* One index of the same properties, once. */
-			if ([indexed containsObject:ORMCDIndexName(entity, names)]) {
+			if ([indexed containsObject:[entity indexNameFor:names]]) {
 				continue;
 			}
-			[indexed addObject:ORMCDIndexName(entity, names)];
+			[indexed addObject:[entity indexNameFor:names]];
 			[out appendString:@"        <fetchIndex"];
-			ORMCDPut(out, @"name", ORMCDIndexName(entity, names));
+			ORMCDPut(out, @"name", [entity indexNameFor:names]);
 			[out appendString:@">\n"];
 			for (NSString *name in names) {
 				[out appendString:@"            <fetchIndexElement"];
@@ -739,4 +738,17 @@ ORMCDIsScalar(NSString *type)
 	                               options:NSDataWritingAtomic error:error];
 }
 
+
+/* The entity's property of the name, its parents' too. */
+- (ORMCDProperty *)propertyOfEntityNamed:(NSString *)entityName named:(NSString *)name
+{
+	for (ORMCDEntity *entity = [self entityNamed:entityName ?: @""]; entity != nil;
+	     entity = [self entityNamed:entity.parentName ?: @""]) {
+		ORMCDProperty *property = [entity propertyNamed:name];
+		if (property != nil) {
+			return property;
+		}
+	}
+	return nil;
+}
 @end

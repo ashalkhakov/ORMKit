@@ -6,6 +6,77 @@
 #import "ORMFlow.h"
 #import "ORMFormDefinition.h"
 
+@interface ORMFormField (ORMFormDocument)
+/* "../a = '' and ../b = ''": none of the fields given, from the one's
+ * context. */
+- (NSString *)noneGivenOf:(NSArray<ORMFormField *> *)fields;
+@end
+
+@interface ORMValueConstraint (ORMFormDocument)
+/* "number(.) >= 0 and number(.) <= 100", ". = 'M' or . = 'F'": a value
+ * constraint of a value at the context; nil for none it can say. */
+- (NSString *)XPathTest;
+
+/* A list of single text values: a select1's items; nil for others. */
+- (NSArray<NSString *> *)selectItems;
+@end
+
+@interface ORMQueryExpression (ORMFormDocument)
+/* The expression in XPath over the paths to its nodes' elements; nil where
+ * it uses what XPath cannot say (a function of moments, an aggregate). */
+- (NSString *)XPathOverPaths:(NSDictionary<NSString *, NSString *> *)paths;
+
+/* The same over the elements, from a sibling's context. */
+- (NSString *)XPathOverElements:(NSDictionary<NSString *, NSString *> *)elements;
+@end
+
+@interface ORMQueryPlan (ORMFormDocument)
+/* The plan with the flags' columns after its own; a union's each variant
+ * so (docs/QUERIES.md, Alternatives that list one node). */
+- (ORMQueryPlan *)planFlaggedWith:(NSArray<ORMPlanColumn *> *)columns;
+
+- (ORMQueryPlan *)planWithParameters:(NSDictionary<NSString *, NSString *> *)names;
+@end
+
+@interface ORMQueryPart (ORMFormDocument)
+/* Whether a node the read lists is beneath the part. */
+- (BOOL)hasListedBeneath:(NSSet<NSString *> *)listed;
+@end
+
+@interface ORMObjectType (ORMFormDocument)
+/* A node's label: its role's name, else its type's. */
+- (NSString *)labelPlaying:(ORMRole *)role;
+@end
+
+@interface ORMQuery (ORMFormDocument)
+/* The anchor's own steps: its, and its subtype parts' (+ is FillUp). */
+- (NSArray<ORMQueryStep *> *)anchorsOwnSteps;
+
+/* "drives Vehicle1" in "had driver User / drives Vehicle1": the nodes
+ * below the node that are the same object as one outside it, with that one. */
+- (NSArray<NSArray<ORMQueryNode *> *> *)nodesSharedBelow:(ORMQueryNode *)node;
+@end
+
+@interface ORMCDAttribute (ORMFormDocument)
+/* The schema type of an attribute, a value type's temporal type telling a
+ * date from a moment. */
+- (NSString *)schemaTypeFor:(ORMObjectType *)valueType;
+@end
+
+@interface ORMQueryStep (ORMFormDocument)
+/* Whether a step from the node goes to one of its parts. */
+- (BOOL)goesToOneOf:(NSArray<ORMRole *> *)parts;
+@end
+
+@interface ORMQueryNode (ORMFormDocument)
+/* The roles of a compound's parts (Money: its amount's, its currency's),
+ * where the node's type is one; nil otherwise. */
+- (NSArray<ORMRole *> *)partRoles;
+
+/* Something entered beneath the node, not under a reference entered. */
+- (BOOL)entersBeneath;
+@end
+
 NSString * const ORMFormNamespace = @"urn:ormkit:forms";
 
 static NSString * const ORMXFormsNamespace = @"http://www.w3.org/2002/xforms";
@@ -109,7 +180,6 @@ static NSString * const ORMSchemaNamespace = @"http://www.w3.org/2001/XMLSchema"
 - (ORMQueryPart *)partWithId:(NSString *)identifier step:(BOOL)isStep;
 @end
 
-static ORMQueryPlan *ORMFlaggedPlan(ORMQueryPlan *plan, NSArray<ORMPlanColumn *> *columns);
 
 @implementation ORMFormDocument
 {
@@ -194,132 +264,6 @@ static ORMQueryPlan *ORMFlaggedPlan(ORMQueryPlan *plan, NSArray<ORMPlanColumn *>
 
 #pragma mark The form's parts
 
-/* The form as the document keeps it; nil for one not there. */
-static ORMStoredQuery *
-ORMStoredForm(ORMModel *model, NSString *identifier)
-{
-	for (ORMStoredQuery *each in model.storedQueries) {
-		if ([each.identifier isEqualToString:identifier]) {
-			return each;
-		}
-	}
-	return nil;
-}
-
-/* The roles of a compound's parts (Money: its amount's, its currency's),
- * where the node's type is one; nil otherwise. */
-static NSArray<ORMRole *> *
-ORMPartsOf(ORMQueryNode *node)
-{
-	return node.isValue || node.objectType == nil ? nil : [ORMQuery partRolesOf:node.objectType];
-}
-
-/* Whether a step from the node goes to one of its parts. */
-static BOOL
-ORMIsPartStep(ORMQueryStep *step, NSArray<ORMRole *> *parts)
-{
-	for (ORMRole *part in parts) {
-		if (part.factType == step.factType) {
-			return YES;
-		}
-	}
-	return NO;
-}
-
-/* The entity's property of the name, its parents' too. */
-static ORMCDProperty *
-ORMPropertyOf(ORMCDModel *coreData, NSString *entityName, NSString *name)
-{
-	for (ORMCDEntity *entity = [coreData entityNamed:entityName ?: @""]; entity != nil;
-	     entity = [coreData entityNamed:entity.parentName ?: @""]) {
-		ORMCDProperty *property = [entity propertyNamed:name];
-		if (property != nil) {
-			return property;
-		}
-	}
-	return nil;
-}
-
-/* The schema type of an attribute, a value type's temporal type telling a
- * date from a moment. */
-static NSString *
-ORMSchemaTypeOf(ORMCDAttribute *attribute, ORMObjectType *valueType)
-{
-	NSString *typeName = valueType.dataType.typeName ?: @"";
-	if ([typeName hasPrefix:@"DateAndTime"] || [typeName hasPrefix:@"AutoTimestamp"]) {
-		return @"xsd:dateTime";
-	}
-	if ([typeName hasPrefix:@"Date"]) {
-		return @"xsd:date";
-	}
-	if ([typeName hasPrefix:@"Time"]) {
-		return @"xsd:time";
-	}
-	NSDictionary *types = @{
-		@"Integer 16" : @"xsd:integer", @"Integer 32" : @"xsd:integer", @"Integer 64" : @"xsd:integer",
-		@"Decimal" : @"xsd:decimal", @"Double" : @"xsd:double", @"Float" : @"xsd:double",
-		@"Boolean" : @"xsd:boolean", @"Date" : @"xsd:dateTime", @"Binary" : @"xsd:base64Binary",
-	};
-	return [types objectForKey:attribute.attributeType ?: @""] ?: @"xsd:string";
-}
-
-/* A node's label: its role's name, else its type's. */
-/* The anchor's own steps: its, and its subtype parts' (+ is FillUp). */
-static NSArray<ORMQueryStep *> *
-ORMAnchorsOwnSteps(ORMQuery *form)
-{
-	NSMutableArray *steps = [NSMutableArray array];
-	NSMutableArray *nodes = [NSMutableArray arrayWithObject:form.root];
-	while ([nodes count] > 0) {
-		ORMQueryNode *node = [nodes firstObject];
-		[nodes removeObjectAtIndex:0];
-		for (ORMQueryStep *step in node.steps) {
-			[steps addObject:step];
-			if ([step isSubtyping]) {
-				[nodes addObjectsFromArray:step.nodes];
-			}
-		}
-	}
-	return steps;
-}
-
-static NSString *
-ORMLabelOf(ORMRole *role, ORMObjectType *type)
-{
-	return [role.name length] > 0 ? role.name : (type.name ?: @"");
-}
-
-/* "drives Vehicle1" in "had driver User / drives Vehicle1": the nodes
- * below the node that are the same object as one outside it, with that one. */
-static NSArray<NSArray<ORMQueryNode *> *> *
-ORMSharedNodes(ORMQuery *form, ORMQueryNode *node)
-{
-	NSMutableSet *inside = [NSMutableSet set];
-	NSMutableArray *stack = [NSMutableArray arrayWithObject:node];
-	while ([stack count] > 0) {
-		ORMQueryNode *each = [stack lastObject];
-		[stack removeLastObject];
-		[inside addObject:each.identifier];
-		for (ORMQueryStep *step in each.steps) {
-			[stack addObjectsFromArray:step.nodes];
-		}
-	}
-	NSMutableArray *shared = [NSMutableArray array];
-	for (ORMQueryNode *each in [form nodes]) {
-		if (![inside containsObject:each.identifier] || each == node || each.label == nil) {
-			continue;
-		}
-		for (ORMQueryNode *other in [form nodes]) {
-			if (![inside containsObject:other.identifier] && other.objectType == each.objectType
-			    && [other.label isEqualToString:each.label]) {
-				[shared addObject:@[ each, other ]];
-				break;
-			}
-		}
-	}
-	return shared;
-}
-
 #pragma mark Making it
 
 + (instancetype)documentForForm:(ORMQuery *)form
@@ -343,7 +287,7 @@ ORMSharedNodes(ORMQuery *form, ORMQueryNode *node)
 	if (form.kind != ORMQueryForm || form.root == nil) {
 		return @"It is no form.";
 	}
-	ORMStoredQuery *stored = ORMStoredForm(model, form.identifier);
+	ORMStoredQuery *stored = [model storedQueryWithId:form.identifier];
 	if (stored == nil) {
 		return @"The form is not in the model.";
 	}
@@ -448,7 +392,7 @@ ORMSharedNodes(ORMQuery *form, ORMQueryNode *node)
 	/* A choice's conditions (D5); its other steps are read, its key
 	 * entered (D6) or what is shown through it (D7). */
 	for (ORMQueryNode *node in [form nodes]) {
-		if (node != form.root && !node.isValue && node.formPart == ORMFormPartEntered && ORMPartsOf(node) == nil) {
+		if (node != form.root && !node.isValue && node.formPart == ORMFormPartEntered && [node partRoles] == nil) {
 			for (ORMQueryStep *step in node.steps) {
 				if ([self isCondition:step]) {
 					[_conditionSteps addObject:step.identifier];
@@ -484,7 +428,7 @@ ORMSharedNodes(ORMQuery *form, ORMQueryNode *node)
 		for (ORMQueryStep *step in node.steps) {
 			NSString *rule = [_definition ruleOf:step.identifier];
 			BOOL flag = _definition != nil ? [rule isEqualToString:@"D10"] || [rule isEqualToString:@"D7"]
-			                               : [ORMAnchorsOwnSteps(_form) containsObject:step];
+			                               : [[_form anchorsOwnSteps] containsObject:step];
 			if ([step.factType isUnary] && step.formPart != ORMFormPartNone && flag) {
 				[steps addObject:step];
 			}
@@ -837,18 +781,6 @@ ORMThroughName(NSArray<NSString *> *keys)
 	return listed;
 }
 
-/* Whether a node the read lists is beneath the part. */
-static BOOL
-ORMListsBeneath(ORMQueryPart *part, NSSet<NSString *> *listed)
-{
-	for (ORMQueryPart *each in part.parts) {
-		if ((!each.isStep && [listed containsObject:each.identifier]) || ORMListsBeneath(each, listed)) {
-			return YES;
-		}
-	}
-	return NO;
-}
-
 /* Whether the step leads on, from an object (owned, passed through,
  * chosen, given, a subtype's), to something listed: what is not there
  * leaves the row, the anchor's, in. Not from one absorbed into the row
@@ -856,7 +788,7 @@ ORMListsBeneath(ORMQueryPart *part, NSSet<NSString *> *listed)
 - (BOOL)passesOn:(ORMQueryPart *)step listed:(NSSet<NSString *> *)listed
 {
 	ORMQueryNode *from = [self nodeWithId:step.parent.identifier];
-	return from != nil && ORMListsBeneath(step, listed)
+	return from != nil && [step hasListedBeneath:listed]
 	       && (from == _form.root || [_planner entityNameOfType:from.objectType] != nil);
 }
 
@@ -932,29 +864,7 @@ ORMListsBeneath(ORMQueryPart *part, NSSet<NSString *> *listed)
 	if ([columns count] == 0 || plan.entityName == nil) {
 		return plan;
 	}
-	return ORMFlaggedPlan(plan, columns);
-}
-
-/* The plan with the flags' columns after its own; a union's each variant
- * so (docs/QUERIES.md, Alternatives that list one node). */
-static ORMQueryPlan *
-ORMFlaggedPlan(ORMQueryPlan *plan, NSArray<ORMPlanColumn *> *columns)
-{
-	ORMQueryPlan *flagged = [ORMQueryPlan planReading:plan.entityName
-	                                            where:plan.condition
-	                                          columns:[plan.columns arrayByAddingObjectsFromArray:columns]
-	                                            sorts:plan.sorts
-	                                            notes:plan.notes
-	                                      definitions:plan.definitions];
-	flagged.rowSorts = plan.rowSorts;
-	if ([plan.variants count] > 0) {
-		NSMutableArray *variants = [NSMutableArray array];
-		for (ORMQueryPlan *variant in plan.variants) {
-			[variants addObject:ORMFlaggedPlan(variant, columns)];
-		}
-		flagged.variants = variants;
-	}
-	return flagged;
+	return [plan planFlaggedWith:columns];
 }
 
 /* What reads a derived value on its own (a unit price): the anchor of the
@@ -1052,9 +962,9 @@ ORMFlaggedPlan(ORMQueryPlan *plan, NSArray<ORMPlanColumn *> *columns)
 		if (node != _form.root && [self ownsNode:node] && column.identifierKey != nil && [plan trailOfColumn:column] != nil) {
 			NSArray *toObject = [plan trailOfColumn:column];
 			NSArray *path = [toObject arrayByAddingObject:column.identifierKey];
-			ORMCDAttribute *attribute = (ORMCDAttribute *)ORMPropertyOf(coreData, [self entityAtKeys:toObject], column.identifierKey);
+			ORMCDAttribute *attribute = (ORMCDAttribute *)[coreData propertyOfEntityNamed:[self entityAtKeys:toObject] named:column.identifierKey];
 			ORMFormField *field = [self addField:node.identifier name:[path componentsJoinedByString:@"/"] kind:ORMFormFieldValue
-			                                type:[attribute isKindOfClass:[ORMCDAttribute class]] ? ORMSchemaTypeOf(attribute, nil) : @"xsd:string"];
+			                                type:[attribute isKindOfClass:[ORMCDAttribute class]] ? [attribute schemaTypeFor:nil] : @"xsd:string"];
 			field.keys = path;
 			field.isHidden = YES;
 			field.groupName = [toObject componentsJoinedByString:@"/"];
@@ -1079,7 +989,7 @@ ORMFlaggedPlan(ORMQueryPlan *plan, NSArray<ORMPlanColumn *> *columns)
 		NSString *entity = [self subtypeEntityOf:node] ?: _entityName;
 		NSUInteger firstMany = NSNotFound;
 		for (NSUInteger k = 0; k < [keys count]; k++) {
-			ORMCDRelationship *relationship = (ORMCDRelationship *)ORMPropertyOf(coreData, entity, [keys objectAtIndex:k]);
+			ORMCDRelationship *relationship = (ORMCDRelationship *)[coreData propertyOfEntityNamed:entity named:[keys objectAtIndex:k]];
 			if ([relationship isKindOfClass:[ORMCDRelationship class]]) {
 				firstMany = firstMany == NSNotFound && relationship.toMany ? k : firstMany;
 				entity = relationship.destination;
@@ -1111,9 +1021,9 @@ ORMFlaggedPlan(ORMQueryPlan *plan, NSArray<ORMPlanColumn *> *columns)
 		if (node == _form.root) {
 			NSString *keyName = column.identifierKey ?: [[column.identifierParts firstObject] firstObject];
 			if (keyName != nil) {
-				ORMCDAttribute *attribute = (ORMCDAttribute *)ORMPropertyOf(coreData, _entityName, keyName);
+				ORMCDAttribute *attribute = (ORMCDAttribute *)[coreData propertyOfEntityNamed:_entityName named:keyName];
 				[self addField:node.identifier name:keyName kind:ORMFormFieldValue
-				          type:[attribute isKindOfClass:[ORMCDAttribute class]] ? ORMSchemaTypeOf(attribute, nil) : @"xsd:string"];
+				          type:[attribute isKindOfClass:[ORMCDAttribute class]] ? [attribute schemaTypeFor:nil] : @"xsd:string"];
 			}
 			continue;
 		}
@@ -1121,7 +1031,7 @@ ORMFlaggedPlan(ORMQueryPlan *plan, NSArray<ORMPlanColumn *> *columns)
 			/* The anchor's, its own properties; an owned object's (a
 			 * contact's limit), its group's; else read through what the form
 			 * refers to (an order's total). */
-			NSArray *parts = ORMPartsOf(node);
+			NSArray *parts = [node partRoles];
 			NSUInteger index = 0;
 			NSString *subtype = [self subtypeEntityOf:node];
 			NSArray *above = [self objectsAbove:node];
@@ -1251,29 +1161,11 @@ ORMFlaggedPlan(ORMQueryPlan *plan, NSArray<ORMPlanColumn *> *columns)
  * it from), with something entered beneath it. */
 - (BOOL)ownsNode:(ORMQueryNode *)node
 {
-	if (node == _form.root || node.isValue || node.isGiven || node.formPart != ORMFormPartNone || ORMPartsOf(node) != nil
+	if (node == _form.root || node.isValue || node.isGiven || node.formPart != ORMFormPartNone || [node partRoles] != nil
 	    || node.step == nil || [node.step isSubtyping] || !node.objectType.isEntity) {
 		return NO;
 	}
-	return ORMEntersBeneath(node);
-}
-
-/* Something entered beneath the node, not under a reference entered. */
-static BOOL
-ORMEntersBeneath(ORMQueryNode *node)
-{
-	for (ORMQueryStep *step in node.steps) {
-		if ([step.factType isUnary] && step.formPart == ORMFormPartEntered) {
-			return YES;
-		}
-		for (ORMQueryNode *each in step.nodes) {
-			if (each.formPart == ORMFormPartEntered
-			    || (each.formPart == ORMFormPartNone && !each.isGiven && ORMEntersBeneath(each))) {
-				return YES;
-			}
-		}
-	}
-	return NO;
+	return [node entersBeneath];
 }
 
 /* The subentity of the subtype part the node is in (+ is Trip: Trip),
@@ -1355,7 +1247,7 @@ ORMEntersBeneath(ORMQueryNode *node)
 {
 	NSString *entity = base;
 	for (NSString *key in keys) {
-		ORMCDRelationship *relationship = (ORMCDRelationship *)ORMPropertyOf(_planner.coreData, entity, key);
+		ORMCDRelationship *relationship = (ORMCDRelationship *)[_planner.coreData propertyOfEntityNamed:entity named:key];
 		if (![relationship isKindOfClass:[ORMCDRelationship class]]) {
 			return nil;
 		}
@@ -1509,8 +1401,8 @@ ORMEntersBeneath(ORMQueryNode *node)
 {
 	ORMCDModel *coreData = _planner.coreData;
 	if (key == nil) {
-		ORMCDAttribute *attribute = (ORMCDAttribute *)ORMPropertyOf(coreData, entityName, property);
-		NSString *schemaType = [attribute isKindOfClass:[ORMCDAttribute class]] ? ORMSchemaTypeOf(attribute, [type valueType])
+		ORMCDAttribute *attribute = (ORMCDAttribute *)[coreData propertyOfEntityNamed:entityName named:property];
+		NSString *schemaType = [attribute isKindOfClass:[ORMCDAttribute class]] ? [attribute schemaTypeFor:[type valueType]]
 		                                                                        : @"xsd:string";
 		ORMFormField *field = [self addField:node.identifier name:name kind:ORMFormFieldValue type:schemaType];
 		if ([field.nodeId isEqualToString:node.identifier]) {
@@ -1519,10 +1411,10 @@ ORMEntersBeneath(ORMQueryNode *node)
 		}
 		return field;
 	}
-	ORMCDRelationship *relationship = (ORMCDRelationship *)ORMPropertyOf(coreData, entityName, property);
+	ORMCDRelationship *relationship = (ORMCDRelationship *)[coreData propertyOfEntityNamed:entityName named:property];
 	NSString *destination = [relationship isKindOfClass:[ORMCDRelationship class]] ? relationship.destination : nil;
-	ORMCDAttribute *keyAttribute = (ORMCDAttribute *)ORMPropertyOf(coreData, destination, key);
-	NSString *schemaType = [keyAttribute isKindOfClass:[ORMCDAttribute class]] ? ORMSchemaTypeOf(keyAttribute, nil)
+	ORMCDAttribute *keyAttribute = (ORMCDAttribute *)[coreData propertyOfEntityNamed:destination named:key];
+	NSString *schemaType = [keyAttribute isKindOfClass:[ORMCDAttribute class]] ? [keyAttribute schemaTypeFor:nil]
 	                                                                           : @"xsd:string";
 	ORMFormField *field = [self addField:node.identifier name:name kind:ORMFormFieldReference type:schemaType];
 	if (![field.nodeId isEqualToString:node.identifier]) {
@@ -1711,128 +1603,6 @@ ORMPathFrom(NSString *from, NSString *to)
 	return path;
 }
 
-/* The expression in XPath over the paths to its nodes' elements; nil where
- * it uses what XPath cannot say (a function of moments, an aggregate). */
-static NSString *
-ORMXPathOfPaths(ORMQueryExpression *expression, NSDictionary<NSString *, NSString *> *paths)
-{
-	switch (expression.kind) {
-	case ORMQueryExpressionNode: {
-		NSString *path = [paths objectForKey:expression.nodeId];
-		return path != nil ? [NSString stringWithFormat:@"number(%@)", path] : nil;
-	}
-	case ORMQueryExpressionConstant:
-		return [expression.constant rangeOfString:@"''"].location == NSNotFound ? expression.constant : nil;
-	case ORMQueryExpressionAggregate:
-		return nil;
-	case ORMQueryExpressionFunction:
-		break;
-	}
-	NSMutableArray *arguments = [NSMutableArray array];
-	for (ORMQueryExpression *argument in expression.arguments) {
-		NSString *said = ORMXPathOfPaths(argument, paths);
-		if (said == nil) {
-			return nil;
-		}
-		[arguments addObject:said];
-	}
-	NSString *a = [arguments firstObject], *b = [arguments count] > 1 ? [arguments objectAtIndex:1] : nil;
-	NSDictionary *infix = @{ @"add" : @"+", @"subtract" : @"-", @"multiply" : @"*", @"divide" : @"div" };
-	NSString *operator= [infix objectForKey:expression.function];
-	if (operator!= nil && b != nil) {
-		return [NSString stringWithFormat:@"(%@ %@ %@)", a, operator, b];
-	}
-	if ([expression.function isEqualToString:@"negate"]) {
-		return [NSString stringWithFormat:@"(-%@)", a];
-	}
-	if ([expression.function isEqualToString:@"round"] && b != nil) {
-		ORMQueryExpression *places = [expression.arguments objectAtIndex:1];
-		NSInteger n = places.kind == ORMQueryExpressionConstant ? [places.constant integerValue] : -1;
-		if (n < 0 || n > 9) {
-			return nil;
-		}
-		NSString *scale = [@"1" stringByPaddingToLength:(NSUInteger)n + 1 withString:@"0" startingAtIndex:0];
-		return n == 0 ? [NSString stringWithFormat:@"round(%@)", a]
-		              : [NSString stringWithFormat:@"(round(%@ * %@) div %@)", a, scale, scale];
-	}
-	if ([expression.function isEqualToString:@"abs"]) {
-		return [NSString stringWithFormat:@"choose(%@ < 0, -%@, %@)", a, a, a];
-	}
-	if (([expression.function isEqualToString:@"min"] || [expression.function isEqualToString:@"max"]) && b != nil) {
-		NSString *less = [expression.function isEqualToString:@"min"] ? @"<" : @">";
-		return [NSString stringWithFormat:@"choose(%@ %@ %@, %@, %@)", a, less, b, a, b];
-	}
-	if ([expression.function isEqualToString:@"coalesce"] && b != nil) {
-		return [NSString stringWithFormat:@"choose(string(%@) != 'NaN', %@, %@)", a, a, b];
-	}
-	return nil;
-}
-
-/* The same over the elements, from a sibling's context. */
-static NSString *
-ORMXPathOf(ORMQueryExpression *expression, NSDictionary<NSString *, NSString *> *elements)
-{
-	NSMutableDictionary *paths = [NSMutableDictionary dictionary];
-	for (NSString *nodeId in elements) {
-		[paths setObject:ORMSibling([elements objectForKey:nodeId]) forKey:nodeId];
-	}
-	return ORMXPathOfPaths(expression, paths);
-}
-
-/* "number(.) >= 0 and number(.) <= 100", ". = 'M' or . = 'F'": a value
- * constraint of a value at the context; nil for none it can say. */
-static NSString *
-ORMXPathOfValues(ORMValueConstraint *constraint)
-{
-	NSMutableArray *ranges = [NSMutableArray array];
-	BOOL quoted = [constraint quotesValues];
-	for (ORMValueRange *range in constraint.ranges) {
-		NSString *min = range.minValue, *max = range.maxValue;
-		if (quoted) {
-			if ([min length] == 0 || ![min isEqualToString:max] || [min rangeOfString:@"'"].location != NSNotFound) {
-				return nil;
-			}
-			[ranges addObject:[NSString stringWithFormat:@". = '%@'", min]];
-			continue;
-		}
-		NSMutableArray *bounds = [NSMutableArray array];
-		if ([min length] > 0) {
-			[bounds addObject:[NSString stringWithFormat:@"number(.) %@ %@",
-			                                             range.minInclusion == ORMRangeOpen ? @">" : @">=", min]];
-		}
-		if ([max length] > 0) {
-			[bounds addObject:[NSString stringWithFormat:@"number(.) %@ %@",
-			                                             range.maxInclusion == ORMRangeOpen ? @"<" : @"<=", max]];
-		}
-		if ([bounds count] == 0) {
-			continue;
-		}
-		[ranges addObject:[bounds componentsJoinedByString:@" and "]];
-	}
-	if ([ranges count] == 0) {
-		return nil;
-	}
-	return [ranges count] == 1 ? [ranges firstObject]
-	                           : [NSString stringWithFormat:@"(%@)", [ranges componentsJoinedByString:@") or ("]];
-}
-
-/* A list of single text values: a select1's items; nil for others. */
-static NSArray<NSString *> *
-ORMItemsOf(ORMValueConstraint *values)
-{
-	if (![values quotesValues]) {
-		return nil;
-	}
-	NSMutableArray *items = [NSMutableArray array];
-	for (ORMValueRange *range in values.ranges) {
-		if ([range.minValue length] == 0 || ![range.minValue isEqualToString:range.maxValue]) {
-			return nil;
-		}
-		[items addObject:range.minValue];
-	}
-	return [items count] > 0 ? items : nil;
-}
-
 /* What each element's own facts say: its type, whether it must be given,
  * what values it may have, whether it is only shown, what computes it. */
 - (void)bindValues
@@ -1863,7 +1633,7 @@ ORMItemsOf(ORMValueConstraint *values)
 			continue;
 		}
 		if (field.kind == ORMFormFieldCalculated) {
-			bind.calculate = ORMXPathOf(node.expression, elements);
+			bind.calculate = [node.expression XPathOverElements:elements];
 			/* A derived fact type's: as its derivation says, over the form's
 			 * values. */
 			ORMQuery *derivation = node.expression == nil && node.step != nil ? [ORMQuery derivationOf:node.step.factType inModel:_model]
@@ -1944,29 +1714,29 @@ ORMItemsOf(ORMValueConstraint *values)
 		ORMValueConstraint *values = field.role.valueConstraint ?: [field.role.player valueType].valueConstraint;
 		if (field.kind == ORMFormFieldValue && values != nil) {
 			/* A list of values is the select1's items: none other chosen. */
-			NSString *test = [ORMItemsOf(values) count] > 0 ? @"true()" : ORMXPathOfValues(values);
+			NSString *test = [[values selectItems] count] > 0 ? @"true()" : [values XPathTest];
 			if (test != nil) {
 				if (![test isEqualToString:@"true()"]) {
 					[bind.constraint addObject:[NSString stringWithFormat:@". = '' or %@", test]];
 				}
 				[bind.sources addObject:values.identifier ?: @""];
-				[self alert:[NSString stringWithFormat:@"The possible values of %@ are %@.", ORMLabelOf(field.role, field.role.player),
+				[self alert:[NSString stringWithFormat:@"The possible values of %@ are %@.", [field.role.player labelPlaying:field.role],
 				                                       [values displayText]]
 				         of:values.identifier
 				         at:bind];
 			} else {
 				[_checked addObject:[NSString stringWithFormat:@"The possible values of %@ are %@.",
-				                                               ORMLabelOf(field.role, field.role.player), [values displayText]]];
+				                                               [field.role.player labelPlaying:field.role], [values displayText]]];
 			}
 		}
 		ORMObjectType *valueType = [field.role.player valueType];
 		if (field.kind == ORMFormFieldValue && [valueType.dataType.typeName hasSuffix:@"TextDataType"]
-		    && valueType.dataTypeLength > 0 && [ORMItemsOf(values) count] == 0) {
+		    && valueType.dataTypeLength > 0 && [[values selectItems] count] == 0) {
 			[bind.constraint addObject:[NSString stringWithFormat:@"string-length(.) <= %ld", (long)valueType.dataTypeLength]];
 		}
 		if (field.kind == ORMFormFieldValue && [valueType.valuePattern length] > 0) {
 			[_checked addObject:[NSString stringWithFormat:@"%@ matches the pattern '%@'.",
-			                                               ORMLabelOf(field.role, valueType), valueType.valuePattern]];
+			                                               [valueType labelPlaying:field.role], valueType.valuePattern]];
 		}
 	}
 }
@@ -2180,18 +1950,6 @@ ORMItemsOf(ORMValueConstraint *values)
 	return YES;
 }
 
-/* "../a = '' and ../b = ''": none of the fields given, from the one's
- * context. */
-static NSString *
-ORMNoneGiven(ORMFormField *from, NSArray<ORMFormField *> *fields)
-{
-	NSMutableArray *tests = [NSMutableArray array];
-	for (ORMFormField *field in fields) {
-		[tests addObject:[NSString stringWithFormat:@"%@ = ''", ORMPathFrom(from.elementName, field.elementName)]];
-	}
-	return [tests componentsJoinedByString:@" and "];
-}
-
 /* What the constraints over the form's roles say, as binds; each one the
  * form cannot check alone (and each rule through its facts) listed as
  * checked where it is submitted. */
@@ -2201,7 +1959,7 @@ ORMNoneGiven(ORMFormField *from, NSArray<ORMFormField *> *fields)
 	NSMutableArray *constraints = [NSMutableArray array];
 	NSMutableSet *compoundFacts = [NSMutableSet set];
 	for (ORMQueryNode *node in [_form nodes]) {
-		for (ORMRole *part in ORMPartsOf(node) ?: @[]) {
+		for (ORMRole *part in [node partRoles] ?: @[]) {
 			[compoundFacts addObject:part.factType.identifier];
 		}
 	}
@@ -2414,7 +2172,7 @@ ORMNoneGiven(ORMFormField *from, NSArray<ORMFormField *> *fields)
 		if (!value.isValue) {
 			continue;
 		}
-		NSString *said = ORMXPathOfPaths(value.expression, paths);
+		NSString *said = [value.expression XPathOverPaths:paths];
 		if (said == nil) {
 			return NO;
 		}
@@ -2507,7 +2265,7 @@ ORMNoneGiven(ORMFormField *from, NSArray<ORMFormField *> *fields)
 	case ORMMandatoryConstraint:
 		/* Inclusive-or: each needed while the others are empty. */
 		for (ORMFormField *field in all) {
-			NSString *test = ORMNoneGiven(field, ORMWithout(all, field));
+			NSString *test = [field noneGivenOf:ORMWithout(all, field)];
 			/* An owned object's, where it need not be: once anything of it
 			 * is entered (an address left out has none of its lines). */
 			ORMQueryNode *object = [self nodeWithId:field.nodeId].step.parent;
@@ -2530,9 +2288,9 @@ ORMNoneGiven(ORMFormField *from, NSArray<ORMFormField *> *fields)
 			for (ORMFormField *field in fields) {
 				[self apply:constraint to:field];
 				if (deontic) {
-					[self warn:constraint at:field test:[NSString stringWithFormat:@". = '' or (%@)", ORMNoneGiven(field, others)]];
+					[self warn:constraint at:field test:[NSString stringWithFormat:@". = '' or (%@)", [field noneGivenOf:others]]];
 				} else {
-					[[self bindOf:field].relevant addObject:ORMNoneGiven(field, others)];
+					[[self bindOf:field].relevant addObject:[field noneGivenOf:others]];
 				}
 			}
 		}
@@ -2548,7 +2306,7 @@ ORMNoneGiven(ORMFormField *from, NSArray<ORMFormField *> *fields)
 		for (NSUInteger i = 0; i < (both ? 2 : 1); i++) {
 			NSArray *these = [sequences objectAtIndex:i], *those = [sequences objectAtIndex:1 - i];
 			for (ORMFormField *field in these) {
-				NSString *given = [NSString stringWithFormat:@"not(%@)", ORMNoneGiven(field, those)];
+				NSString *given = [NSString stringWithFormat:@"not(%@)", [field noneGivenOf:those]];
 				[self apply:constraint to:field];
 				if (deontic) {
 					[self warn:constraint at:field test:[NSString stringWithFormat:@". = '' or %@", given]];
@@ -2600,7 +2358,7 @@ ORMNoneGiven(ORMFormField *from, NSArray<ORMFormField *> *fields)
 	for (ORMFormField *field in _fields) {
 		ORMQueryNode *node = [self nodeWithId:field.nodeId];
 		if (field.kind == ORMFormFieldReference && node.formPart == ORMFormPartEntered
-		    && ORMItemsOf(field.referredType.valueConstraint) == nil && [[self elementsIdentifying:field.elementName] count] == 0) {
+		    && [field.referredType.valueConstraint selectItems] == nil && [[self elementsIdentifying:field.elementName] count] == 0) {
 			[names addObject:field.elementName];
 		}
 	}
@@ -2678,7 +2436,7 @@ ORMNoneGiven(ORMFormField *from, NSArray<ORMFormField *> *fields)
 - (NSArray<NSArray *> *)sharesOf:(ORMQueryNode *)node
 {
 	NSMutableArray *shares = [NSMutableArray array];
-	for (NSArray *pair in node != nil ? ORMSharedNodes(_form, node) : @[]) {
+	for (NSArray *pair in node != nil ? [_form nodesSharedBelow:node] : @[]) {
 		[shares addObject:@[ [pair firstObject], [[self fieldsOfNode:[[pair lastObject] identifier]] valueForKey:@"elementName"] ]];
 	}
 	NSMutableArray *stack = node != nil ? [NSMutableArray arrayWithObject:node] : [NSMutableArray array];
@@ -2804,16 +2562,6 @@ ORMParameterized(id list, NSDictionary<NSString *, NSString *> *names)
 	return list;
 }
 
-static ORMQueryPlan *
-ORMPlanWithParameters(ORMQueryPlan *plan, NSDictionary<NSString *, NSString *> *names)
-{
-	if (plan == nil) {
-		return nil;
-	}
-	ORMQueryPlan *parameterized = [ORMQueryPlan planWithPropertyList:ORMParameterized([plan propertyList], names) error:NULL];
-	return parameterized ?: plan;
-}
-
 /* The anchor's key: its first element. */
 - (ORMFormField *)keyField
 {
@@ -2829,7 +2577,7 @@ ORMPlanWithParameters(ORMQueryPlan *plan, NSDictionary<NSString *, NSString *> *
 		return nil;
 	}
 	_linkValue = _linkNodeId != nil;
-	ORMQueryPlan *plan = ORMPlanWithParameters([self readPlanForKey:ORMParameterSentinel(name)], @{ ORMParameterSentinel(name): name });
+	ORMQueryPlan *plan = [[self readPlanForKey:ORMParameterSentinel(name)] planWithParameters:@{ ORMParameterSentinel(name): name }];
 	_linkValue = NO;
 	return plan;
 }
@@ -2841,7 +2589,7 @@ ORMPlanWithParameters(ORMQueryPlan *plan, NSDictionary<NSString *, NSString *> *
 		[given setObject:ORMParameterSentinel(name) forKey:name];
 		[names setObject:name forKey:ORMParameterSentinel(name)];
 	}
-	return [given count] > 0 ? ORMPlanWithParameters([self choicesPlanNamed:elementName given:given], names) : nil;
+	return [given count] > 0 ? [[self choicesPlanNamed:elementName given:given] planWithParameters:names] : nil;
 }
 
 - (ORMQueryPlan *)identifyPlanNamed:(NSString *)elementName
@@ -2851,7 +2599,7 @@ ORMPlanWithParameters(ORMQueryPlan *plan, NSDictionary<NSString *, NSString *> *
 		[given setObject:ORMParameterSentinel(name) forKey:name];
 		[names setObject:name forKey:ORMParameterSentinel(name)];
 	}
-	return [given count] > 0 ? ORMPlanWithParameters([self identifyPlanNamed:elementName given:given], names) : nil;
+	return [given count] > 0 ? [[self identifyPlanNamed:elementName given:given] planWithParameters:names] : nil;
 }
 
 static NSString *
@@ -2916,7 +2664,7 @@ ORMFieldKindName(ORMFormFieldKind kind)
 		NSString *keyName = [self keyField].elementName;
 		ORMQueryPlan *own = keyName != nil ? [self ownReadOf:field.nodeId key:ORMParameterSentinel(keyName)] : nil;
 		if (own != nil) {
-			own = ORMPlanWithParameters(own, @{ ORMParameterSentinel(keyName) : keyName });
+			own = [own planWithParameters:@{ ORMParameterSentinel(keyName) : keyName }];
 			NSUInteger index = 0;
 			for (ORMPlanColumn *each in own.columns) {
 				if ([each.nodeId isEqualToString:field.nodeId]) {
@@ -2935,8 +2683,8 @@ ORMFieldKindName(ORMFormFieldKind kind)
 		/* The model's list of its values (fuels, currencies), as the
 		 * XForms document's items: what a view offers to choose from. */
 		ORMValueConstraint *values = field.role.valueConstraint ?: [field.role.player valueType].valueConstraint;
-		NSArray *items = field.kind == ORMFormFieldValue ? ORMItemsOf(values)
-		               : field.kind == ORMFormFieldReference ? ORMItemsOf(field.referredType.valueConstraint)
+		NSArray *items = field.kind == ORMFormFieldValue ? [values selectItems]
+		               : field.kind == ORMFormFieldReference ? [field.referredType.valueConstraint selectItems]
 		               : field.kind == ORMFormFieldSubtype ? [self subtypeEntities] : nil;
 		if (items != nil) {
 			[element setObject:items forKey:@"items"];
@@ -3002,7 +2750,7 @@ ORMFieldKindName(ORMFormFieldKind kind)
 		ORMQueryNode *node = [_groupNodes objectForKey:name];
 		[groups addObject:@{
 			@"name" : name, @"path" : keys, @"entity" : [self entityAtKeys:keys] ?: @"",
-			@"label" : ORMLabelOf(node.role, node.objectType), @"needed" : @([self needsObjectOf:node]),
+			@"label" : [node.objectType labelPlaying:node.role], @"needed" : @([self needsObjectOf:node]),
 			@"key" : [_planner identifierKeyOfType:node.objectType] ?: @"",
 		}];
 	}
@@ -3393,10 +3141,10 @@ ORMXText(NSString *name, NSString *text)
 		return [reading stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
 	}
 	if (field.isPart) {
-		return ORMLabelOf(field.role, field.role.player);
+		return [field.role.player labelPlaying:field.role];
 	}
 	ORMQueryNode *node = [self nodeWithId:field.nodeId];
-	return node.isValue ? (node.name ?: @"") : ORMLabelOf(node.role, node.objectType);
+	return node.isValue ? (node.name ?: @"") : [node.objectType labelPlaying:node.role];
 }
 
 /* What a field is to whoever opens the form: "key" (the anchor's), "given"
@@ -3462,7 +3210,7 @@ ORMXText(NSString *name, NSString *text)
 	if (field.isPart) {
 		[done addObject:field.nodeId];
 		NSXMLElement *group = ORMXElement(@"xf:group", @{ @"id" : [@"control-" stringByAppendingString:field.nodeId] });
-		[group addChild:ORMXText(@"xf:label", ORMLabelOf(node.role, node.objectType))];
+		[group addChild:ORMXText(@"xf:label", [node.objectType labelPlaying:node.role])];
 		for (ORMFormField *part in [self fieldsOfNode:field.nodeId]) {
 			[group addChild:[self controlOf:part node:node label:[self labelOfField:part]]];
 		}
@@ -3480,7 +3228,7 @@ ORMXText(NSString *name, NSString *text)
 	NSXMLElement *group = ORMXElement(@"xf:group", @{
 		@"id" : [@"control-" stringByAppendingString:[name stringByReplacingOccurrencesOfString:@"/" withString:@"-"]],
 	});
-	[group addChild:ORMXText(@"xf:label", ORMLabelOf(owned.role, owned.objectType))];
+	[group addChild:ORMXText(@"xf:label", [owned.objectType labelPlaying:owned.role])];
 	NSString *within = [name stringByAppendingString:@"/"];
 	for (ORMFormField *field in _fields) {
 		NSXMLElement *control = nil;
@@ -3536,7 +3284,7 @@ ORMXText(NSString *name, NSString *text)
 {
 	NSString *dashed = [_repeatPath stringByReplacingOccurrencesOfString:@"/" withString:@"-"];
 	NSXMLElement *group = ORMXElement(@"xf:group", @{ @"id" : [@"control-rows-" stringByAppendingString:dashed] });
-	[group addChild:ORMXText(@"xf:label", ORMLabelOf(_form.root.role, _form.root.objectType))];
+	[group addChild:ORMXText(@"xf:label", [_form.root.objectType labelPlaying:_form.root.role])];
 	NSXMLElement *repeat = ORMXElement(@"xf:repeat", @{ @"id" : [@"repeat-" stringByAppendingString:dashed], @"nodeset" : name });
 	[self addFieldControlsTo:repeat];
 	BOOL written = NO;
@@ -3722,7 +3470,7 @@ ORMXPathLiteral(NSString *text)
 	BOOL shown = (unary != nil ? unary.formPart : node.formPart) == ORMFormPartShown || field.kind == ORMFormFieldCalculated;
 	ORMValueConstraint *values = field.role.valueConstraint ?: [field.role.player valueType].valueConstraint;
 	/* A value list, or the one of the type a reference is to (units). */
-	NSArray *items = field.kind == ORMFormFieldValue ? ORMItemsOf(values) : ORMItemsOf(field.referredType.valueConstraint);
+	NSArray *items = field.kind == ORMFormFieldValue ? [values selectItems] : [field.referredType.valueConstraint selectItems];
 	/* A set of choices (D17): a select, each object picked or not. */
 	NSString *kind = shown ? @"xf:output"
 		: field.isMany ? @"xf:select"
@@ -3779,6 +3527,324 @@ ORMXPathLiteral(NSString *text)
 - (NSArray<NSString *> *)notes
 {
 	return [_notes copy];
+}
+
+@end
+
+@implementation ORMQueryNode (ORMFormDocument)
+
+/* The roles of a compound's parts (Money: its amount's, its currency's),
+ * where the node's type is one; nil otherwise. */
+- (NSArray<ORMRole *> *)partRoles
+{
+	return self.isValue || self.objectType == nil ? nil : [ORMQuery partRolesOf:self.objectType];
+}
+
+/* Something entered beneath the node, not under a reference entered. */
+- (BOOL)entersBeneath
+{
+	for (ORMQueryStep *step in self.steps) {
+		if ([step.factType isUnary] && step.formPart == ORMFormPartEntered) {
+			return YES;
+		}
+		for (ORMQueryNode *each in step.nodes) {
+			if (each.formPart == ORMFormPartEntered
+			    || (each.formPart == ORMFormPartNone && !each.isGiven && [each entersBeneath])) {
+				return YES;
+			}
+		}
+	}
+	return NO;
+}
+
+@end
+
+@implementation ORMQueryStep (ORMFormDocument)
+
+/* Whether a step from the node goes to one of its parts. */
+- (BOOL)goesToOneOf:(NSArray<ORMRole *> *)parts
+{
+	for (ORMRole *part in parts) {
+		if (part.factType == self.factType) {
+			return YES;
+		}
+	}
+	return NO;
+}
+
+@end
+
+@implementation ORMCDAttribute (ORMFormDocument)
+
+/* The schema type of an attribute, a value type's temporal type telling a
+ * date from a moment. */
+- (NSString *)schemaTypeFor:(ORMObjectType *)valueType
+{
+	NSString *typeName = valueType.dataType.typeName ?: @"";
+	if ([typeName hasPrefix:@"DateAndTime"] || [typeName hasPrefix:@"AutoTimestamp"]) {
+		return @"xsd:dateTime";
+	}
+	if ([typeName hasPrefix:@"Date"]) {
+		return @"xsd:date";
+	}
+	if ([typeName hasPrefix:@"Time"]) {
+		return @"xsd:time";
+	}
+	NSDictionary *types = @{
+		@"Integer 16" : @"xsd:integer", @"Integer 32" : @"xsd:integer", @"Integer 64" : @"xsd:integer",
+		@"Decimal" : @"xsd:decimal", @"Double" : @"xsd:double", @"Float" : @"xsd:double",
+		@"Boolean" : @"xsd:boolean", @"Date" : @"xsd:dateTime", @"Binary" : @"xsd:base64Binary",
+	};
+	return [types objectForKey:self.attributeType ?: @""] ?: @"xsd:string";
+}
+
+@end
+
+@implementation ORMQuery (ORMFormDocument)
+
+/* The anchor's own steps: its, and its subtype parts' (+ is FillUp). */
+- (NSArray<ORMQueryStep *> *)anchorsOwnSteps
+{
+	NSMutableArray *steps = [NSMutableArray array];
+	NSMutableArray *nodes = [NSMutableArray arrayWithObject:self.root];
+	while ([nodes count] > 0) {
+		ORMQueryNode *node = [nodes firstObject];
+		[nodes removeObjectAtIndex:0];
+		for (ORMQueryStep *step in node.steps) {
+			[steps addObject:step];
+			if ([step isSubtyping]) {
+				[nodes addObjectsFromArray:step.nodes];
+			}
+		}
+	}
+	return steps;
+}
+
+/* "drives Vehicle1" in "had driver User / drives Vehicle1": the nodes
+ * below the node that are the same object as one outside it, with that one. */
+- (NSArray<NSArray<ORMQueryNode *> *> *)nodesSharedBelow:(ORMQueryNode *)node
+{
+	NSMutableSet *inside = [NSMutableSet set];
+	NSMutableArray *stack = [NSMutableArray arrayWithObject:node];
+	while ([stack count] > 0) {
+		ORMQueryNode *each = [stack lastObject];
+		[stack removeLastObject];
+		[inside addObject:each.identifier];
+		for (ORMQueryStep *step in each.steps) {
+			[stack addObjectsFromArray:step.nodes];
+		}
+	}
+	NSMutableArray *shared = [NSMutableArray array];
+	for (ORMQueryNode *each in [self nodes]) {
+		if (![inside containsObject:each.identifier] || each == node || each.label == nil) {
+			continue;
+		}
+		for (ORMQueryNode *other in [self nodes]) {
+			if (![inside containsObject:other.identifier] && other.objectType == each.objectType
+			    && [other.label isEqualToString:each.label]) {
+				[shared addObject:@[ each, other ]];
+				break;
+			}
+		}
+	}
+	return shared;
+}
+
+@end
+
+@implementation ORMObjectType (ORMFormDocument)
+
+/* A node's label: its role's name, else its type's. */
+- (NSString *)labelPlaying:(ORMRole *)role
+{
+	return [role.name length] > 0 ? role.name : (self.name ?: @"");
+}
+
+@end
+
+@implementation ORMQueryPart (ORMFormDocument)
+
+/* Whether a node the read lists is beneath the part. */
+- (BOOL)hasListedBeneath:(NSSet<NSString *> *)listed
+{
+	for (ORMQueryPart *each in self.parts) {
+		if ((!each.isStep && [listed containsObject:each.identifier]) || [each hasListedBeneath:listed]) {
+			return YES;
+		}
+	}
+	return NO;
+}
+
+@end
+
+@implementation ORMQueryPlan (ORMFormDocument)
+
+/* The plan with the flags' columns after its own; a union's each variant
+ * so (docs/QUERIES.md, Alternatives that list one node). */
+- (ORMQueryPlan *)planFlaggedWith:(NSArray<ORMPlanColumn *> *)columns
+{
+	ORMQueryPlan *flagged = [ORMQueryPlan planReading:self.entityName
+	                                            where:self.condition
+	                                          columns:[self.columns arrayByAddingObjectsFromArray:columns]
+	                                            sorts:self.sorts
+	                                            notes:self.notes
+	                                      definitions:self.definitions];
+	flagged.rowSorts = self.rowSorts;
+	if ([self.variants count] > 0) {
+		NSMutableArray *variants = [NSMutableArray array];
+		for (ORMQueryPlan *variant in self.variants) {
+			[variants addObject:[variant planFlaggedWith:columns]];
+		}
+		flagged.variants = variants;
+	}
+	return flagged;
+}
+
+- (ORMQueryPlan *)planWithParameters:(NSDictionary<NSString *, NSString *> *)names
+{
+	ORMQueryPlan *parameterized = [ORMQueryPlan planWithPropertyList:ORMParameterized([self propertyList], names) error:NULL];
+	return parameterized ?: self;
+}
+
+@end
+
+@implementation ORMQueryExpression (ORMFormDocument)
+
+/* The expression in XPath over the paths to its nodes' elements; nil where
+ * it uses what XPath cannot say (a function of moments, an aggregate). */
+- (NSString *)XPathOverPaths:(NSDictionary<NSString *, NSString *> *)paths
+{
+	switch (self.kind) {
+	case ORMQueryExpressionNode: {
+		NSString *path = [paths objectForKey:self.nodeId];
+		return path != nil ? [NSString stringWithFormat:@"number(%@)", path] : nil;
+	}
+	case ORMQueryExpressionConstant:
+		return [self.constant rangeOfString:@"''"].location == NSNotFound ? self.constant : nil;
+	case ORMQueryExpressionAggregate:
+		return nil;
+	case ORMQueryExpressionFunction:
+		break;
+	}
+	NSMutableArray *arguments = [NSMutableArray array];
+	for (ORMQueryExpression *argument in self.arguments) {
+		NSString *said = [argument XPathOverPaths:paths];
+		if (said == nil) {
+			return nil;
+		}
+		[arguments addObject:said];
+	}
+	NSString *a = [arguments firstObject], *b = [arguments count] > 1 ? [arguments objectAtIndex:1] : nil;
+	NSDictionary *infix = @{ @"add" : @"+", @"subtract" : @"-", @"multiply" : @"*", @"divide" : @"div" };
+	NSString *operator= [infix objectForKey:self.function];
+	if (operator!= nil && b != nil) {
+		return [NSString stringWithFormat:@"(%@ %@ %@)", a, operator, b];
+	}
+	if ([self.function isEqualToString:@"negate"]) {
+		return [NSString stringWithFormat:@"(-%@)", a];
+	}
+	if ([self.function isEqualToString:@"round"] && b != nil) {
+		ORMQueryExpression *places = [self.arguments objectAtIndex:1];
+		NSInteger n = places.kind == ORMQueryExpressionConstant ? [places.constant integerValue] : -1;
+		if (n < 0 || n > 9) {
+			return nil;
+		}
+		NSString *scale = [@"1" stringByPaddingToLength:(NSUInteger)n + 1 withString:@"0" startingAtIndex:0];
+		return n == 0 ? [NSString stringWithFormat:@"round(%@)", a]
+		              : [NSString stringWithFormat:@"(round(%@ * %@) div %@)", a, scale, scale];
+	}
+	if ([self.function isEqualToString:@"abs"]) {
+		return [NSString stringWithFormat:@"choose(%@ < 0, -%@, %@)", a, a, a];
+	}
+	if (([self.function isEqualToString:@"min"] || [self.function isEqualToString:@"max"]) && b != nil) {
+		NSString *less = [self.function isEqualToString:@"min"] ? @"<" : @">";
+		return [NSString stringWithFormat:@"choose(%@ %@ %@, %@, %@)", a, less, b, a, b];
+	}
+	if ([self.function isEqualToString:@"coalesce"] && b != nil) {
+		return [NSString stringWithFormat:@"choose(string(%@) != 'NaN', %@, %@)", a, a, b];
+	}
+	return nil;
+}
+
+/* The same over the elements, from a sibling's context. */
+- (NSString *)XPathOverElements:(NSDictionary<NSString *, NSString *> *)elements
+{
+	NSMutableDictionary *paths = [NSMutableDictionary dictionary];
+	for (NSString *nodeId in elements) {
+		[paths setObject:ORMSibling([elements objectForKey:nodeId]) forKey:nodeId];
+	}
+	return [self XPathOverPaths:paths];
+}
+
+@end
+
+@implementation ORMValueConstraint (ORMFormDocument)
+
+/* "number(.) >= 0 and number(.) <= 100", ". = 'M' or . = 'F'": a value
+ * constraint of a value at the context; nil for none it can say. */
+- (NSString *)XPathTest
+{
+	NSMutableArray *ranges = [NSMutableArray array];
+	BOOL quoted = [self quotesValues];
+	for (ORMValueRange *range in self.ranges) {
+		NSString *min = range.minValue, *max = range.maxValue;
+		if (quoted) {
+			if ([min length] == 0 || ![min isEqualToString:max] || [min rangeOfString:@"'"].location != NSNotFound) {
+				return nil;
+			}
+			[ranges addObject:[NSString stringWithFormat:@". = '%@'", min]];
+			continue;
+		}
+		NSMutableArray *bounds = [NSMutableArray array];
+		if ([min length] > 0) {
+			[bounds addObject:[NSString stringWithFormat:@"number(.) %@ %@",
+			                                             range.minInclusion == ORMRangeOpen ? @">" : @">=", min]];
+		}
+		if ([max length] > 0) {
+			[bounds addObject:[NSString stringWithFormat:@"number(.) %@ %@",
+			                                             range.maxInclusion == ORMRangeOpen ? @"<" : @"<=", max]];
+		}
+		if ([bounds count] == 0) {
+			continue;
+		}
+		[ranges addObject:[bounds componentsJoinedByString:@" and "]];
+	}
+	if ([ranges count] == 0) {
+		return nil;
+	}
+	return [ranges count] == 1 ? [ranges firstObject]
+	                           : [NSString stringWithFormat:@"(%@)", [ranges componentsJoinedByString:@") or ("]];
+}
+
+/* A list of single text values: a select1's items; nil for others. */
+- (NSArray<NSString *> *)selectItems
+{
+	if (![self quotesValues]) {
+		return nil;
+	}
+	NSMutableArray *items = [NSMutableArray array];
+	for (ORMValueRange *range in self.ranges) {
+		if ([range.minValue length] == 0 || ![range.minValue isEqualToString:range.maxValue]) {
+			return nil;
+		}
+		[items addObject:range.minValue];
+	}
+	return [items count] > 0 ? items : nil;
+}
+
+@end
+
+@implementation ORMFormField (ORMFormDocument)
+
+/* "../a = '' and ../b = ''": none of the fields given, from the one's
+ * context. */
+- (NSString *)noneGivenOf:(NSArray<ORMFormField *> *)fields
+{
+	NSMutableArray *tests = [NSMutableArray array];
+	for (ORMFormField *field in fields) {
+		[tests addObject:[NSString stringWithFormat:@"%@ = ''", ORMPathFrom(self.elementName, field.elementName)]];
+	}
+	return [tests componentsJoinedByString:@" and "];
 }
 
 @end

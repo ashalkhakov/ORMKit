@@ -886,6 +886,19 @@ static NSMutableArray<ORMXMLJournal *> *ORMOpenJournals;
 	NSMutableSet<NSValue *> *_recorded;
 }
 
+- (void)open
+{
+	if (ORMOpenJournals == nil) {
+		ORMOpenJournals = [NSMutableArray array];
+	}
+	[ORMOpenJournals addObject:self];
+}
+
+- (void)close
+{
+	[ORMOpenJournals removeObjectIdenticalTo:self];
+}
+
 - (instancetype)initWithDocument:(NSXMLDocument *)document
 {
 	if ((self = [super init])) {
@@ -975,21 +988,6 @@ static NSMutableArray<ORMXMLJournal *> *ORMOpenJournals;
 }
 
 @end
-
-void
-ORMOpenJournal(ORMXMLJournal *journal)
-{
-	if (ORMOpenJournals == nil) {
-		ORMOpenJournals = [NSMutableArray array];
-	}
-	[ORMOpenJournals addObject:journal];
-}
-
-void
-ORMCloseJournal(ORMXMLJournal *journal)
-{
-	[ORMOpenJournals removeObjectIdenticalTo:journal];
-}
 
 void
 ORMWillChange(NSXMLNode *node)

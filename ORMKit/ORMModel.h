@@ -27,6 +27,13 @@ extern NSString *const ORMSubtypeReadingText;
  * type; nil where there is none. */
 @property (nonatomic, readonly, copy) NSString *definitionText;
 @property (nonatomic, readonly, copy) NSString *noteText;
+/* What cannot stand without it, and goes when it goes: an object type's
+ * fact types (its link fact types too) and its reference mode's value type
+ * where nothing else plays it; a fact type's roles, its unaries' implicit
+ * boolean value types, the link fact types standing for its roles, and the
+ * type objectifying it; a reading's order, where it is the order's last.
+ * None for any other element. */
+- (NSArray<ORMElement *> *)dependents;
 @end
 
 #pragma mark Object types
@@ -398,6 +405,9 @@ typedef NS_ENUM(NSInteger, ORMModality) {
 /* NORMA's names for the ring types it supports, and back. */
 + (NSString *)nameOfRingType:(ORMRingType)type;
 + (ORMRingType)ringTypeNamed:(NSString *)name;
+/* The entity type a uniqueness constraint can identify: the one that
+ * plays every role opposite its roles in their binary fact types. */
+- (ORMObjectType *)identifiableObjectType;
 @end
 
 #pragma mark Values and data types

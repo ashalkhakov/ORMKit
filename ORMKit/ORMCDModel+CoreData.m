@@ -75,10 +75,10 @@ ORMCDDeleteRule(NSString *rule)
 	NSMutableSet *indexed = [NSMutableSet set];
 	for (NSArray *names in entity.uniquenessConstraints) {
 		/* One index of the same properties, once. */
-		if ([indexed containsObject:ORMCDIndexName(entity, names)]) {
+		if ([indexed containsObject:[entity indexNameFor:names]]) {
 			continue;
 		}
-		[indexed addObject:ORMCDIndexName(entity, names)];
+		[indexed addObject:[entity indexNameFor:names]];
 		NSMutableArray *elements = [NSMutableArray array];
 		for (NSString *name in names) {
 			NSPropertyDescription *property = [properties objectForKey:name];
@@ -88,7 +88,7 @@ ORMCDDeleteRule(NSString *rule)
 			}
 		}
 		if ([elements count] == [names count] && [elements count] > 0) {
-			[indexes addObject:[[NSFetchIndexDescription alloc] initWithName:ORMCDIndexName(entity, names) elements:elements]];
+			[indexes addObject:[[NSFetchIndexDescription alloc] initWithName:[entity indexNameFor:names] elements:elements]];
 		}
 	}
 	if ([indexes count] > 0) {

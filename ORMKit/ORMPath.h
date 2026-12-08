@@ -139,6 +139,11 @@ typedef NS_ENUM(NSInteger, ORMPathSourceKind) {
 /* A value type instance's value; an entity instance's identifying values,
  * joined: what a sample shows. */
 - (NSString *)displayText;
+/* The instance an instance is identified as: a subtype's with no
+ * identifier of its own is its supertype's. */
+- (ORMInstance *)identifiedInstance;
+
+- (ORMInstance *)rootInstance;
 @end
 
 /* A role an instance plays in the sample population: NORMA's element under

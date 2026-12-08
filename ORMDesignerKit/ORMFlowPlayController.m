@@ -12,20 +12,21 @@
 @property (nonatomic, strong) ORMFormElement *element;
 @property (nonatomic, copy) NSString *repeat;
 @property (nonatomic) NSUInteger row;
++ (instancetype)entryOf:(ORMFormElement *)element repeat:(NSString *)repeat row:(NSUInteger)row;
 @end
 
 @implementation ORMFlowPlayEntry
-@end
 
-static ORMFlowPlayEntry *
-ORMFlowPlayEntryOf(ORMFormElement *element, NSString *repeat, NSUInteger row)
++ (instancetype)entryOf:(ORMFormElement *)element repeat:(NSString *)repeat row:(NSUInteger)row
 {
-	ORMFlowPlayEntry *entry = [[ORMFlowPlayEntry alloc] init];
+	ORMFlowPlayEntry *entry = [[self alloc] init];
 	entry.element = element;
 	entry.repeat = repeat;
 	entry.row = row;
 	return entry;
 }
+
+@end
 
 @implementation ORMFlowPlayController {
 	ORMFlow *_flow;
@@ -292,7 +293,7 @@ ORMFlowPlayEntryOf(ORMFormElement *element, NSString *repeat, NSUInteger row)
 	NSMutableArray *shown = [NSMutableArray array];
 	for (ORMFormElement *element in form.elements) {
 		if (element.subtype == nil || [element.subtype isEqualToString:kind]) {
-			[shown addObject:ORMFlowPlayEntryOf(element, nil, NSNotFound)];
+			[shown addObject:[ORMFlowPlayEntry entryOf:element repeat:nil row:NSNotFound]];
 		}
 	}
 	for (NSString *name in [form repeatNames]) {
@@ -300,14 +301,14 @@ ORMFlowPlayEntryOf(ORMFormElement *element, NSString *repeat, NSUInteger row)
 		if (repeat.subtype != nil && ![repeat.subtype isEqualToString:kind]) {
 			continue;
 		}
-		[shown addObject:ORMFlowPlayEntryOf(nil, name, NSNotFound)];
+		[shown addObject:[ORMFlowPlayEntry entryOf:nil repeat:name row:NSNotFound]];
 		NSUInteger rows = [[_walk.session rowsOfRepeat:name] count];
 		for (NSUInteger row = 0; row < rows; row++) {
-			[shown addObject:ORMFlowPlayEntryOf(nil, name, row)];
+			[shown addObject:[ORMFlowPlayEntry entryOf:nil repeat:name row:row]];
 			/* Its own elements: not its key (the row says it) nor its link. */
 			for (ORMFormElement *element in repeat.elements) {
 				if (![element.role isEqualToString:@"key"] && ![element.name isEqualToString:repeat.linkElement ?: @""]) {
-					[shown addObject:ORMFlowPlayEntryOf(element, name, row)];
+					[shown addObject:[ORMFlowPlayEntry entryOf:element repeat:name row:row]];
 				}
 			}
 		}

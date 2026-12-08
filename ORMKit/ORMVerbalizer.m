@@ -5,6 +5,13 @@
 #import "ORMReadingText.h"
 #import "ORMXML.h"
 
+@interface ORMCardinality (ORMVerbalizer)
+/* "at most one", "at least 2 and at most 5", "exactly 3". */
+- (NSString *)verbalText;
+
+- (BOOL)isOne;
+@end
+
 @implementation ORMVerbalSpan
 
 + (instancetype)spanWithText:(NSString *)text style:(ORMVerbalStyle)style elementId:(NSString *)elementId
@@ -221,37 +228,6 @@ ORMQuoted(NSString *value, BOOL quotes)
 		return value;
 	}
 	return [NSString stringWithFormat:@"'%@'", [value stringByReplacingOccurrencesOfString:@"'" withString:@"''"]];
-}
-
-/* "at most one", "at least 2 and at most 5", "exactly 3". */
-static NSString *
-ORMCardinalityText(ORMCardinality *cardinality)
-{
-	NSMutableArray *parts = [NSMutableArray array];
-	for (NSArray<NSNumber *> *range in cardinality.ranges) {
-		NSUInteger from = [[range firstObject] unsignedIntegerValue];
-		NSUInteger to = [[range lastObject] unsignedIntegerValue];
-		NSString *(^n)(NSUInteger) = ^NSString *(NSUInteger value) {
-			return value == 1 ? @"one" : [NSString stringWithFormat:@"%lu", (unsigned long)value];
-		};
-		if (from == to) {
-			[parts addObject:[@"exactly " stringByAppendingString:n(from)]];
-		} else if (to == 0) {
-			[parts addObject:[@"at least " stringByAppendingString:n(from)]];
-		} else if (from == 0) {
-			[parts addObject:[@"at most " stringByAppendingString:n(to)]];
-		} else {
-			[parts addObject:[NSString stringWithFormat:@"at least %@ and at most %@", n(from), n(to)]];
-		}
-	}
-	return [parts componentsJoinedByString:@" or "];
-}
-
-static BOOL
-ORMCardinalityIsOne(ORMCardinality *cardinality)
-{
-	NSArray *range = [cardinality.ranges lastObject];
-	return [cardinality.ranges count] == 1 && [[range lastObject] unsignedIntegerValue] == 1;
 }
 
 @implementation ORMVerbalizer
@@ -594,8 +570,8 @@ ORMCardinalityIsOne(ORMCardinality *cardinality)
 		[b keyword:@"Each population of "];
 		[b objectType:type.name id:type.identifier];
 		[b keyword:@" contains "];
-		[b keyword:ORMCardinalityText(cardinality)];
-		[b keyword:ORMCardinalityIsOne(cardinality) ? @" instance" : @" instances"];
+		[b keyword:[cardinality verbalText]];
+		[b keyword:[cardinality isOne] ? @" instance" : @" instances"];
 		[self emit:b];
 	}
 	[self verbalizeText:type.definitionText label:@"Informal Definition: "];
@@ -1013,7 +989,7 @@ ORMCardinalityIsOne(ORMCardinality *cardinality)
 	if (cardinality != nil) {
 		/* "At most one Politician is president." */
 		self.source = cardinality.identifier;
-		NSString *quantifier = ORMCardinalityText(cardinality);
+		NSString *quantifier = [cardinality verbalText];
 		ORMSentenceBuilder *b = [[ORMSentenceBuilder alloc] init];
 		[b append:[self clause:[self readingOf:fact from:role] terms:^ORMSpokenTerm *(ORMRole *r) {
 			return ORMMakeTerm(quantifier, r.player.name, r.player.identifier);
@@ -1678,6 +1654,39 @@ ORMEscapeHTML(NSString *text)
 	}
 	[html appendString:@"</body></html>\n"];
 	return html;
+}
+
+@end
+
+@implementation ORMCardinality (ORMVerbalizer)
+
+/* "at most one", "at least 2 and at most 5", "exactly 3". */
+- (NSString *)verbalText
+{
+	NSMutableArray *parts = [NSMutableArray array];
+	for (NSArray<NSNumber *> *range in self.ranges) {
+		NSUInteger from = [[range firstObject] unsignedIntegerValue];
+		NSUInteger to = [[range lastObject] unsignedIntegerValue];
+		NSString *(^n)(NSUInteger) = ^NSString *(NSUInteger value) {
+			return value == 1 ? @"one" : [NSString stringWithFormat:@"%lu", (unsigned long)value];
+		};
+		if (from == to) {
+			[parts addObject:[@"exactly " stringByAppendingString:n(from)]];
+		} else if (to == 0) {
+			[parts addObject:[@"at least " stringByAppendingString:n(from)]];
+		} else if (from == 0) {
+			[parts addObject:[@"at most " stringByAppendingString:n(to)]];
+		} else {
+			[parts addObject:[NSString stringWithFormat:@"at least %@ and at most %@", n(from), n(to)]];
+		}
+	}
+	return [parts componentsJoinedByString:@" or "];
+}
+
+- (BOOL)isOne
+{
+	NSArray *range = [self.ranges lastObject];
+	return [self.ranges count] == 1 && [[range lastObject] unsignedIntegerValue] == 1;
 }
 
 @end

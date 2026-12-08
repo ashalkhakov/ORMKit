@@ -7,6 +7,26 @@
 
 @implementation ORMBatch
 
++ (ORMBatch *)batchNowFrom:(id<ORMCursor>)cursor count:(NSUInteger)count error:(NSError **)error
+{
+	__block ORMBatch *next = nil;
+	__block NSError *failed = nil;
+	__block BOOL answered = NO;
+	[cursor next:count completion:^(ORMBatch *batch, NSError *why) {
+		next = batch;
+		failed = why;
+		answered = YES;
+	}];
+	if (!answered) {
+		failed = [NSError errorWithDomain:ORMQueryPlanErrorDomain code:3
+		                         userInfo:@{ NSLocalizedDescriptionKey: @"A cursor that should answer at once did not." }];
+	}
+	if (next == nil && error != NULL) {
+		*error = failed;
+	}
+	return next;
+}
+
 + (instancetype)batchWithObjects:(NSArray *)objects answers:(NSDictionary<NSString *, id> *)answers
 {
 	ORMBatch *batch = [[self alloc] init];
@@ -747,24 +767,3 @@ ORMCompareRowsInOrder(id a, id b, void *context)
 }
 
 @end
-
-ORMBatch *
-ORMNextNow(id<ORMCursor> cursor, NSUInteger count, NSError **error)
-{
-	__block ORMBatch *next = nil;
-	__block NSError *failed = nil;
-	__block BOOL answered = NO;
-	[cursor next:count completion:^(ORMBatch *batch, NSError *why) {
-		next = batch;
-		failed = why;
-		answered = YES;
-	}];
-	if (!answered) {
-		failed = [NSError errorWithDomain:ORMQueryPlanErrorDomain code:3
-		                         userInfo:@{ NSLocalizedDescriptionKey: @"A cursor that should answer at once did not." }];
-	}
-	if (next == nil && error != NULL) {
-		*error = failed;
-	}
-	return next;
-}

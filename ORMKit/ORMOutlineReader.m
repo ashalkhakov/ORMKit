@@ -71,9 +71,17 @@ typedef NS_ENUM(NSInteger, ORMOutlineTokenKind) {
 @property (nonatomic) ORMOutlineTokenKind kind;
 @property (nonatomic, copy) NSString *text;
 @property (nonatomic) NSRange range;
+/* "<>", "<=", ">=", "=", "<", ">". */
+- (BOOL)isComparison;
 @end
 
 @implementation ORMOutlineToken
+
+- (BOOL)isComparison
+{
+	return self.kind == ORMOutlineSymbol && [@[ @"<>", @"<=", @">=", @"=", @"<", @">" ] containsObject:self.text];
+}
+
 @end
 
 static BOOL
@@ -95,8 +103,6 @@ ORMAddToken(NSMutableArray *tokens, NSString *text, ORMOutlineTokenKind kind, NS
 	token.text = as ?: [text substringWithRange:token.range];
 	[tokens addObject:token];
 }
-
-static BOOL ORMIsComparison(ORMOutlineToken *token);
 
 /* The text's tokens. A single quote opens a value only where one can
  * start, after a comparison, "(" or ","; elsewhere, and everywhere in a
@@ -121,7 +127,7 @@ ORMOutlineLex(NSString *text, BOOL values)
 			}
 			ORMAddToken(tokens, text, ORMOutlineWord, start, i, nil);
 		} else if (c[i] == '\'' && values
-		           && (ORMIsComparison([tokens lastObject]) || [[[tokens lastObject] text] isEqualToString:@"("]
+		           && ([[tokens lastObject] isComparison] || [[[tokens lastObject] text] isEqualToString:@"("]
 		               || [[[tokens lastObject] text] isEqualToString:@","])) {
 			/* To the closing quote, a doubled one in it; to the end where
 			 * none closes it. */
@@ -175,12 +181,6 @@ ORMSource(NSString *text, NSArray<ORMOutlineToken *> *tokens, NSUInteger from, N
 }
 
 /* A comparison token: "<>", "<=", ">=", "=", "<", ">". */
-static BOOL
-ORMIsComparison(ORMOutlineToken *token)
-{
-	return token.kind == ORMOutlineSymbol && [@[ @"<>", @"<=", @">=", @"=", @"<", @">" ] containsObject:token.text];
-}
-
 /* The tokens from the position that touch one another, no space between:
  * how far a value typed bare runs ("-5", "2026-10-01"); not into the marks
  * after it ("100(shown)"). */
@@ -314,7 +314,7 @@ ORMTakeNode(NSString *text, NSArray<ORMOutlineToken *> *tokens, NSUInteger *at, 
 			node.value = ORMSource(text, tokens, i + 1, close + 1);
 			i = close + 1;
 		}
-	} else if (conditional && ORMIsComparison(next) && i + 1 < n) {
+	} else if (conditional && [next isComparison] && i + 1 < n) {
 		ORMOutlineToken *value = [tokens objectAtIndex:i + 1];
 		NSUInteger end = value.kind == ORMOutlineQuoted ? i + 2 : ORMAdjacentEnd(tokens, i + 1);
 		if (end > i + 1) {
@@ -370,7 +370,7 @@ ORMReadValueLine(ORMOutlineLine *line, NSString **name, NSString **typeName, NSS
 	for (NSUInteger i = equals; i < end; i++) {
 		ORMOutlineToken *token = [tokens objectAtIndex:i];
 		depth += [token.text isEqualToString:@"("] ? 1 : [token.text isEqualToString:@")"] ? -1 : 0;
-		if (depth == 0 && ORMIsComparison(token) && i > equals && i + 1 < end) {
+		if (depth == 0 && [token isComparison] && i > equals && i + 1 < end) {
 			said.comparison = token.text;
 			said.value = ORMSource(text, tokens, i + 1, end);
 			end = i;
@@ -853,7 +853,7 @@ ORMMatchParts(NSString *text, NSArray<ORMOutlineToken *> *tokens, NSUInteger at,
 	NSString *function = nil, *ofName = nil, *groupName = nil, *comparison = nil;
 	if (ORMNext(tokens, &at, @"+") && ORMTakeAggregate(text, tokens, &at, &function, &ofName) && ORMNext(tokens, &at, @"for")) {
 		for (NSUInteger i = at + 1; i + 1 < [tokens count] && comparison == nil; i++) {
-			if (ORMIsComparison([tokens objectAtIndex:i])) {
+			if ([[tokens objectAtIndex:i] isComparison]) {
 				groupName = ORMSource(text, tokens, at, i);
 				comparison = [[tokens objectAtIndex:i] text];
 				compared = i + 1;

@@ -149,39 +149,8 @@
 			continue;
 		}
 		[doomed addObject:elementId];
-		if ([element isKindOfClass:[ORMObjectType class]]) {
-			ORMObjectType *type = element;
-			for (ORMRole *role in type.playedRoles) {
-				[pending addObject:role.factType.identifier];
-			}
-			for (ORMFactType *link in type.nestedFactType.linkFactTypes) {
-				[pending addObject:link.identifier];
-			}
-			/* Its reference mode's value type, when nothing else uses it. */
-			ORMObjectType *value = type.referenceModeValueType;
-			if (value != nil && [value.playedRoles count] == 1) {
-				[pending addObject:value.identifier];
-			}
-		} else if ([element isKindOfClass:[ORMFactType class]]) {
-			ORMFactType *fact = element;
-			for (ORMRole *role in fact.roles) {
-				[doomed addObject:role.identifier];
-				if (role.player.isImplicitBooleanValue) {
-					[pending addObject:role.player.identifier];
-				}
-				/* Link fact types stand for the roles. */
-				for (ORMRole *proxy in role.proxies) {
-					[pending addObject:proxy.factType.identifier];
-				}
-			}
-			if (fact.objectifyingType != nil) {
-				[pending addObject:fact.objectifyingType.identifier];
-			}
-		} else if ([element isKindOfClass:[ORMReading class]]) {
-			ORMReading *reading = element;
-			if ([reading.readingOrder.readings count] == 1) {
-				[doomed addObject:reading.readingOrder.identifier];
-			}
+		for (ORMElement *dependent in [element dependents]) {
+			[pending addObject:dependent.identifier];
 		}
 	}
 	return doomed;

@@ -2,6 +2,35 @@
 #import "ORMQueryPlanner.h"
 #import "ORMQueryPlaces.h"
 
+@interface ORMQueryNode (ORMQueryPlanner)
+/* A node's one link down to a subtype; nil where it has none, or more. */
+- (ORMQueryStep *)linkDown;
+@end
+
+@interface ORMQueryPlan (ORMQueryPlanner)
+/* Sorts by the plan's columns at the indexes. */
+- (NSArray<ORMPlanSort *> *)sortsByColumns:(NSArray<NSArray *> *)order;
+@end
+
+@interface ORMQuery (ORMQueryPlanner)
+/* A variant's sorted columns, in its nodes' order: @[ column index,
+ * ascending ] each. */
+- (NSArray<NSArray *> *)sortedColumnsIn:(ORMQueryPlan *)plan;
+@end
+
+@interface ORMPlanPath (ORMQueryPlanner)
+/* A to-one step taken, with what is said beyond it: set, where that alone
+ * would not say so. */
+- (ORMPlanCondition *)throughWith:(ORMPlanCondition *)beyond;
+@end
+
+@interface ORMPlanCondition (ORMQueryPlanner)
+/* Whether the condition holds of nothing: a not, and what is made of nots.
+ * Through a to-one that is not set, it would hold, though the step is
+ * not taken. */
+- (BOOL)holdsOfNothing;
+@end
+
 /* Where the planning stands: an object or a value, as a plan path (from a
  * variable, or from the object read), and the same reached from the object
  * read, as the mapped properties it went through. */
@@ -89,46 +118,6 @@ ORMAnyOf(NSArray<ORMPlanCondition *> *parts)
 	return [parts count] == 0 ? nil : ([parts count] == 1 ? [parts firstObject] : [ORMPlanCondition any:parts]);
 }
 
-/* Whether the condition holds of nothing: a not, and what is made of nots.
- * Through a to-one that is not set, it would hold, though the step is
- * not taken. */
-static BOOL
-ORMHoldsOfNothing(ORMPlanCondition *condition)
-{
-	switch (condition.kind) {
-	case ORMPlanNot:
-		return YES;
-	case ORMPlanAnd:
-		for (ORMPlanCondition *operand in condition.operands) {
-			if (!ORMHoldsOfNothing(operand)) {
-				return NO;
-			}
-		}
-		return YES;
-	case ORMPlanOr:
-		for (ORMPlanCondition *operand in condition.operands) {
-			if (ORMHoldsOfNothing(operand)) {
-				return YES;
-			}
-		}
-		return NO;
-	default:
-		return NO;
-	}
-}
-
-/* A to-one step taken, with what is said beyond it: set, where that alone
- * would not say so. */
-static ORMPlanCondition *
-ORMThrough(ORMPlanPath *path, ORMPlanCondition *beyond)
-{
-	if (beyond == nil) {
-		return [ORMPlanCondition notNull:path];
-	}
-	return ORMHoldsOfNothing(beyond) ? ORMAllOf(@[ [ORMPlanCondition notNull:path], beyond ]) : beyond;
-}
-
-static NSArray<ORMPlanSort *> *ORMSortsByColumn(ORMQueryPlan *plan, NSArray<NSArray *> *order);
 static NSIndexSet *ORMColumnsUnder(NSString *stepId, ORMQuery *variant, ORMQueryPlan *plan);
 
 @implementation ORMQueryPlanner
@@ -331,24 +320,6 @@ ORMColumnsUnder(NSString *stepId, ORMQuery *variant, ORMQueryPlan *plan)
 	return under;
 }
 
-/* A variant's sorted columns, in its nodes' order: @[ column index,
- * ascending ] each. */
-static NSArray<NSArray *> *
-ORMSortedColumnsOf(ORMQuery *variant, ORMQueryPlan *plan)
-{
-	NSArray *ids = [plan.columns valueForKey:@"nodeId"];
-	NSMutableArray *sorted = [NSMutableArray array];
-	NSMutableIndexSet *seen = [NSMutableIndexSet indexSet];
-	for (ORMQueryNode *node in [variant nodes]) {
-		NSUInteger column = node.sortOrder != ORMQueryUnsorted ? [ids indexOfObject:node.identifier] : NSNotFound;
-		if (column != NSNotFound && ![seen containsIndex:column]) {
-			[seen addIndex:column];
-			[sorted addObject:@[ @(column), @(node.sortOrder == ORMQueryAscending) ]];
-		}
-	}
-	return sorted;
-}
-
 /* A union's sorts: each node sorted by, in any variant, by its column,
  * named by the first variant's node there; nil where none is. Its rows are
  * its variants' merged, each variant's in that order: one that sorts
@@ -359,7 +330,7 @@ ORMSortedColumnsOf(ORMQuery *variant, ORMQueryPlan *plan)
 	NSMutableArray *order = [NSMutableArray array];
 	NSMutableIndexSet *seen = [NSMutableIndexSet indexSet];
 	for (NSUInteger i = 0; i < [variants count]; i++) {
-		for (NSArray *each in ORMSortedColumnsOf([variants objectAtIndex:i], [plans objectAtIndex:i])) {
+		for (NSArray *each in [[variants objectAtIndex:i] sortedColumnsIn:[plans objectAtIndex:i]]) {
 			if (![seen containsIndex:[[each firstObject] unsignedIntegerValue]]) {
 				[seen addIndex:[[each firstObject] unsignedIntegerValue]];
 				[order addObject:each];
@@ -371,23 +342,11 @@ ORMSortedColumnsOf(ORMQuery *variant, ORMQueryPlan *plan)
 	}
 	for (NSUInteger i = 0; i < [variants count]; i++) {
 		ORMQueryPlan *plan = [plans objectAtIndex:i];
-		if (![ORMSortedColumnsOf([variants objectAtIndex:i], plan) isEqualToArray:order]) {
-			plan.rowSorts = ORMSortsByColumn(plan, order);
+		if (![[[variants objectAtIndex:i] sortedColumnsIn:plan] isEqualToArray:order]) {
+			plan.rowSorts = [plan sortsByColumns:order];
 		}
 	}
-	return ORMSortsByColumn([plans firstObject], order);
-}
-
-/* Sorts by the plan's columns at the indexes. */
-static NSArray<ORMPlanSort *> *
-ORMSortsByColumn(ORMQueryPlan *plan, NSArray<NSArray *> *order)
-{
-	NSMutableArray *sorts = [NSMutableArray array];
-	for (NSArray *each in order) {
-		ORMPlanColumn *column = [plan.columns objectAtIndex:[[each firstObject] unsignedIntegerValue]];
-		[sorts addObject:[ORMPlanSort sortByColumnOf:column.nodeId ascending:[[each lastObject] boolValue]]];
-	}
-	return sorts;
+	return [[plans firstObject] sortsByColumns:order];
 }
 
 /* A query whose steps through derived fact types are put as their paths
@@ -1484,22 +1443,6 @@ ORMSortsByColumn(ORMQueryPlan *plan, NSArray<NSArray *> *order)
 	return YES;
 }
 
-/* A node's one link down to a subtype; nil where it has none, or more. */
-static ORMQueryStep *
-ORMLinkDown(ORMQueryNode *node)
-{
-	ORMQueryStep *link = nil;
-	for (ORMQueryStep *step in node.steps) {
-		if ([step isSubtyping]) {
-			if (link != nil) {
-				return nil;
-			}
-			link = step;
-		}
-	}
-	return link;
-}
-
 /* The subtype a member is, by its links down ("is Event", "is
  * MeteredEvent", "is FillUp2"), one object: each node on the way has that
  * one link, says nothing else of itself, and is alone; the subtype has an
@@ -1511,7 +1454,7 @@ ORMLinkDown(ORMQueryNode *node)
 - (ORMQueryNode *)innerOf:(ORMQueryNode *)member chain:(NSMutableArray *)chain
 {
 	ORMQueryNode *inner = member;
-	for (ORMQueryStep *link = ORMLinkDown(inner); link != nil; link = ORMLinkDown(inner)) {
+	for (ORMQueryStep *link = [inner linkDown]; link != nil; link = [inner linkDown]) {
 		ORMQueryNode *next = [link.nodes count] == 1 ? [link.nodes firstObject] : nil;
 		if (next == nil || link.readOperator != ORMQueryAnd || link.countComparison != nil || inner.comparison != nil
 		    || [inner.values count] > 0 || ![next.objectType isSubtypeOf:inner.objectType] || ![self isAlone:next]) {
@@ -2233,7 +2176,7 @@ ORMLinkDown(ORMQueryNode *node)
 		}
 		/* Through nothing, no condition holds: the condition says it is set,
 		 * or it is said beside one that holds of nothing (a not). */
-		return ORMThrough(reached.path, [self conditionFor:node entity:destination at:reached columns:columns]);
+		return [reached.path throughWith:[self conditionFor:node entity:destination at:reached columns:columns]];
 	}
 	NSString *variable = [self nextVariable];
 	[_scope addObject:variable];
@@ -2338,7 +2281,7 @@ ORMLinkDown(ORMQueryNode *node)
 		return [ORMPlanCondition maybe:reached.path variable:variable where:body];
 	}
 	if (variable == nil) {
-		return ORMThrough(reached.path, body);
+		return [reached.path throughWith:body];
 	}
 	ORMQueryNode *start = nil;
 	ORMCDProperty *firstHop = nil;
@@ -2639,6 +2582,106 @@ ORMLinkDown(ORMQueryNode *node)
 	ORMQueryPlan *plan = [ORMQueryPlan planReading:joined.name where:condition columns:@[] sorts:@[] notes:@[]];
 	BOOL correlated = [[condition freeVariables] containsObject:outer];
 	return [ORMPlanCondition matchesDefinition:[self define:@"join" plan:plan] pairs:pairs outer:correlated ? outer : nil];
+}
+
+@end
+
+@implementation ORMPlanCondition (ORMQueryPlanner)
+
+/* Whether the condition holds of nothing: a not, and what is made of nots.
+ * Through a to-one that is not set, it would hold, though the step is
+ * not taken. */
+- (BOOL)holdsOfNothing
+{
+	switch (self.kind) {
+	case ORMPlanNot:
+		return YES;
+	case ORMPlanAnd:
+		for (ORMPlanCondition *operand in self.operands) {
+			if (![operand holdsOfNothing]) {
+				return NO;
+			}
+		}
+		return YES;
+	case ORMPlanOr:
+		for (ORMPlanCondition *operand in self.operands) {
+			if ([operand holdsOfNothing]) {
+				return YES;
+			}
+		}
+		return NO;
+	default:
+		return NO;
+	}
+}
+
+@end
+
+@implementation ORMPlanPath (ORMQueryPlanner)
+
+/* A to-one step taken, with what is said beyond it: set, where that alone
+ * would not say so. */
+- (ORMPlanCondition *)throughWith:(ORMPlanCondition *)beyond
+{
+	if (beyond == nil) {
+		return [ORMPlanCondition notNull:self];
+	}
+	return [beyond holdsOfNothing] ? ORMAllOf(@[ [ORMPlanCondition notNull:self], beyond ]) : beyond;
+}
+
+@end
+
+@implementation ORMQuery (ORMQueryPlanner)
+
+/* A variant's sorted columns, in its nodes' order: @[ column index,
+ * ascending ] each. */
+- (NSArray<NSArray *> *)sortedColumnsIn:(ORMQueryPlan *)plan
+{
+	NSArray *ids = [plan.columns valueForKey:@"nodeId"];
+	NSMutableArray *sorted = [NSMutableArray array];
+	NSMutableIndexSet *seen = [NSMutableIndexSet indexSet];
+	for (ORMQueryNode *node in [self nodes]) {
+		NSUInteger column = node.sortOrder != ORMQueryUnsorted ? [ids indexOfObject:node.identifier] : NSNotFound;
+		if (column != NSNotFound && ![seen containsIndex:column]) {
+			[seen addIndex:column];
+			[sorted addObject:@[ @(column), @(node.sortOrder == ORMQueryAscending) ]];
+		}
+	}
+	return sorted;
+}
+
+@end
+
+@implementation ORMQueryPlan (ORMQueryPlanner)
+
+/* Sorts by the plan's columns at the indexes. */
+- (NSArray<ORMPlanSort *> *)sortsByColumns:(NSArray<NSArray *> *)order
+{
+	NSMutableArray *sorts = [NSMutableArray array];
+	for (NSArray *each in order) {
+		ORMPlanColumn *column = [self.columns objectAtIndex:[[each firstObject] unsignedIntegerValue]];
+		[sorts addObject:[ORMPlanSort sortByColumnOf:column.nodeId ascending:[[each lastObject] boolValue]]];
+	}
+	return sorts;
+}
+
+@end
+
+@implementation ORMQueryNode (ORMQueryPlanner)
+
+/* A node's one link down to a subtype; nil where it has none, or more. */
+- (ORMQueryStep *)linkDown
+{
+	ORMQueryStep *link = nil;
+	for (ORMQueryStep *step in self.steps) {
+		if ([step isSubtyping]) {
+			if (link != nil) {
+				return nil;
+			}
+			link = step;
+		}
+	}
+	return link;
 }
 
 @end

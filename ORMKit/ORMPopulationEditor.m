@@ -5,6 +5,11 @@
 #import "ORMDeriver.h"
 #import "ORMQuery.h"
 
+@interface ORMObjectType (ORMPopulationEditor)
+/* A number or a moment: NORMA writes its culture-invariant form beside it. */
+- (BOOL)hasInvariantForm;
+@end
+
 /* What a sample population adds: the order it was made in, each a kind and
  * what it names. */
 typedef NS_ENUM(NSInteger, ORMSampleKind) {
@@ -167,14 +172,6 @@ ORMKeyOf(NSString *typeId, NSDictionary<NSString *, NSString *> *byRole)
 		_editor = editor;
 	}
 	return self;
-}
-
-/* A number or a moment: NORMA writes its culture-invariant form beside it. */
-static BOOL
-ORMHasInvariantForm(ORMObjectType *type)
-{
-	ORMDataTypeFamily family = type.dataType.family;
-	return family == ORMDataTypeNumeric || family == ORMDataTypeTemporal;
 }
 
 - (BOOL)refuse:(NSString *)why reason:(NSString **)reason
@@ -454,7 +451,7 @@ ORMResolved(NSDictionary<NSString *, NSString *> *renamed, NSString *identifier)
 				}
 				ORMInstance *instance = [self newInstance:@"ValueTypeInstance" of:type identifier:item.identifier];
 				instance.value = item.text;
-				if (ORMHasInvariantForm([types objectForKey:item.identifier])) {
+				if ([[types objectForKey:item.identifier] hasInvariantForm]) {
 					instance.invariantValue = item.text;
 				}
 				[self addInstance:instance];
@@ -1483,6 +1480,17 @@ ORMWrapPart(NSString *name, BOOL composite)
 			[self removeFromPopulation:element];
 		}
 	}];
+}
+
+@end
+
+@implementation ORMObjectType (ORMPopulationEditor)
+
+/* A number or a moment: NORMA writes its culture-invariant form beside it. */
+- (BOOL)hasInvariantForm
+{
+	ORMDataTypeFamily family = self.dataType.family;
+	return family == ORMDataTypeNumeric || family == ORMDataTypeTemporal;
 }
 
 @end

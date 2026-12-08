@@ -39,8 +39,11 @@ ORMReadingSizeFor(NSString *text, ORMDiagram *diagram)
 	return ORMReadingSizeOn([DKAppKitSurface surface], text, diagram);
 }
 
-NSRect
-ORMDrawingBounds(ORMDiagram *diagram)
+@implementation ORMDiagram (ORMRendering)
+
+- (NSRect)drawingBounds
 {
-	return ORMPaintedBounds(diagram, [DKAppKitSurface surface]);
+	return [self paintedBoundsOn:[DKAppKitSurface surface]];
 }
+
+@end

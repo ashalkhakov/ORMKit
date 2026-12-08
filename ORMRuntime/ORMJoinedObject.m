@@ -3,6 +3,30 @@
 #import <CoreData/CoreData.h>
 #import <objc/runtime.h>
 
+@interface NSManagedObject (ORMJoinedObject)
+/* The hub's value: as given (the values before a change), or as it is. */
+- (id)orm_hubValueIn:(NSDictionary *)values forKey:(NSString *)key;
+
+/* The hub's row in the entity, found by what joins it; made, with those
+ * values, where there is none and create says so. nil where there is none,
+ * or no value to join it by. */
+- (NSManagedObject *)orm_rowOf:(ORMJoinedType *)type in:(NSString *)entity create:(BOOL)create values:(NSDictionary *)values;
+
+/* The hub's rows in its members, by entity. */
+- (NSDictionary *)orm_rowsOf:(ORMJoinedType *)type values:(NSDictionary *)values;
+
+/* Each row joined again by the values of the one it joins to, as they are
+ * now; deleted where one of those is now nil, or the row it joins to was:
+ * it is no longer the instance's. */
+- (void)orm_rejoin:(ORMJoinedType *)type rows:(NSDictionary *)rows;
+
+/* An outer member's row let go of where it keeps nothing, and nothing
+ * joins to it; then the one it joins to, the same way. */
+- (void)orm_releaseRowOf:(ORMJoinedType *)type in:(NSString *)entity;
+
+- (NSError *)orm_joinViolation:(NSString *)text;
+@end
+
 /* Whether the property holds anything: a to-many not empty, anything
  * else set. */
 static BOOL
@@ -13,135 +37,6 @@ ORMHolds(id object, NSString *key)
 		return [value count] > 0;
 	}
 	return value != nil;
-}
-
-/* The hub's value: as given (the values before a change), or as it is. */
-static id
-ORMHubValue(NSManagedObject *hub, NSDictionary *values, NSString *key)
-{
-	id value = values != nil ? [values objectForKey:key] : [hub valueForKey:key];
-	return value == [NSNull null] ? nil : value;
-}
-
-/* The hub's row in the entity, found by what joins it; made, with those
- * values, where there is none and create says so. nil where there is none,
- * or no value to join it by. */
-static NSManagedObject *
-ORMMemberRow(NSManagedObject *hub, ORMJoinedType *type, NSString *entity, BOOL create, NSDictionary *values)
-{
-	if ([[[hub entity] name] isEqualToString:entity]) {
-		return hub;
-	}
-	NSDictionary *member = [type member:entity];
-	NSManagedObject *via = member != nil ? ORMMemberRow(hub, type, [member objectForKey:@"via"], create, values) : nil;
-	if (via == nil) {
-		return nil;
-	}
-	NSMutableArray *parts = [NSMutableArray array];
-	NSMutableArray *joining = [NSMutableArray array];
-	for (NSArray *pair in [member objectForKey:@"on"]) {
-		id value = via == hub ? ORMHubValue(hub, values, [pair firstObject]) : [via valueForKey:[pair firstObject]];
-		if (value == nil) {
-			return nil;
-		}
-		[joining addObject:value];
-		[parts addObject:[NSPredicate predicateWithFormat:@"%K == %@", [pair lastObject], value]];
-	}
-	NSFetchRequest *fetch = [NSFetchRequest fetchRequestWithEntityName:entity];
-	fetch.predicate = [NSCompoundPredicate andPredicateWithSubpredicates:parts];
-	NSManagedObject *row = [[[hub managedObjectContext] executeFetchRequest:fetch error:NULL] firstObject];
-	if (row == nil && create) {
-		row = [NSEntityDescription insertNewObjectForEntityForName:entity inManagedObjectContext:[hub managedObjectContext]];
-		NSArray *on = [member objectForKey:@"on"];
-		for (NSUInteger i = 0; i < [on count]; i++) {
-			[row setValue:[joining objectAtIndex:i] forKey:[[on objectAtIndex:i] lastObject]];
-		}
-	}
-	return row;
-}
-
-/* The hub's rows in its members, by entity. */
-static NSDictionary *
-ORMMemberRows(NSManagedObject *hub, ORMJoinedType *type, NSDictionary *values)
-{
-	NSMutableDictionary *rows = [NSMutableDictionary dictionary];
-	for (NSDictionary *member in type.members) {
-		NSManagedObject *row = ORMMemberRow(hub, type, [member objectForKey:@"entity"], NO, values);
-		if (row != nil) {
-			[rows setObject:row forKey:[member objectForKey:@"entity"]];
-		}
-	}
-	return rows;
-}
-
-/* Each row joined again by the values of the one it joins to, as they are
- * now; deleted where one of those is now nil, or the row it joins to was:
- * it is no longer the instance's. */
-static void
-ORMRejoin(NSManagedObject *hub, ORMJoinedType *type, NSDictionary *rows)
-{
-	NSMutableSet *gone = [NSMutableSet set];
-	for (NSDictionary *member in type.members) {
-		NSManagedObject *row = [rows objectForKey:[member objectForKey:@"entity"]];
-		NSString *viaName = [member objectForKey:@"via"];
-		NSManagedObject *via = [[[hub entity] name] isEqualToString:viaName] ? hub : [rows objectForKey:viaName];
-		if (row == nil || via == nil) {
-			continue;
-		}
-		BOOL released = [gone containsObject:viaName];
-		for (NSArray *pair in [member objectForKey:@"on"]) {
-			released = released || [via valueForKey:[pair firstObject]] == nil;
-		}
-		if (released) {
-			[[row managedObjectContext] deleteObject:row];
-			[gone addObject:[member objectForKey:@"entity"]];
-			continue;
-		}
-		for (NSArray *pair in [member objectForKey:@"on"]) {
-			id value = [via valueForKey:[pair firstObject]];
-			id now = [row valueForKey:[pair lastObject]];
-			if (value != now && ![value isEqual:now]) {
-				[row setValue:value forKey:[pair lastObject]];
-			}
-		}
-	}
-}
-
-/* An outer member's row let go of where it keeps nothing, and nothing
- * joins to it; then the one it joins to, the same way. */
-static void
-ORMReleaseRow(NSManagedObject *hub, ORMJoinedType *type, NSString *entity)
-{
-	NSDictionary *member = [type member:entity];
-	if (member == nil || ![[member objectForKey:@"outer"] boolValue]) {
-		return;
-	}
-	NSManagedObject *row = ORMMemberRow(hub, type, entity, NO, nil);
-	if (row == nil) {
-		return;
-	}
-	for (NSString *key in [member objectForKey:@"holds"]) {
-		if (ORMHolds(row, key)) {
-			return;
-		}
-	}
-	for (NSDictionary *other in type.members) {
-		if ([[other objectForKey:@"via"] isEqualToString:entity]
-		    && ORMMemberRow(hub, type, [other objectForKey:@"entity"], NO, nil) != nil) {
-			return;
-		}
-	}
-	[[row managedObjectContext] deleteObject:row];
-	ORMReleaseRow(hub, type, [member objectForKey:@"via"]);
-}
-
-static NSError *
-ORMJoinViolation(NSManagedObject *hub, NSString *text)
-{
-	return [NSError errorWithDomain:NSCocoaErrorDomain
-	                           code:NSManagedObjectValidationError
-	                       userInfo:@{ NSLocalizedDescriptionKey: text, NSValidationObjectErrorKey: hub,
-		                               @"ORMConstraint": @"Joined", @"ORMKeys": @[] }];
 }
 
 #pragma mark Properties, resolved from the table
@@ -260,7 +155,7 @@ ORMJoinedSetter(ORMJoinedObject *self, SEL _cmd, id value)
 
 - (NSManagedObject *)rowIn:(NSString *)entityName
 {
-	return ORMMemberRow(_object, [[self class] joinedType], entityName, NO, nil);
+	return [_object orm_rowOf:[[self class] joinedType] in:entityName create:NO values:nil];
 }
 
 - (id)valueForKey:(NSString *)key in:(NSString *)entityName
@@ -272,7 +167,7 @@ ORMJoinedSetter(ORMJoinedObject *self, SEL _cmd, id value)
 {
 	ORMJoinedType *type = [[self class] joinedType];
 	BOOL some = value != nil && !([value respondsToSelector:@selector(count)] && [value count] == 0);
-	NSManagedObject *row = ORMMemberRow(_object, type, entityName, some, nil);
+	NSManagedObject *row = [_object orm_rowOf:type in:entityName create:some values:nil];
 	if (row == nil) {
 		if (some) {
 			[NSException raise:NSInternalInconsistencyException format:@"%@ has no value to keep its %@ row by.",
@@ -280,17 +175,17 @@ ORMJoinedSetter(ORMJoinedObject *self, SEL _cmd, id value)
 		}
 		return;
 	}
-	NSDictionary *rows = ORMMemberRows(_object, type, nil);
+	NSDictionary *rows = [_object orm_rowsOf:type values:nil];
 	[row setValue:value forKey:key];
-	ORMRejoin(_object, type, rows);
+	[_object orm_rejoin:type rows:rows];
 	if (!some && row != _object) {
-		ORMReleaseRow(_object, type, entityName);
+		[_object orm_releaseRowOf:type in:entityName];
 	}
 }
 
 - (void)delete
 {
-	for (NSManagedObject *row in [ORMMemberRows(_object, [[self class] joinedType], nil) allValues]) {
+	for (NSManagedObject *row in [[_object orm_rowsOf:[[self class] joinedType] values:nil] allValues]) {
 		[[row managedObjectContext] deleteObject:row];
 	}
 	[[_object managedObjectContext] deleteObject:_object];
@@ -308,26 +203,153 @@ ORMJoinedSetter(ORMJoinedObject *self, SEL _cmd, id value)
 			/* Its rows by its values before the change, and by those it had
 			 * when deleted: re-keyed through the class, its rows followed it. */
 			NSMutableSet *rows = [NSMutableSet set];
-			[rows addObjectsFromArray:[ORMMemberRows(hub, type, [hub committedValuesForKeys:nil]) allValues]];
-			[rows addObjectsFromArray:[ORMMemberRows(hub, type, nil) allValues]];
+			[rows addObjectsFromArray:[[hub orm_rowsOf:type values:[hub committedValuesForKeys:nil]] allValues]];
+			[rows addObjectsFromArray:[[hub orm_rowsOf:type values:nil] allValues]];
 			for (NSManagedObject *row in rows) {
 				[[hub managedObjectContext] deleteObject:row];
 			}
 			continue;
 		}
 		if (![hub isInserted]) {
-			ORMRejoin(hub, type, ORMMemberRows(hub, type, [hub committedValuesForKeys:nil]));
+			[hub orm_rejoin:type rows:[hub orm_rowsOf:type values:[hub committedValuesForKeys:nil]]];
 			continue;
 		}
 		for (NSDictionary *member in type.members) {
 			if ([[member objectForKey:@"outer"] boolValue]
-			    || ORMMemberRow(hub, type, [member objectForKey:@"entity"], YES, nil) != nil) {
+			    || [hub orm_rowOf:type in:[member objectForKey:@"entity"] create:YES values:nil] != nil) {
 				continue;
 			}
-			[violations addObject:ORMJoinViolation(hub, [NSString stringWithFormat:@"%@ has no value to keep its %@ row by.",
-			                                                                       type.hub, [member objectForKey:@"entity"]])];
+			[violations addObject:[hub orm_joinViolation:[NSString stringWithFormat:@"%@ has no value to keep its %@ row by.",
+			                                                                       type.hub, [member objectForKey:@"entity"]]]];
 		}
 	}
+}
+
+@end
+
+@implementation NSManagedObject (ORMJoinedObject)
+
+/* The hub's value: as given (the values before a change), or as it is. */
+- (id)orm_hubValueIn:(NSDictionary *)values forKey:(NSString *)key
+{
+	id value = values != nil ? [values objectForKey:key] : [self valueForKey:key];
+	return value == [NSNull null] ? nil : value;
+}
+
+/* The hub's row in the entity, found by what joins it; made, with those
+ * values, where there is none and create says so. nil where there is none,
+ * or no value to join it by. */
+- (NSManagedObject *)orm_rowOf:(ORMJoinedType *)type in:(NSString *)entity create:(BOOL)create values:(NSDictionary *)values
+{
+	if ([[[self entity] name] isEqualToString:entity]) {
+		return self;
+	}
+	NSDictionary *member = [type member:entity];
+	NSManagedObject *via = member != nil ? [self orm_rowOf:type in:[member objectForKey:@"via"] create:create values:values] : nil;
+	if (via == nil) {
+		return nil;
+	}
+	NSMutableArray *parts = [NSMutableArray array];
+	NSMutableArray *joining = [NSMutableArray array];
+	for (NSArray *pair in [member objectForKey:@"on"]) {
+		id value = via == self ? [self orm_hubValueIn:values forKey:[pair firstObject]] : [via valueForKey:[pair firstObject]];
+		if (value == nil) {
+			return nil;
+		}
+		[joining addObject:value];
+		[parts addObject:[NSPredicate predicateWithFormat:@"%K == %@", [pair lastObject], value]];
+	}
+	NSFetchRequest *fetch = [NSFetchRequest fetchRequestWithEntityName:entity];
+	fetch.predicate = [NSCompoundPredicate andPredicateWithSubpredicates:parts];
+	NSManagedObject *row = [[[self managedObjectContext] executeFetchRequest:fetch error:NULL] firstObject];
+	if (row == nil && create) {
+		row = [NSEntityDescription insertNewObjectForEntityForName:entity inManagedObjectContext:[self managedObjectContext]];
+		NSArray *on = [member objectForKey:@"on"];
+		for (NSUInteger i = 0; i < [on count]; i++) {
+			[row setValue:[joining objectAtIndex:i] forKey:[[on objectAtIndex:i] lastObject]];
+		}
+	}
+	return row;
+}
+
+/* The hub's rows in its members, by entity. */
+- (NSDictionary *)orm_rowsOf:(ORMJoinedType *)type values:(NSDictionary *)values
+{
+	NSMutableDictionary *rows = [NSMutableDictionary dictionary];
+	for (NSDictionary *member in type.members) {
+		NSManagedObject *row = [self orm_rowOf:type in:[member objectForKey:@"entity"] create:NO values:values];
+		if (row != nil) {
+			[rows setObject:row forKey:[member objectForKey:@"entity"]];
+		}
+	}
+	return rows;
+}
+
+/* Each row joined again by the values of the one it joins to, as they are
+ * now; deleted where one of those is now nil, or the row it joins to was:
+ * it is no longer the instance's. */
+- (void)orm_rejoin:(ORMJoinedType *)type rows:(NSDictionary *)rows
+{
+	NSMutableSet *gone = [NSMutableSet set];
+	for (NSDictionary *member in type.members) {
+		NSManagedObject *row = [rows objectForKey:[member objectForKey:@"entity"]];
+		NSString *viaName = [member objectForKey:@"via"];
+		NSManagedObject *via = [[[self entity] name] isEqualToString:viaName] ? self : [rows objectForKey:viaName];
+		if (row == nil || via == nil) {
+			continue;
+		}
+		BOOL released = [gone containsObject:viaName];
+		for (NSArray *pair in [member objectForKey:@"on"]) {
+			released = released || [via valueForKey:[pair firstObject]] == nil;
+		}
+		if (released) {
+			[[row managedObjectContext] deleteObject:row];
+			[gone addObject:[member objectForKey:@"entity"]];
+			continue;
+		}
+		for (NSArray *pair in [member objectForKey:@"on"]) {
+			id value = [via valueForKey:[pair firstObject]];
+			id now = [row valueForKey:[pair lastObject]];
+			if (value != now && ![value isEqual:now]) {
+				[row setValue:value forKey:[pair lastObject]];
+			}
+		}
+	}
+}
+
+/* An outer member's row let go of where it keeps nothing, and nothing
+ * joins to it; then the one it joins to, the same way. */
+- (void)orm_releaseRowOf:(ORMJoinedType *)type in:(NSString *)entity
+{
+	NSDictionary *member = [type member:entity];
+	if (member == nil || ![[member objectForKey:@"outer"] boolValue]) {
+		return;
+	}
+	NSManagedObject *row = [self orm_rowOf:type in:entity create:NO values:nil];
+	if (row == nil) {
+		return;
+	}
+	for (NSString *key in [member objectForKey:@"holds"]) {
+		if (ORMHolds(row, key)) {
+			return;
+		}
+	}
+	for (NSDictionary *other in type.members) {
+		if ([[other objectForKey:@"via"] isEqualToString:entity]
+		    && [self orm_rowOf:type in:[other objectForKey:@"entity"] create:NO values:nil] != nil) {
+			return;
+		}
+	}
+	[[row managedObjectContext] deleteObject:row];
+	[self orm_releaseRowOf:type in:[member objectForKey:@"via"]];
+}
+
+- (NSError *)orm_joinViolation:(NSString *)text
+{
+	return [NSError errorWithDomain:NSCocoaErrorDomain
+	                           code:NSManagedObjectValidationError
+	                       userInfo:@{ NSLocalizedDescriptionKey: text, NSValidationObjectErrorKey: self,
+		                               @"ORMConstraint": @"Joined", @"ORMKeys": @[] }];
 }
 
 @end

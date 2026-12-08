@@ -1,6 +1,44 @@
 /* Copyright (c) 2026 the ORMKit contributors. LGPL 2.1. */
 #import "ORMQueryPlan.h"
 
+@interface ORMPlanValue (ORMQueryPlan)
+/* The bags the value aggregates, its operands' too. */
+- (void)addBagValuesTo:(NSMutableArray *)into;
+
+- (id)listed;
+@end
+
+@interface ORMPlanCondition (ORMQueryPlan)
+- (BOOL)collectTrailsWith:(NSDictionary *)bound into:(NSMutableSet *)trails bags:(BOOL)bags;
+
+/* What the condition reads, as -collectTrailsWith:into:bags:, its bags' aggregates
+ * read already (their group paths are what is compared). */
+- (BOOL)collectTrailsAllowingBagsInto:(NSMutableSet *)trails;
+
+/* The variables bound where the condition binds them, to their trails. */
+- (void)addBindingsWith:(NSDictionary *)bound to:(NSMutableDictionary *)all;
+
+- (void)addBagValuesTo:(NSMutableArray *)into;
+
+- (id)listed;
+@end
+
+@interface ORMPlanPath (ORMQueryPlan)
+/* The keys a path reads from the object read: its variable's collection's
+ * first. nil where its variable is bound nowhere this walk sees. */
+- (NSArray<NSString *> *)trailWith:(NSDictionary<NSString *, NSArray *> *)bound;
+
+/* The path's trail, into trails when it has one. */
+- (void)addTrailWith:(NSDictionary *)bound to:(NSMutableSet *)trails;
+
+- (id)listed;
+@end
+
+@interface ORMPlanDefinition (ORMQueryPlan)
+/* A bag's column's title, by its node. */
+- (NSString *)columnTitleOf:(NSString *)nodeId;
+@end
+
 NSString * const ORMQueryPlanErrorDomain = @"ORMQueryPlanErrorDomain";
 
 /* A name a Core Data model can have, or a variable a plan binds: a letter
@@ -291,18 +329,6 @@ ORMPlanKindNames(void)
 	return NO;
 }
 
-/* A bag's column's title, by its node. */
-static NSString *
-ORMColumnTitle(ORMPlanDefinition *bag, NSString *nodeId)
-{
-	for (ORMPlanColumn *column in bag.plan.columns) {
-		if ([column.nodeId isEqualToString:nodeId ?: @""]) {
-			return column.title;
-		}
-	}
-	return nodeId;
-}
-
 - (id)copyWithZone:(NSZone *)zone
 {
 	(void)zone;
@@ -318,17 +344,17 @@ ORMColumnTitle(ORMPlanDefinition *bag, NSString *nodeId)
 		return [NSString stringWithFormat:@"%@(%@)", _function, [[_operands valueForKey:@"description"] componentsJoinedByString:@", "]];
 	}
 	if (_bag != nil) {
-		NSString *of = _column != nil ? [NSString stringWithFormat:@"%@ of %@", _function, ORMColumnTitle(_bag, _column)]
+		NSString *of = _column != nil ? [NSString stringWithFormat:@"%@ of %@", _function, [_bag columnTitleOf:_column]]
 		                              : _function;
-		NSMutableString *where = [NSMutableString stringWithFormat:@"%@ is %@", ORMColumnTitle(_bag, _groupColumn), _groupPath];
+		NSMutableString *where = [NSMutableString stringWithFormat:@"%@ is %@", [_bag columnTitleOf:_groupColumn], _groupPath];
 		for (NSUInteger i = 0; i < [_alsoColumns count]; i++) {
-			[where appendFormat:@", %@ is %@", ORMColumnTitle(_bag, [_alsoColumns objectAtIndex:i]), [_alsoValues objectAtIndex:i]];
+			[where appendFormat:@", %@ is %@", [_bag columnTitleOf:[_alsoColumns objectAtIndex:i]], [_alsoValues objectAtIndex:i]];
 		}
 		if (_windowColumn != nil) {
-			[where appendFormat:@", %@ %@ %@", ORMColumnTitle(_bag, _windowColumn), _windowComparison, _windowValue];
+			[where appendFormat:@", %@ %@ %@", [_bag columnTitleOf:_windowColumn], _windowComparison, _windowValue];
 		}
 		if (_windowOtherComparison != nil) {
-			[where appendFormat:@", %@ %@ %@", ORMColumnTitle(_bag, _windowColumn), _windowOtherComparison, _windowOtherValue];
+			[where appendFormat:@", %@ %@ %@", [_bag columnTitleOf:_windowColumn], _windowOtherComparison, _windowOtherValue];
 		}
 		return [NSString stringWithFormat:@"%@ in %@ where %@", of, _bag.name, where];
 	}
@@ -1100,31 +1126,6 @@ ORMHasPrefix(NSArray *path, NSArray *prefix)
 	return [self rowsFollowOrder:order key:nil];
 }
 
-/* The keys a path reads from the object read: its variable's collection's
- * first. nil where its variable is bound nowhere this walk sees. */
-static NSArray<NSString *> *
-ORMTrailOf(ORMPlanPath *path, NSDictionary<NSString *, NSArray *> *bound)
-{
-	if (path == nil) {
-		return nil;
-	}
-	if (path.variable == nil) {
-		return path.keys;
-	}
-	NSArray *base = [bound objectForKey:path.variable];
-	return base != nil ? [base arrayByAddingObjectsFromArray:path.keys] : nil;
-}
-
-/* The path's trail, into trails when it has one. */
-static void
-ORMAddTrail(ORMPlanPath *path, NSDictionary *bound, NSMutableSet *trails)
-{
-	NSArray *trail = ORMTrailOf(path, bound);
-	if ([trail count] > 0) {
-		[trails addObject:trail];
-	}
-}
-
 /* Trails in the order of their dotted names. */
 static NSInteger
 ORMCompareTrails(NSArray *a, NSArray *b, void *context)
@@ -1135,140 +1136,6 @@ ORMCompareTrails(NSArray *a, NSArray *b, void *context)
 
 /* What the condition reads, into trails; NO where it reads what no path
  * says. */
-static BOOL ORMCollectTrailsIn(ORMPlanCondition *condition, NSDictionary *bound, NSMutableSet *trails, BOOL bags);
-
-static BOOL
-ORMCollectTrails(ORMPlanCondition *condition, NSDictionary *bound, NSMutableSet *trails)
-{
-	return ORMCollectTrailsIn(condition, bound, trails, NO);
-}
-
-static BOOL
-ORMCollectTrailsIn(ORMPlanCondition *condition, NSDictionary *bound, NSMutableSet *trails, BOOL bags)
-{
-	if (condition == nil) {
-		return YES;
-	}
-	BOOL ok = YES;
-	switch (condition.kind) {
-	case ORMPlanAnd:
-	case ORMPlanOr:
-		for (ORMPlanCondition *operand in condition.operands) {
-			ok = ORMCollectTrailsIn(operand, bound, trails, bags) && ok;
-		}
-		return ok;
-	case ORMPlanNot:
-		return ORMCollectTrailsIn(condition.operand, bound, trails, bags);
-	case ORMPlanCompare:
-		if (!bags && ([condition.left usesBag] || [condition.right usesBag])) {
-			return NO;
-		}
-		for (ORMPlanPath *path in [([condition.left paths] ?: @[]) arrayByAddingObjectsFromArray:[condition.right paths] ?: @[]]) {
-			ORMAddTrail(path, bound, trails);
-		}
-		return YES;
-	case ORMPlanNotNull:
-	case ORMPlanIsOf:
-		ORMAddTrail(condition.path, bound, trails);
-		return YES;
-	case ORMPlanSame:
-		ORMAddTrail(condition.path, bound, trails);
-		ORMAddTrail(condition.otherPath, bound, trails);
-		return YES;
-	case ORMPlanAmong:
-		ORMAddTrail(condition.path, bound, trails);
-		return YES;
-	case ORMPlanExists:
-	case ORMPlanCount:
-	case ORMPlanAggregate:
-	case ORMPlanMaybe: {
-		NSArray *collection = ORMTrailOf(condition.path, bound);
-		if (collection == nil) {
-			return NO;
-		}
-		[trails addObject:collection];
-		NSMutableDictionary *inner = [NSMutableDictionary dictionaryWithDictionary:bound];
-		if (condition.variable != nil) {
-			[inner setObject:collection forKey:condition.variable];
-		}
-		if (condition.valuePath != nil) {
-			NSArray *value = ORMTrailOf(condition.valuePath, inner);
-			if ([value count] > 0) {
-				[trails addObject:value];
-			}
-		}
-		return ORMCollectTrailsIn(condition.operand, inner, trails, bags);
-	}
-	case ORMPlanMatches:
-		return NO;
-	}
-	return NO;
-}
-
-/* What the condition reads, as ORMCollectTrails, its bags' aggregates
- * read already (their group paths are what is compared). */
-static BOOL
-ORMCollectTrailsAllowingBags(ORMPlanCondition *condition, NSMutableSet *trails)
-{
-	return ORMCollectTrailsIn(condition, @{}, trails, YES);
-}
-
-/* The variables bound where the condition binds them, to their trails. */
-static void
-ORMBindings(ORMPlanCondition *condition, NSDictionary *bound, NSMutableDictionary *all)
-{
-	if (condition == nil) {
-		return;
-	}
-	NSMutableDictionary *inner = [NSMutableDictionary dictionaryWithDictionary:bound];
-	if (condition.variable != nil && condition.kind != ORMPlanMatches) {
-		NSArray *collection = ORMTrailOf(condition.path, bound);
-		if (collection != nil) {
-			[inner setObject:collection forKey:condition.variable];
-			[all setObject:collection forKey:condition.variable];
-		}
-	}
-	for (ORMPlanCondition *operand in condition.operands) {
-		ORMBindings(operand, inner, all);
-	}
-	ORMBindings(condition.operand, inner, all);
-}
-
-/* The bags the value aggregates, its operands' too. */
-static void
-ORMBagValuesOf(ORMPlanValue *value, NSMutableArray *into)
-{
-	if (value.bag != nil) {
-		[into addObject:value];
-	}
-	for (ORMPlanValue *operand in [(value.operands ?: @[]) arrayByAddingObjectsFromArray:value.alsoValues ?: @[]]) {
-		ORMBagValuesOf(operand, into);
-	}
-	if (value.windowValue != nil) {
-		ORMBagValuesOf(value.windowValue, into);
-	}
-	if (value.windowOtherValue != nil) {
-		ORMBagValuesOf(value.windowOtherValue, into);
-	}
-}
-
-static void
-ORMBagValuesIn(ORMPlanCondition *condition, NSMutableArray *into)
-{
-	if (condition == nil) {
-		return;
-	}
-	if (condition.left != nil) {
-		ORMBagValuesOf(condition.left, into);
-	}
-	if (condition.right != nil) {
-		ORMBagValuesOf(condition.right, into);
-	}
-	for (ORMPlanCondition *operand in condition.operands) {
-		ORMBagValuesIn(operand, into);
-	}
-	ORMBagValuesIn(condition.operand, into);
-}
 
 /* Whether the aggregate's bag is of the object read itself: its plan
  * reads the same entity, grouped by the object it reads, here the object
@@ -1343,10 +1210,10 @@ ORMBagValuesIn(ORMPlanCondition *condition, NSMutableArray *into)
 	}
 	/* Aggregates of bags of the object read: what each bag reads. */
 	NSMutableArray *bagged = [NSMutableArray array];
-	ORMBagValuesIn(self.condition, bagged);
+	[self.condition addBagValuesTo:bagged];
 	for (ORMPlanColumn *column in self.columns) {
 		if (column.value != nil) {
-			ORMBagValuesOf(column.value, bagged);
+			[column.value addBagValuesTo:bagged];
 		}
 	}
 	NSMutableSet *bags = [NSMutableSet set];
@@ -1365,16 +1232,16 @@ ORMBagValuesIn(ORMPlanCondition *condition, NSMutableArray *into)
 			return nil;
 		}
 	}
-	if (!ORMCollectTrailsAllowingBags(self.condition, trails)) {
+	if (self.condition != nil && ![self.condition collectTrailsAllowingBagsInto:trails]) {
 		return nil;
 	}
 	NSMutableDictionary *bindings = [NSMutableDictionary dictionary];
-	ORMBindings(self.condition, @{}, bindings);
+	[self.condition addBindingsWith:@{} to:bindings];
 	for (ORMPlanColumn *column in self.columns) {
 		if (column.value != nil) {
 			/* Computed: what it is computed from; a bag's, above. */
 			for (ORMPlanPath *path in [column.value paths]) {
-				NSArray *trail = ORMTrailOf(path, bindings);
+				NSArray *trail = [path trailWith:bindings];
 				if (trail == nil) {
 					return nil;
 				}
@@ -1411,8 +1278,8 @@ ORMBagValuesIn(ORMPlanCondition *condition, NSMutableArray *into)
 		return nil;
 	}
 	NSMutableDictionary *bound = [NSMutableDictionary dictionary];
-	ORMBindings(self.condition, @{}, bound);
-	return ORMTrailOf(column.path, bound);
+	[self.condition addBindingsWith:@{} to:bound];
+	return [column.path trailWith:bound];
 }
 
 - (BOOL)listsTheObjectRead
@@ -1531,139 +1398,6 @@ ORMBagValuesIn(ORMPlanCondition *condition, NSMutableArray *into)
 
 #pragma mark Property lists
 
-static id
-ORMPathList(ORMPlanPath *path)
-{
-	NSMutableArray *steps = [NSMutableArray array];
-	for (ORMPlanStep *step in path.steps) {
-		[steps addObject:step.key != nil ? @{ @"key": step.key } : @{ @"as": step.entityName }];
-	}
-	NSMutableDictionary *list = [NSMutableDictionary dictionaryWithObject:steps forKey:@"steps"];
-	if (path.variable != nil) {
-		[list setObject:path.variable forKey:@"variable"];
-	}
-	return list;
-}
-
-static id ORMConditionList(ORMPlanCondition *condition);
-
-static id
-ORMValueList(ORMPlanValue *value)
-{
-	if (value.operands != nil) {
-		NSMutableArray *operands = [NSMutableArray array];
-		for (ORMPlanValue *operand in value.operands) {
-			[operands addObject:ORMValueList(operand)];
-		}
-		return @{ @"apply": value.function, @"to": operands };
-	}
-	if (value.bag != nil) {
-		NSMutableDictionary *list = [NSMutableDictionary dictionaryWithObjectsAndKeys:value.function, @"aggregate",
-		                                                 value.bag.name, @"in", value.groupColumn ?: @"", @"where",
-		                                                 ORMPathList(value.groupPath), @"is", nil];
-		if (value.column != nil) {
-			[list setObject:value.column forKey:@"of"];
-		}
-		if ([value.alsoColumns count] > 0) {
-			NSMutableArray *values = [NSMutableArray array];
-			for (ORMPlanValue *each in value.alsoValues) {
-				[values addObject:ORMValueList(each)];
-			}
-			[list setObject:value.alsoColumns forKey:@"alsoWhere"];
-			[list setObject:values forKey:@"alsoAre"];
-		}
-		if (value.windowColumn != nil) {
-			[list setObject:value.windowColumn forKey:@"window"];
-			[list setObject:value.windowComparison forKey:@"windowIs"];
-			[list setObject:ORMValueList(value.windowValue) forKey:@"than"];
-			if (value.membersKey != nil) {
-				[list setObject:value.membersKey forKey:@"members"];
-			}
-		}
-		if (value.windowOtherComparison != nil) {
-			[list setObject:value.windowOtherComparison forKey:@"windowAlsoIs"];
-			[list setObject:ORMValueList(value.windowOtherValue) forKey:@"alsoThan"];
-		}
-		return list;
-	}
-	if (value.parameterName != nil) {
-		return @{ @"parameter": value.parameterName, @"type": value.attributeType };
-	}
-	return value.path != nil ? @{ @"path": ORMPathList(value.path) }
-	                         : @{ @"constant": value.text, @"type": value.attributeType };
-}
-
-static id
-ORMConditionList(ORMPlanCondition *condition)
-{
-	NSMutableDictionary *list = [NSMutableDictionary dictionary];
-	[list setObject:[ORMPlanKindNames() objectAtIndex:(NSUInteger)condition.kind] forKey:@"kind"];
-	if (condition.operands != nil) {
-		NSMutableArray *operands = [NSMutableArray array];
-		for (ORMPlanCondition *operand in condition.operands) {
-			[operands addObject:ORMConditionList(operand)];
-		}
-		[list setObject:operands forKey:@"operands"];
-	}
-	if (condition.operand != nil) {
-		[list setObject:ORMConditionList(condition.operand) forKey:@"operand"];
-	}
-	if (condition.left != nil) {
-		[list setObject:ORMValueList(condition.left) forKey:@"left"];
-	}
-	if (condition.right != nil) {
-		[list setObject:ORMValueList(condition.right) forKey:@"right"];
-	}
-	if (condition.comparison != nil) {
-		[list setObject:condition.comparison forKey:@"comparison"];
-	}
-	if (condition.path != nil) {
-		[list setObject:ORMPathList(condition.path) forKey:@"path"];
-	}
-	if (condition.otherPath != nil) {
-		[list setObject:ORMPathList(condition.otherPath) forKey:@"otherPath"];
-	}
-	if (condition.variable != nil) {
-		[list setObject:condition.variable forKey:@"variable"];
-	}
-	if (condition.kind == ORMPlanCount) {
-		[list setObject:@(condition.number) forKey:@"number"];
-	}
-	if (condition.function != nil) {
-		[list setObject:condition.function forKey:@"function"];
-	}
-	if (condition.valuePath != nil) {
-		[list setObject:ORMPathList(condition.valuePath) forKey:@"valuePath"];
-	}
-	if (condition.constant != nil) {
-		[list setObject:ORMValueList(condition.constant) forKey:@"constant"];
-	}
-	if (condition.entityName != nil) {
-		[list setObject:condition.entityName forKey:@"entity"];
-	}
-	if (condition.trail != nil) {
-		[list setObject:condition.trail forKey:@"trail"];
-	}
-	if (condition.definition != nil) {
-		[list setObject:condition.definition.name forKey:@"definition"];
-	} else if (condition.plan != nil) {
-		[list setObject:[condition.plan propertyList] forKey:@"plan"];
-	}
-	if (condition.pairs != nil) {
-		NSMutableArray *pairs = [NSMutableArray array];
-		for (NSArray *pair in condition.pairs) {
-			[pairs addObject:@[ ORMPathList([pair firstObject]), ORMPathList([pair lastObject]) ]];
-		}
-		[list setObject:pairs forKey:@"pairs"];
-	}
-	if (condition.boundVariable != nil) {
-		[list setObject:condition.boundVariable forKey:@"binding"];
-	}
-	if (condition.isOptional) {
-		[list setObject:@YES forKey:@"optional"];
-	}
-	return list;
-}
 
 - (id)propertyList
 {
@@ -1679,17 +1413,17 @@ ORMConditionList(ORMPlanCondition *condition)
 		[list setObject:_entityName forKey:@"entity"];
 	}
 	if (_condition != nil) {
-		[list setObject:ORMConditionList(_condition) forKey:@"condition"];
+		[list setObject:[_condition listed] forKey:@"condition"];
 	}
 	NSMutableArray *columns = [NSMutableArray array];
 	for (ORMPlanColumn *column in _columns) {
 		if (column.value != nil) {
 			[columns addObject:@{ @"title": column.title ?: @"", @"node": column.nodeId ?: @"",
-			                      @"value": ORMValueList(column.value) }];
+			                      @"value": [column.value listed] }];
 			continue;
 		}
 		NSMutableDictionary *item = [NSMutableDictionary dictionaryWithObjectsAndKeys:column.title ?: @"", @"title",
-		                                                 column.nodeId ?: @"", @"node", ORMPathList(column.path), @"path",
+		                                                 column.nodeId ?: @"", @"node", [column.path listed] ?: @{ @"steps": @[] }, @"path",
 		                                                 column.trail, @"trail", nil];
 		if (column.identifierKey != nil) {
 			[item setObject:column.identifierKey forKey:@"identifier"];
@@ -1702,7 +1436,7 @@ ORMConditionList(ORMPlanCondition *condition)
 	[list setObject:columns forKey:@"columns"];
 	NSMutableArray *sorts = [NSMutableArray array];
 	for (ORMPlanSort *sort in _sorts) {
-		[sorts addObject:@{ @"path": ORMPathList(sort.path), @"ascending": @(sort.ascending) }];
+		[sorts addObject:@{ @"path": [sort.path listed], @"ascending": @(sort.ascending) }];
 	}
 	[list setObject:sorts forKey:@"sorts"];
 	if ([_rowSorts count] > 0) {
@@ -2483,6 +2217,295 @@ ORMReplaceParameters(id list, id (^replace)(NSDictionary *parameter), BOOL *stop
 		}
 	}
 	return plan;
+}
+
+@end
+
+@implementation ORMPlanDefinition (ORMQueryPlan)
+
+/* A bag's column's title, by its node. */
+- (NSString *)columnTitleOf:(NSString *)nodeId
+{
+	for (ORMPlanColumn *column in self.plan.columns) {
+		if ([column.nodeId isEqualToString:nodeId ?: @""]) {
+			return column.title;
+		}
+	}
+	return nodeId;
+}
+
+@end
+
+@implementation ORMPlanPath (ORMQueryPlan)
+
+/* The keys a path reads from the object read: its variable's collection's
+ * first. nil where its variable is bound nowhere this walk sees. */
+- (NSArray<NSString *> *)trailWith:(NSDictionary<NSString *, NSArray *> *)bound
+{
+	if (self.variable == nil) {
+		return self.keys;
+	}
+	NSArray *base = [bound objectForKey:self.variable];
+	return base != nil ? [base arrayByAddingObjectsFromArray:self.keys] : nil;
+}
+
+/* The path's trail, into trails when it has one. */
+- (void)addTrailWith:(NSDictionary *)bound to:(NSMutableSet *)trails
+{
+	NSArray *trail = [self trailWith:bound];
+	if ([trail count] > 0) {
+		[trails addObject:trail];
+	}
+}
+
+- (id)listed
+{
+	NSMutableArray *steps = [NSMutableArray array];
+	for (ORMPlanStep *step in self.steps) {
+		[steps addObject:step.key != nil ? @{ @"key": step.key } : @{ @"as": step.entityName }];
+	}
+	NSMutableDictionary *list = [NSMutableDictionary dictionaryWithObject:steps forKey:@"steps"];
+	if (self.variable != nil) {
+		[list setObject:self.variable forKey:@"variable"];
+	}
+	return list;
+}
+
+@end
+
+@implementation ORMPlanCondition (ORMQueryPlan)
+
+- (BOOL)collectTrailsWith:(NSDictionary *)bound into:(NSMutableSet *)trails bags:(BOOL)bags
+{
+	BOOL ok = YES;
+	switch (self.kind) {
+	case ORMPlanAnd:
+	case ORMPlanOr:
+		for (ORMPlanCondition *operand in self.operands) {
+			ok = [operand collectTrailsWith:bound into:trails bags:bags] && ok;
+		}
+		return ok;
+	case ORMPlanNot:
+		return self.operand == nil || [self.operand collectTrailsWith:bound into:trails bags:bags];
+	case ORMPlanCompare:
+		if (!bags && ([self.left usesBag] || [self.right usesBag])) {
+			return NO;
+		}
+		for (ORMPlanPath *path in [([self.left paths] ?: @[]) arrayByAddingObjectsFromArray:[self.right paths] ?: @[]]) {
+			[path addTrailWith:bound to:trails];
+		}
+		return YES;
+	case ORMPlanNotNull:
+	case ORMPlanIsOf:
+		[self.path addTrailWith:bound to:trails];
+		return YES;
+	case ORMPlanSame:
+		[self.path addTrailWith:bound to:trails];
+		[self.otherPath addTrailWith:bound to:trails];
+		return YES;
+	case ORMPlanAmong:
+		[self.path addTrailWith:bound to:trails];
+		return YES;
+	case ORMPlanExists:
+	case ORMPlanCount:
+	case ORMPlanAggregate:
+	case ORMPlanMaybe: {
+		NSArray *collection = [self.path trailWith:bound];
+		if (collection == nil) {
+			return NO;
+		}
+		[trails addObject:collection];
+		NSMutableDictionary *inner = [NSMutableDictionary dictionaryWithDictionary:bound];
+		if (self.variable != nil) {
+			[inner setObject:collection forKey:self.variable];
+		}
+		if (self.valuePath != nil) {
+			NSArray *value = [self.valuePath trailWith:inner];
+			if ([value count] > 0) {
+				[trails addObject:value];
+			}
+		}
+		return self.operand == nil || [self.operand collectTrailsWith:inner into:trails bags:bags];
+	}
+	case ORMPlanMatches:
+		return NO;
+	}
+	return NO;
+}
+
+/* What the condition reads, as -collectTrailsWith:into:bags:, its bags' aggregates
+ * read already (their group paths are what is compared). */
+- (BOOL)collectTrailsAllowingBagsInto:(NSMutableSet *)trails
+{
+	return [self collectTrailsWith:@{} into:trails bags:YES];
+}
+
+/* The variables bound where the condition binds them, to their trails. */
+- (void)addBindingsWith:(NSDictionary *)bound to:(NSMutableDictionary *)all
+{
+	NSMutableDictionary *inner = [NSMutableDictionary dictionaryWithDictionary:bound];
+	if (self.variable != nil && self.kind != ORMPlanMatches) {
+		NSArray *collection = [self.path trailWith:bound];
+		if (collection != nil) {
+			[inner setObject:collection forKey:self.variable];
+			[all setObject:collection forKey:self.variable];
+		}
+	}
+	for (ORMPlanCondition *operand in self.operands) {
+		[operand addBindingsWith:inner to:all];
+	}
+	[self.operand addBindingsWith:inner to:all];
+}
+
+- (void)addBagValuesTo:(NSMutableArray *)into
+{
+	if (self.left != nil) {
+		[self.left addBagValuesTo:into];
+	}
+	if (self.right != nil) {
+		[self.right addBagValuesTo:into];
+	}
+	for (ORMPlanCondition *operand in self.operands) {
+		[operand addBagValuesTo:into];
+	}
+	[self.operand addBagValuesTo:into];
+}
+
+- (id)listed
+{
+	NSMutableDictionary *list = [NSMutableDictionary dictionary];
+	[list setObject:[ORMPlanKindNames() objectAtIndex:(NSUInteger)self.kind] forKey:@"kind"];
+	if (self.operands != nil) {
+		NSMutableArray *operands = [NSMutableArray array];
+		for (ORMPlanCondition *operand in self.operands) {
+			[operands addObject:[operand listed]];
+		}
+		[list setObject:operands forKey:@"operands"];
+	}
+	if (self.operand != nil) {
+		[list setObject:[self.operand listed] forKey:@"operand"];
+	}
+	if (self.left != nil) {
+		[list setObject:[self.left listed] forKey:@"left"];
+	}
+	if (self.right != nil) {
+		[list setObject:[self.right listed] forKey:@"right"];
+	}
+	if (self.comparison != nil) {
+		[list setObject:self.comparison forKey:@"comparison"];
+	}
+	if (self.path != nil) {
+		[list setObject:[self.path listed] forKey:@"path"];
+	}
+	if (self.otherPath != nil) {
+		[list setObject:[self.otherPath listed] forKey:@"otherPath"];
+	}
+	if (self.variable != nil) {
+		[list setObject:self.variable forKey:@"variable"];
+	}
+	if (self.kind == ORMPlanCount) {
+		[list setObject:@(self.number) forKey:@"number"];
+	}
+	if (self.function != nil) {
+		[list setObject:self.function forKey:@"function"];
+	}
+	if (self.valuePath != nil) {
+		[list setObject:[self.valuePath listed] forKey:@"valuePath"];
+	}
+	if (self.constant != nil) {
+		[list setObject:[self.constant listed] forKey:@"constant"];
+	}
+	if (self.entityName != nil) {
+		[list setObject:self.entityName forKey:@"entity"];
+	}
+	if (self.trail != nil) {
+		[list setObject:self.trail forKey:@"trail"];
+	}
+	if (self.definition != nil) {
+		[list setObject:self.definition.name forKey:@"definition"];
+	} else if (self.plan != nil) {
+		[list setObject:[self.plan propertyList] forKey:@"plan"];
+	}
+	if (self.pairs != nil) {
+		NSMutableArray *pairs = [NSMutableArray array];
+		for (NSArray *pair in self.pairs) {
+			[pairs addObject:@[ [[pair firstObject] listed], [[pair lastObject] listed] ]];
+		}
+		[list setObject:pairs forKey:@"pairs"];
+	}
+	if (self.boundVariable != nil) {
+		[list setObject:self.boundVariable forKey:@"binding"];
+	}
+	if (self.isOptional) {
+		[list setObject:@YES forKey:@"optional"];
+	}
+	return list;
+}
+
+@end
+
+@implementation ORMPlanValue (ORMQueryPlan)
+
+/* The bags the value aggregates, its operands' too. */
+- (void)addBagValuesTo:(NSMutableArray *)into
+{
+	if (self.bag != nil) {
+		[into addObject:self];
+	}
+	for (ORMPlanValue *operand in [(self.operands ?: @[]) arrayByAddingObjectsFromArray:self.alsoValues ?: @[]]) {
+		[operand addBagValuesTo:into];
+	}
+	if (self.windowValue != nil) {
+		[self.windowValue addBagValuesTo:into];
+	}
+	if (self.windowOtherValue != nil) {
+		[self.windowOtherValue addBagValuesTo:into];
+	}
+}
+
+- (id)listed
+{
+	if (self.operands != nil) {
+		NSMutableArray *operands = [NSMutableArray array];
+		for (ORMPlanValue *operand in self.operands) {
+			[operands addObject:[operand listed]];
+		}
+		return @{ @"apply": self.function, @"to": operands };
+	}
+	if (self.bag != nil) {
+		NSMutableDictionary *list = [NSMutableDictionary dictionaryWithObjectsAndKeys:self.function, @"aggregate",
+		                                                 self.bag.name, @"in", self.groupColumn ?: @"", @"where",
+		                                                 [self.groupPath listed] ?: @{ @"steps": @[] }, @"is", nil];
+		if (self.column != nil) {
+			[list setObject:self.column forKey:@"of"];
+		}
+		if ([self.alsoColumns count] > 0) {
+			NSMutableArray *values = [NSMutableArray array];
+			for (ORMPlanValue *each in self.alsoValues) {
+				[values addObject:[each listed]];
+			}
+			[list setObject:self.alsoColumns forKey:@"alsoWhere"];
+			[list setObject:values forKey:@"alsoAre"];
+		}
+		if (self.windowColumn != nil) {
+			[list setObject:self.windowColumn forKey:@"window"];
+			[list setObject:self.windowComparison forKey:@"windowIs"];
+			[list setObject:[self.windowValue listed] forKey:@"than"];
+			if (self.membersKey != nil) {
+				[list setObject:self.membersKey forKey:@"members"];
+			}
+		}
+		if (self.windowOtherComparison != nil) {
+			[list setObject:self.windowOtherComparison forKey:@"windowAlsoIs"];
+			[list setObject:[self.windowOtherValue listed] forKey:@"alsoThan"];
+		}
+		return list;
+	}
+	if (self.parameterName != nil) {
+		return @{ @"parameter": self.parameterName, @"type": self.attributeType };
+	}
+	return self.path != nil ? @{ @"path": [self.path listed] }
+	                         : @{ @"constant": self.text, @"type": self.attributeType };
 }
 
 @end

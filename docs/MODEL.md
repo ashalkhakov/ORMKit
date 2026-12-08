@@ -115,7 +115,7 @@ Each step keeps every test passing.
    into the same objects (`-[ORMModel readDocumentAgain:]`): an element
    whose id is still there is the same object, each class resetting its
    values first (`-reset`). The agreement check runs in tests
-   (`ORMEditor.checksAgreement`, `ORMModelDisagreement`), after every
+   (`ORMEditor.checksAgreement`, `-[ORMModel disagreementWith:]`), after every
    change, undo and redo; it also catches a reset that misses a value. It
    costs the macOS suite about a tenth more.
 3. **The editors, one domain at a time**: object types, fact types and

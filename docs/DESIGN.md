@@ -27,16 +27,19 @@ libraries they use; this has who does what.
   with, a value constraint's ranges as a diagram shows them and as a
   reader says them. Where the answer needs another part of the library,
   it is a category of the element's class in that part, prefixed
-  `ORM`: `-[ORMReading spokenText]` is the verbalizer's (`ORMSpoken`).
+  `ORM`: `-[ORMReading spokenText]` is the verbalizer's (`ORMSpoken`),
+  `-[ORMShape paintOn:state:]` the painter's (`ORMDrawing`).
 - **Finding elements** is the model's or the element's class's:
   `-[ORMModel elementWithId:]`, `-[ORMModel objectTypeNamed:]`,
-  `+[ORMQuery queriesInModel:]`, `+[ORMQuery queryWithId:inModel:]`. No
-  one else walks the model's lists to find one.
+  `+[ORMQuery queriesInModel:]`, `+[ORMQuery queryWithId:inModel:]`,
+  `-[ORMModel storedQueryWithId:]`. No one else walks the model's lists
+  to find one.
 - **Making, changing and removing an element** is a part editor's, through
   `ORMEditor`: the model is read from the XML, so a change is written into
   the document as one undoable step and the model read again. The editor
   refuses with a reason in words. What cannot stand without an element is
-  the element's to say; the editor removes it all as one change.
+  the element's to say (`-[ORMElement dependents]`); the editor removes it
+  all as one change.
 - **A process across objects** (a save, a flow, a form being filled in, a
   synchronization) is a coordinator's: it asks the objects and the
   services, and holds no facts of its own.
@@ -58,7 +61,8 @@ libraries they use; this has who does what.
 - **Keeps:** every element of the document by id, read once from the
   XML: object types, fact types, constraints, data types, notes, diagrams
   and the stored queries.
-- **Finds:** an element by id, an object type by name.
+- **Finds:** an element by id, an object type by name, a stored query by
+  id or by one of its parts, the stored derivation of a fact type.
 - **Collaborates with:** `ORMEditor`, which reads it again after each
   change.
 
@@ -68,6 +72,9 @@ libraries they use; this has who does what.
   its subtypes and supertypes and their facts, its preferred identifier,
   the fact type it objectifies.
 - **Decides:** whether it is independent, and its display name.
+- **Says:** what goes with it (`dependents`): its fact types, its link
+  fact types, and its reference mode's value type where nothing else
+  plays it.
 
 ### Fact type, reading (`ORMFactType`, `ORMReadingOrder`, `ORMReading`)
 - **Knows:** its roles, its readings, its internal uniqueness constraints, the
@@ -77,6 +84,9 @@ libraries they use; this has who does what.
   and messages name it (`displayText`); a reading its text with the
   players' names (`expandedText`) and as a reader says it, one of each
   player (`spokenText`).
+- **Says:** what goes with it (`dependents`): a fact type its roles, its
+  unaries' boolean value types, the link fact types for its roles and the
+  type objectifying it; a reading its order, where it is the last.
 
 ### Role (`ORMRole`)
 - **Knows:** its fact type and player, its opposite role, whether it is
@@ -121,6 +131,13 @@ libraries they use; this has who does what.
   styled spans grouped in sentences, each from the element it is about;
   as plain text and HTML.
 - **Collaborates with:** the elements, `ORMReadingText`, `ORMLogic`.
+
+### Entity merger (`ORMEntityMerger`)
+- **Does:** finds the model's entity types that may be one
+  (`ORMMergeCandidate`), the ways two of them may be made one
+  (`mergesOf:and:`), and makes one of two as one change, the Core Data
+  mappings keeping both entities as members of its join.
+- **Collaborates with:** `ORMEditor`, `ORMCoreDataMapping`.
 
 ### Fact Editor (`ORMSentenceEditor`)
 - **Does:** reads sentences against the model (`ORMFactSentence`,

@@ -1,6 +1,10 @@
 /* Copyright (c) 2026 the ORMKit contributors. LGPL 2.1. */
 #import "ORMModelBrowser.h"
 
+@interface ORMConstraint (ORMModelBrowser)
+- (NSString *)browserTitle;
+@end
+
 /* A row: a group's title, or an element. */
 @interface ORMBrowserItem : NSObject
 @property (nonatomic, copy) NSString *title;
@@ -41,19 +45,6 @@ ORMItem(NSString *title, NSString *elementId)
 		[outlineView setDoubleAction:@selector(doubleClicked:)];
 	}
 	return self;
-}
-
-static NSString *
-ORMConstraintTitle(ORMConstraint *constraint)
-{
-	NSString *kind = @[ @"Uniqueness", @"Mandatory", @"Frequency", @"Ring", @"Subset", @"Equality", @"Exclusion",
-	                    @"Value Comparison" ][constraint.kind];
-	if (constraint.kind == ORMMandatoryConstraint && constraint.exclusiveOrPartner != nil) {
-		kind = @"Exclusive Or";
-	} else if (constraint.kind == ORMMandatoryConstraint) {
-		kind = @"Inclusive Or";
-	}
-	return [NSString stringWithFormat:@"%@ (%@)", constraint.name, kind];
 }
 
 - (void)setFilter:(NSString *)filter
@@ -97,7 +88,7 @@ ORMConstraintTitle(ORMConstraint *constraint)
 	}
 	ORMBrowserItem *constraints = ORMItem(@"External Constraints", nil);
 	for (ORMConstraint *constraint in [model externalConstraints]) {
-		[constraints.children addObject:ORMItem(ORMConstraintTitle(constraint), constraint.identifier)];
+		[constraints.children addObject:ORMItem([constraint browserTitle], constraint.identifier)];
 	}
 	ORMBrowserItem *diagrams = ORMItem(@"Diagrams", nil);
 	for (ORMDiagram *diagram in model.diagrams) {
@@ -209,6 +200,22 @@ ORMConstraintTitle(ORMConstraint *constraint)
 	if (item.elementId != nil) {
 		[self.delegate browser:self didSelect:item.elementId];
 	}
+}
+
+@end
+
+@implementation ORMConstraint (ORMModelBrowser)
+
+- (NSString *)browserTitle
+{
+	NSString *kind = @[ @"Uniqueness", @"Mandatory", @"Frequency", @"Ring", @"Subset", @"Equality", @"Exclusion",
+	                    @"Value Comparison" ][self.kind];
+	if (self.kind == ORMMandatoryConstraint && self.exclusiveOrPartner != nil) {
+		kind = @"Exclusive Or";
+	} else if (self.kind == ORMMandatoryConstraint) {
+		kind = @"Inclusive Or";
+	}
+	return [NSString stringWithFormat:@"%@ (%@)", self.name, kind];
 }
 
 @end

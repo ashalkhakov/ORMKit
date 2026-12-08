@@ -125,16 +125,6 @@ static char ORMTemporaryDirectoryKey;
 
 #pragma mark Objects
 
-/* The instance a subtype's instances come down to. */
-static ORMInstance *
-ORMRootOf(ORMInstance *instance)
-{
-	while ([instance supertypeInstance] != nil) {
-		instance = [instance supertypeInstance];
-	}
-	return instance;
-}
-
 /* An object for each entity instance, of its most specific type's entity;
  * for a value of a type kept as an entity of values, one for the value. */
 - (void)makeObjects
@@ -149,7 +139,7 @@ ORMRootOf(ORMInstance *instance)
 				}
 				continue;
 			}
-			NSString *root = ORMRootOf(instance).identifier;
+			NSString *root = [instance rootInstance].identifier;
 			NSMutableArray *group = [groups objectForKey:root];
 			if (group == nil) {
 				group = [NSMutableArray array];
@@ -163,7 +153,7 @@ ORMRootOf(ORMInstance *instance)
 	 * which may itself be folded into another's. */
 	NSMutableArray *pending = [NSMutableArray array];
 	for (NSString *root in [[groups allKeys] sortedArrayUsingSelector:@selector(compare:)]) {
-		if ([ORMRootOf([[groups objectForKey:root] firstObject]) objectifiedInstance] == nil) {
+		if ([[[[groups objectForKey:root] firstObject] rootInstance] objectifiedInstance] == nil) {
 			[self makeObjectOf:[groups objectForKey:root] last:NO];
 		} else {
 			[pending addObject:root];
@@ -199,12 +189,12 @@ ORMRootOf(ORMInstance *instance)
 		}
 	}
 	ORMCDEntity *entity = [_places entityOf:specific.objectType];
-	ORMFactInstance *objectified = [ORMRootOf(specific) objectifiedInstance];
-	NSManagedObject *object = [self foldedObjectOf:ORMRootOf(specific) entity:entity];
+	ORMFactInstance *objectified = [[specific rootInstance] objectifiedInstance];
+	NSManagedObject *object = [self foldedObjectOf:[specific rootInstance] entity:entity];
 	if (object == nil && objectified != nil && !last) {
 		/* A player still to be made may be the one it is folded into. */
 		for (ORMInstance *player in [objectified.instancesByRole allValues]) {
-			if ([ORMRootOf(player) objectifiedInstance] != nil && [_objects objectForKey:player.identifier] == nil) {
+			if ([[player rootInstance] objectifiedInstance] != nil && [_objects objectForKey:player.identifier] == nil) {
 				return NO;
 			}
 		}
@@ -230,9 +220,9 @@ ORMRootOf(ORMInstance *instance)
 	}
 	/* A joined entity type's: a row in each inner member too. */
 	for (ORMCDEntity *member in _coreData.entities) {
-		if ([[member.userInfo objectForKey:@"ormkit.joins"] isEqualToString:ORMRootOf(specific).objectType.identifier]
+		if ([[member.userInfo objectForKey:@"ormkit.joins"] isEqualToString:[specific rootInstance].objectType.identifier]
 		    && [[member.userInfo objectForKey:@"ormkit.outer"] isEqualToString:@"NO"]) {
-			[self row:member of:ORMRootOf(specific)];
+			[self row:member of:[specific rootInstance]];
 		}
 	}
 	return YES;
@@ -392,7 +382,7 @@ ORMPlayedKey(NSString *roleId, ORMInstance *instance)
 			NSArray *hops = [_places joinsTo:other.identifier from:entity];
 			ORMCDEntity *member = [[hops lastObject] firstObject];
 			ORMInstance *own = [fact.byRole objectForKey:role.identifier];
-			NSManagedObject *row = member != nil ? [self row:member of:ORMRootOf(own)] : nil;
+			NSManagedObject *row = member != nil ? [self row:member of:[own rootInstance]] : nil;
 			ORMCDProperty *held = row != nil ? [_places propertyOf:member source:other.identifier] : nil;
 			if (held != nil) {
 				placed = [self set:held of:row to:player] || placed;
@@ -573,7 +563,7 @@ ORMStoreTypeOf(NSAttributeDescription *attribute, NSString *mapped)
 		ORMCDEntity *its = [self cdEntityNamed:[[target entity] name]];
 		if (destination != nil && its != nil && its != destination && ![_places entity:its inherits:destination]
 		    && [destination.userInfo objectForKey:@"ormkit.joins"] != nil) {
-			target = [self row:destination of:ORMRootOf(instance)];
+			target = [self row:destination of:[instance rootInstance]];
 			if (target == nil) {
 				return NO;
 			}

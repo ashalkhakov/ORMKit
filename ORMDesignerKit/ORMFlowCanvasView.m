@@ -1,6 +1,11 @@
 /* Copyright (c) 2026 the ORMKit contributors. LGPL 2.1. */
 #import "ORMFlowCanvasView.h"
 
+@interface ORMFlowTransition (ORMFlowCanvasView)
+/* What an action is said as on its arrow. */
+- (NSString *)arrowText;
+@end
+
 static NSString * const ORMScreenItemPrefix = @"screen:";
 static NSString * const ORMTransitionItemPrefix = @"transition:";
 static NSString * const ORMEntryItemPrefix = @"entry:";
@@ -11,28 +16,6 @@ static const double ORMFlowEntryGap = 48;
 static const double ORMFlowTitleHeight = 26;
 static const double ORMFlowPortRadius = 5;
 static const double ORMFlowReturnLength = 46;
-
-/* What an action is said as on its arrow. */
-static NSString *
-ORMFlowSaid(ORMFlowTransition *transition)
-{
-	NSDictionary *said = @{ ORMFlowOnSubmitDone : @"saved", ORMFlowOnSubmitError : @"refused", ORMFlowOnCancel : @"cancelled",
-		                    ORMFlowOnRowChosen : @"row chosen", ORMFlowOnTrigger : @"pressed" };
-	NSString *on = [said objectForKey:transition.on ?: @""] ?: transition.on ?: @"?";
-	if (transition.control != nil) {
-		on = [NSString stringWithFormat:@"%@ %@", transition.control, on];
-	}
-	if ([transition.kind isEqualToString:ORMFlowKindBack]) {
-		return [on stringByAppendingString:@" → back"];
-	}
-	if ([transition.kind isEqualToString:ORMFlowKindClose]) {
-		return [on stringByAppendingString:@" → close"];
-	}
-	if ([transition.kind isEqualToString:ORMFlowKindOverlay]) {
-		return [on stringByAppendingString:@" (over it)"];
-	}
-	return on;
-}
 
 /* How far the point is from the segment. */
 static double
@@ -292,7 +275,7 @@ ORMDistanceToSegment(NSPoint p, NSPoint a, NSPoint b)
 		if (each != transition && ![self transition:each goesAs:transition]) {
 			continue;
 		}
-		NSString *said = ORMFlowSaid(each);
+		NSString *said = [each arrowText];
 		NSRange arrow = [said rangeOfString:@" → "];
 		[actions addObject:arrow.location != NSNotFound ? [said substringToIndex:arrow.location] : said];
 		/* A return gives to the screen it comes back to. */
@@ -301,7 +284,7 @@ ORMDistanceToSegment(NSPoint p, NSPoint a, NSPoint b)
 			[gives addObject:[NSString stringWithFormat:@"%@ = %@", [self.editor nameOfNode:give.nodeId inScreen:to], give.from ?: @"?"]];
 		}
 	}
-	NSString *said = ORMFlowSaid(transition);
+	NSString *said = [transition arrowText];
 	NSRange arrow = [said rangeOfString:@" → "];
 	NSString *tail = arrow.location != NSNotFound ? [said substringFromIndex:arrow.location] : @"";
 	NSString *line = [[actions componentsJoinedByString:@", "] stringByAppendingString:tail];
@@ -592,6 +575,31 @@ ORMDistanceToSegment(NSPoint p, NSPoint a, NSPoint b)
 	}
 	self.selection = [NSSet set];
 	[self.flowDelegate flowCanvasSelectionDidChange:self];
+}
+
+@end
+
+@implementation ORMFlowTransition (ORMFlowCanvasView)
+
+/* What an action is said as on its arrow. */
+- (NSString *)arrowText
+{
+	NSDictionary *said = @{ ORMFlowOnSubmitDone : @"saved", ORMFlowOnSubmitError : @"refused", ORMFlowOnCancel : @"cancelled",
+		                    ORMFlowOnRowChosen : @"row chosen", ORMFlowOnTrigger : @"pressed" };
+	NSString *on = [said objectForKey:self.on ?: @""] ?: self.on ?: @"?";
+	if (self.control != nil) {
+		on = [NSString stringWithFormat:@"%@ %@", self.control, on];
+	}
+	if ([self.kind isEqualToString:ORMFlowKindBack]) {
+		return [on stringByAppendingString:@" → back"];
+	}
+	if ([self.kind isEqualToString:ORMFlowKindClose]) {
+		return [on stringByAppendingString:@" → close"];
+	}
+	if ([self.kind isEqualToString:ORMFlowKindOverlay]) {
+		return [on stringByAppendingString:@" (over it)"];
+	}
+	return on;
 }
 
 @end

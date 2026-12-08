@@ -4,6 +4,10 @@
 #import "ORMReadingText.h"
 #import <objc/runtime.h>
 
+@interface ORMElement (ORMModel)
+- (NSString *)elementDisagreementWith:(ORMElement *)b;
+@end
+
 #define CORE ORMCoreNamespace
 
 NSXMLElement *
@@ -59,6 +63,11 @@ ORMContains(NSArray *list, id object)
 @end
 
 @implementation ORMElement
+
+- (NSArray<ORMElement *> *)dependents
+{
+	return @[];
+}
 
 - (instancetype)initWithElement:(NSXMLElement *)element model:(ORMModel *)model
 {
@@ -121,6 +130,20 @@ ORMLongerFirst(NSString *a, NSString *b, void *context)
 }
 
 @implementation ORMObjectType
+
+- (NSArray<ORMElement *> *)dependents
+{
+	NSMutableArray *dependents = [NSMutableArray array];
+	for (ORMRole *role in self.playedRoles) {
+		[dependents addObject:role.factType];
+	}
+	[dependents addObjectsFromArray:self.nestedFactType.linkFactTypes ?: @[]];
+	ORMObjectType *value = self.referenceModeValueType;
+	if (value != nil && [value.playedRoles count] == 1) {
+		[dependents addObject:value];
+	}
+	return dependents;
+}
 
 - (void)reset
 {
@@ -379,6 +402,24 @@ ORMByPlace(id a, id b, void *list)
 }
 
 @implementation ORMFactType
+
+- (NSArray<ORMElement *> *)dependents
+{
+	NSMutableArray *dependents = [NSMutableArray array];
+	for (ORMRole *role in self.roles) {
+		[dependents addObject:role];
+		if (role.player.isImplicitBooleanValue) {
+			[dependents addObject:role.player];
+		}
+		for (ORMRole *proxy in role.proxies) {
+			[dependents addObject:proxy.factType];
+		}
+	}
+	if (self.objectifyingType != nil) {
+		[dependents addObject:self.objectifyingType];
+	}
+	return dependents;
+}
 
 - (void)reset
 {
@@ -871,6 +912,12 @@ ORMCapitalizedWords(NSString *text)
 
 @implementation ORMReading
 
+- (NSArray<ORMElement *> *)dependents
+{
+	ORMReadingOrder *order = self.readingOrder;
+	return [order.readings count] == 1 ? @[ order ] : @[];
+}
+
 - (void)reset
 {
 	[super reset];
@@ -1167,6 +1214,31 @@ ORMRingTypeNames(void)
 	return 0;
 }
 
+
+/* The entity type a uniqueness constraint can identify: the one that
+ * plays every role opposite its roles in their binary fact types. */
+- (ORMObjectType *)identifiableObjectType
+{
+	ORMObjectType *identified = nil;
+	NSArray *roles = [self allRoles];
+	if ([roles count] == 0) {
+		return nil;
+	}
+	/* An objectified fact type's spanning (or n-1) constraint identifies
+	 * the objectified type. */
+	ORMFactType *fact = [[roles firstObject] factType];
+	if (self.isInternal && fact.objectifyingType != nil) {
+		return fact.objectifyingType;
+	}
+	for (ORMRole *role in roles) {
+		ORMRole *opposite = [role oppositeRole];
+		if (opposite == nil || opposite.player == nil || (identified != nil && opposite.player != identified)) {
+			return nil;
+		}
+		identified = opposite.player;
+	}
+	return identified.isEntity ? identified : nil;
+}
 @end
 
 #pragma mark Values and data types
@@ -2550,7 +2622,6 @@ ORMReadValueKeys(Class elementClass, BOOL all)
 	return keys;
 }
 
-static NSString *ORMElementDisagreement(ORMElement *a, ORMElement *b);
 
 /* Two values the same: elements by id (or, with none, by their values),
  * arrays and dictionaries item by item, the rest equal. */
@@ -2572,7 +2643,7 @@ ORMSameValue(id a, id b)
 		if (ida != nil || idb != nil) {
 			return [a class] == [b class] && [ida isEqualToString:idb];
 		}
-		return ORMElementDisagreement(a, b) == nil;
+		return [a elementDisagreementWith:b] == nil;
 	}
 	if ([a isKindOfClass:[NSArray class]] && [b isKindOfClass:[NSArray class]]) {
 		if ([a count] != [b count]) {
@@ -2611,31 +2682,35 @@ ORMSameValue(id a, id b)
 	return [a isEqual:b];
 }
 
-static NSString *
-ORMElementDisagreement(ORMElement *a, ORMElement *b)
+@implementation ORMElement (ORMModel)
+
+- (NSString *)elementDisagreementWith:(ORMElement *)b
 {
-	if ([a class] != [b class]) {
-		return [NSString stringWithFormat:@"%@ is %@ here, %@ there", a.identifier, [a class], [b class]];
+	if ([self class] != [b class]) {
+		return [NSString stringWithFormat:@"%@ is %@ here, %@ there", self.identifier, [self class], [b class]];
 	}
-	for (NSString *key in ORMReadValueKeys([a class], NO)) {
-		id va = [a valueForKey:key], vb = [b valueForKey:key];
+	for (NSString *key in ORMReadValueKeys([self class], NO)) {
+		id va = [self valueForKey:key], vb = [b valueForKey:key];
 		if (!ORMSameValue(va, vb)) {
-			return [NSString stringWithFormat:@"%@'s %@: %@ here, %@ there", a, key, va, vb];
+			return [NSString stringWithFormat:@"%@'s %@: %@ here, %@ there", self, key, va, vb];
 		}
 	}
 	return nil;
 }
 
-NSString *
-ORMModelDisagreement(ORMModel *model, ORMModel *other)
+@end
+
+@implementation ORMModel (ORMComparing)
+
+- (NSString *)disagreementWith:(ORMModel *)other
 {
 	/* Shapes are read when the diagrams are. */
-	[model diagrams];
+	[self diagrams];
 	[other diagrams];
-	NSDictionary *mine = [model valueForKey:@"elementsById"], *theirs = [other valueForKey:@"elementsById"];
+	NSDictionary *mine = [self valueForKey:@"elementsById"], *theirs = [other valueForKey:@"elementsById"];
 	for (NSString *key in @[ @"identifier", @"name", @"referenceModeFormats", @"customReferenceModes", @"derivationRules", @"coreDataMappings", @"storedQueries", @"objectTypes", @"factTypes", @"constraints", @"dataTypes",
 	                         @"notes", @"diagrams" ]) {
-		if (!ORMSameValue([model valueForKey:key], [other valueForKey:key])) {
+		if (!ORMSameValue([self valueForKey:key], [other valueForKey:key])) {
 			return [NSString stringWithFormat:@"the model's %@ differ", key];
 		}
 	}
@@ -2644,7 +2719,7 @@ ORMModelDisagreement(ORMModel *model, ORMModel *other)
 		if (b == nil) {
 			return [NSString stringWithFormat:@"%@ is here only", a];
 		}
-		NSString *difference = ORMElementDisagreement(a, b);
+		NSString *difference = [a elementDisagreementWith:b];
 		if (difference != nil) {
 			return difference;
 		}
@@ -2656,3 +2731,5 @@ ORMModelDisagreement(ORMModel *model, ORMModel *other)
 	}
 	return nil;
 }
+
+@end
