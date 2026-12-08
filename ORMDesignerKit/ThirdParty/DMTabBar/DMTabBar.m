@@ -177,7 +177,7 @@
         for (DMTabBarItem *tabBarItem in self.tabBarItems) {
             NSButton *itemButton = tabBarItem.tabBarItemButton;
             itemButton.frame = NSMakeRect(0.0f, 0.0f, kDMTabBarItemWidth, NSHeight(self.bounds));
-            itemButton.state = (itemIndex == selectedItemIndex ? NSOnState : NSOffState);
+            itemButton.state = (itemIndex == selectedItemIndex ? NSControlStateValueOn : NSControlStateValueOff);
             itemButton.action = @selector(selectTabBarItem:);
             itemButton.target = self;
             [self addSubview:itemButton];
@@ -201,7 +201,7 @@
     
     NSUInteger buttonIndex = 0;
     for (DMTabBarItem *tabBarItem in self.tabBarItems) {
-        tabBarItem.state = (buttonIndex == selectedItemIndex ? NSOnState : NSOffState);
+        tabBarItem.state = (buttonIndex == selectedItemIndex ? NSControlStateValueOn : NSControlStateValueOff);
         ++buttonIndex;
     }
 }

@@ -646,7 +646,7 @@ ORMCellText(id value)
 
 #pragma mark Actions
 
-- (void)kindChanged:(id)sender
+- (IBAction)kindChanged:(id)sender
 {
 	(void)sender;
 	NSString *reason = nil;
@@ -657,7 +657,7 @@ ORMCellText(id value)
 	}
 }
 
-- (void)modalityChanged:(id)sender
+- (IBAction)modalityChanged:(id)sender
 {
 	(void)sender;
 	NSString *reason = nil;
@@ -667,7 +667,7 @@ ORMCellText(id value)
 	}
 }
 
-- (void)calculationChanged:(id)sender
+- (IBAction)calculationChanged:(id)sender
 {
 	(void)sender;
 	if (_query.kind == ORMQueryDerivation) {
@@ -778,7 +778,7 @@ ORMCellText(id value)
 	}
 }
 
-- (void)nameChanged:(id)sender
+- (IBAction)nameChanged:(id)sender
 {
 	(void)sender;
 	NSString *reason = nil;
@@ -874,7 +874,7 @@ ORMCellText(id value)
 	}
 }
 
-- (void)listChanged:(id)sender
+- (IBAction)listChanged:(id)sender
 {
 	(void)sender;
 	ORMQueryNode *node = [self selectedNode];
@@ -883,7 +883,7 @@ ORMCellText(id value)
 	}
 }
 
-- (void)formPartChanged:(id)sender
+- (IBAction)formPartChanged:(id)sender
 {
 	(void)sender;
 	ORMQueryNode *node = [self selectedNode];
@@ -896,7 +896,7 @@ ORMCellText(id value)
 	}
 }
 
-- (void)givenChanged:(id)sender
+- (IBAction)givenChanged:(id)sender
 {
 	(void)sender;
 	ORMQueryNode *node = [self selectedNode];
@@ -905,7 +905,7 @@ ORMCellText(id value)
 	}
 }
 
-- (void)conditionChanged:(id)sender
+- (IBAction)conditionChanged:(id)sender
 {
 	(void)sender;
 	ORMQueryNode *node = [self selectedNode];
@@ -941,7 +941,7 @@ ORMCellText(id value)
 	}
 }
 
-- (void)labelChanged:(id)sender
+- (IBAction)labelChanged:(id)sender
 {
 	(void)sender;
 	ORMQueryNode *node = [self selectedNode];
@@ -952,7 +952,7 @@ ORMCellText(id value)
 	}
 }
 
-- (void)sortChanged:(id)sender
+- (IBAction)sortChanged:(id)sender
 {
 	(void)sender;
 	ORMQueryNode *node = [self selectedNode];
@@ -961,7 +961,7 @@ ORMCellText(id value)
 	}
 }
 
-- (void)alternativesChanged:(id)sender
+- (IBAction)alternativesChanged:(id)sender
 {
 	(void)sender;
 	ORMQueryNode *node = [self selectedNode];
@@ -970,7 +970,7 @@ ORMCellText(id value)
 	}
 }
 
-- (void)operatorChanged:(id)sender
+- (IBAction)operatorChanged:(id)sender
 {
 	(void)sender;
 	ORMQueryStep *step = [self selectedStep];
@@ -979,7 +979,7 @@ ORMCellText(id value)
 	}
 }
 
-- (void)countChanged:(id)sender
+- (IBAction)countChanged:(id)sender
 {
 	(void)sender;
 	ORMQueryStep *step = [self selectedStep];
@@ -1004,7 +1004,7 @@ ORMCellText(id value)
 	}
 }
 
-- (void)groupChanged:(id)sender
+- (IBAction)groupChanged:(id)sender
 {
 	(void)sender;
 	ORMQueryStep *step = [self selectedStep];
@@ -1017,7 +1017,7 @@ ORMCellText(id value)
 }
 
 /* A value, or another aggregate of the same node for a node above. */
-- (void)comparedChanged:(id)sender
+- (IBAction)comparedChanged:(id)sender
 {
 	(void)sender;
 	ORMQueryStep *step = [self selectedStep];

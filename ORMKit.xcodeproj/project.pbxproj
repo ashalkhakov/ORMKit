@@ -4372,6 +4372,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				HEADER_SEARCH_PATHS = ("$(SRCROOT)/ORMDesigner", "$(SRCROOT)/ORMDesignerKit");
 				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/../Frameworks", "@loader_path/../Frameworks");
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
 				PRODUCT_BUNDLE_IDENTIFIER = org.ormkit.ORMDesignerTests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 			};
@@ -4489,6 +4490,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				HEADER_SEARCH_PATHS = ("$(SRCROOT)/UDCodeExtension", "$(SRCROOT)/ORMDesignerKit");
 				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/../Frameworks", "@loader_path/../Frameworks");
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
 				PRODUCT_BUNDLE_IDENTIFIER = org.ormkit.ORM2Tests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 			};
@@ -4508,6 +4510,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				HEADER_SEARCH_PATHS = ("$(SRCROOT)/ORMDesigner", "$(SRCROOT)/ORMDesignerKit");
 				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/../Frameworks", "@loader_path/../Frameworks");
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
 				PRODUCT_BUNDLE_IDENTIFIER = org.ormkit.ORMDesignerTests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 			};
@@ -4545,6 +4548,7 @@
 			buildSettings = {
 				GENERATE_INFOPLIST_FILE = YES;
 				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/../Frameworks", "@loader_path/../Frameworks");
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
 				PRODUCT_BUNDLE_IDENTIFIER = org.ormkit.ORMKitTests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 			};
@@ -4556,6 +4560,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				HEADER_SEARCH_PATHS = ("$(SRCROOT)/UDCodeExtension", "$(SRCROOT)/ORMDesignerKit");
 				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/../Frameworks", "@loader_path/../Frameworks");
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
 				PRODUCT_BUNDLE_IDENTIFIER = org.ormkit.ORM2Tests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 			};
@@ -4583,6 +4588,7 @@
 			buildSettings = {
 				GENERATE_INFOPLIST_FILE = YES;
 				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/../Frameworks", "@loader_path/../Frameworks");
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
 				PRODUCT_BUNDLE_IDENTIFIER = org.ormkit.ORMKitTests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 			};

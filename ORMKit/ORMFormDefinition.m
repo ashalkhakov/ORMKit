@@ -20,11 +20,6 @@
 @implementation ORMFormProblem
 @end
 
-@interface ORMQuery (ORMFormDefinition)
-+ (ORMQuery *)queryOf:(ORMStoredQuery *)stored model:(ORMModel *)model;
-+ (ORMStoredQuery *)expansionOf:(ORMStoredQuery *)stored model:(ORMModel *)model notes:(NSMutableArray<NSString *> *)notes;
-@end
-
 /* What a node's steps are beneath: what the form makes or changes (the
  * anchor, an owned object, a part of either, a repeat's row), a choice, or
  * an object it only refers to. */

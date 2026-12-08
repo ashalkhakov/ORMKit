@@ -1,5 +1,8 @@
 /* Copyright (c) 2026 the ORMKit contributors. LGPL 2.1. */
 #import "ORMModelViewController.h"
+#if defined(__APPLE__)
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
+#endif
 #import <objc/runtime.h>
 #import "ORMCoreDataController.h"
 #import "ORMQueryController.h"
@@ -1069,7 +1072,11 @@ ORMPartController(NSString *title, NSView *view)
 		return;
 	}
 	NSSavePanel *panel = [NSSavePanel savePanel];
+#if defined(__APPLE__)
+	[panel setAllowedContentTypes:@[ [UTType typeWithFilenameExtension:type] ]];
+#else
 	[panel setAllowedFileTypes:@[ type ]];
+#endif
 	[panel setNameFieldStringValue:[name stringByAppendingPathExtension:type]];
 	if ([panel runModal] == NSModalResponseOK) {
 		NSError *error = nil;
@@ -1197,7 +1204,11 @@ ORMPartController(NSString *title, NSView *view)
 {
 	(void)sender;
 	NSOpenPanel *panel = [NSOpenPanel openPanel];
+#if defined(__APPLE__)
+	[panel setAllowedContentTypes:@[ [UTType typeWithFilenameExtension:@"xcdatamodeld"], [UTType typeWithFilenameExtension:@"xcdatamodel"] ]];
+#else
 	[panel setAllowedFileTypes:@[ @"xcdatamodeld", @"xcdatamodel" ]];
+#endif
 	/* A package on a Mac, a directory elsewhere. */
 	[panel setCanChooseDirectories:YES];
 	[panel setCanChooseFiles:YES];

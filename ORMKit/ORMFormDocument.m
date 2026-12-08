@@ -171,11 +171,6 @@ static NSString * const ORMSchemaNamespace = @"http://www.w3.org/2001/XMLSchema"
 @implementation ORMFormWarning
 @end
 
-@interface ORMQuery (ORMFormDocument)
-+ (ORMQuery *)queryOf:(ORMStoredQuery *)stored model:(ORMModel *)model;
-+ (ORMStoredQuery *)expansionOf:(ORMStoredQuery *)stored model:(ORMModel *)model notes:(NSMutableArray<NSString *> *)notes;
-@end
-
 @interface ORMStoredQuery (ORMFormDocument)
 - (ORMQueryPart *)partWithId:(NSString *)identifier step:(BOOL)isStep;
 @end

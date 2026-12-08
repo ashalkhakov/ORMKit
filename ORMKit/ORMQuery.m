@@ -383,14 +383,6 @@ ORMQueryAggregateNames(void)
 @property (nonatomic, readwrite, copy) NSArray<NSString *> *withFormIds;
 /* Their names, as the model has them as the query is read. */
 @property (nonatomic, copy) NSArray<NSString *> *withFormNames;
-/* What the stored query says, its object types, fact types and roles
- * looked up in the model. */
-+ (ORMQuery *)queryOf:(ORMStoredQuery *)stored model:(ORMModel *)model;
-/* The stored query with each step through a derived fact type that is not
- * stored put as its derivation's path (-expandedInModel:notes:): a copy, the
- * query itself where there is none, nil (and why in notes) where a step
- * cannot be. */
-+ (ORMStoredQuery *)expansionOf:(ORMStoredQuery *)stored model:(ORMModel *)model notes:(NSMutableArray<NSString *> *)notes;
 /* The same, the steps of kept gone through as they are. */
 + (ORMStoredQuery *)expansionOf:(ORMStoredQuery *)stored
                           model:(ORMModel *)model

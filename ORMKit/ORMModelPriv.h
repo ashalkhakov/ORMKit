@@ -3,6 +3,7 @@
 #import "ORMPath.h"
 #import "ORMCoreDataMapping.h"
 #import "ORMNormaWriter.h"
+#import "ORMQuery.h"
 
 @class ORMStoredQuery, ORMQueryPart;
 
@@ -553,4 +554,15 @@ NSXMLElement *ORMModelElementOfDocument(NSXMLDocument *document);
 /* Where two models read differ, the first place found, in words; nil when
  * they agree element for element (docs/MODEL.md, the agreement check). */
 - (NSString *)disagreementWith:(ORMModel *)other;
+@end
+
+@interface ORMQuery (ORMStoredQueries)
+/* What the stored query says, its object types, fact types and roles
+ * looked up in the model. */
++ (ORMQuery *)queryOf:(ORMStoredQuery *)stored model:(ORMModel *)model;
+/* The stored query with each step through a derived fact type that is not
+ * stored put as its derivation's path (-expandedInModel:notes:): a copy, the
+ * query itself where there is none, nil (and why in notes) where a step
+ * cannot be. */
++ (ORMStoredQuery *)expansionOf:(ORMStoredQuery *)stored model:(ORMModel *)model notes:(NSMutableArray<NSString *> *)notes;
 @end

@@ -29,5 +29,6 @@
 #import "ORMQueryController.h"
 #import "ORMFlowDocument.h"
 #import "ORMFlowWindowController.h"
+#import "ORMFlowPlayController.h"
 #import "ORMFlowCanvasView.h"
 #import "ORMCoreDataController.h"

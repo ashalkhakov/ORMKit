@@ -1,5 +1,8 @@
 /* Copyright (c) 2026 the ORMKit contributors. LGPL 2.1. */
 #import "ORMDocument.h"
+#if defined(__APPLE__)
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
+#endif
 #import "ORMWindowController.h"
 
 /* The type's UTI, which NSDocument uses as the type's name on Apple; the
@@ -102,7 +105,11 @@ NSString * const ORMDocumentType = @"org.ormkit.orm";
 {
 	(void)sender;
 	NSSavePanel *panel = [NSSavePanel savePanel];
+#if defined(__APPLE__)
+	[panel setAllowedContentTypes:@[ [UTType typeWithFilenameExtension:@"orm"] ]];
+#else
 	[panel setAllowedFileTypes:@[ @"orm" ]];
+#endif
 	NSString *base = [[[self fileURL] lastPathComponent] stringByDeletingPathExtension] ?: self.editor.model.name;
 	[panel setNameFieldStringValue:[base stringByAppendingString:@" (NORMA).orm"]];
 	if ([panel runModal] != NSModalResponseOK) {

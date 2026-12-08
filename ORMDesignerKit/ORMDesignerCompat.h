@@ -24,6 +24,12 @@
 #ifndef NSBezelStyleSmallSquare
 #define NSBezelStyleSmallSquare NSSmallSquareBezelStyle
 #endif
+#ifndef NSBezelStyleTexturedRounded
+#define NSBezelStyleTexturedRounded NSTexturedRoundedBezelStyle
+#endif
+#ifndef NSEventMaskLeftMouseDown
+#define NSEventMaskLeftMouseDown NSLeftMouseDownMask
+#endif
 #ifndef NSBezelStyleRounded
 #define NSBezelStyleRounded NSRoundedBezelStyle
 #endif

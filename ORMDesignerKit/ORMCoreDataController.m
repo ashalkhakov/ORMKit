@@ -1,5 +1,8 @@
 /* Copyright (c) 2026 the ORMKit contributors. LGPL 2.1. */
 #import "ORMCoreDataController.h"
+#if defined(__APPLE__)
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
+#endif
 #import "ORMPane.h"
 
 /* A preview row: an entity, or one of its properties. */
@@ -235,7 +238,11 @@ ORMActionTitles(void)
 		[self addMapping:nil];
 	}
 	NSSavePanel *panel = [NSSavePanel savePanel];
+#if defined(__APPLE__)
+	[panel setAllowedContentTypes:@[ [UTType typeWithFilenameExtension:@"xcdatamodeld"] ]];
+#else
 	[panel setAllowedFileTypes:@[ @"xcdatamodeld" ]];
+#endif
 	[panel setNameFieldStringValue:[[self mapping].path lastPathComponent] ?: @"Model.xcdatamodeld"];
 	if ([panel runModal] != NSModalResponseOK) {
 		return;

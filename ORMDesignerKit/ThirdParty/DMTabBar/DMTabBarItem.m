@@ -54,7 +54,7 @@ static CGFloat kDMTabBarItemGradientColor_Locations[] =     {0.0f, 0.5f, 1.0f};
         self.tabBarItemButton.imagePosition = NSImageOnly;
         self.tabBarItemButton.enabled = YES;
         self.tabBarItemButton.tag = itemTag;
-        [self.tabBarItemButton sendActionOn:NSLeftMouseDownMask];
+        [self.tabBarItemButton sendActionOn:NSEventMaskLeftMouseDown];
     }
     return self;
 }
@@ -91,11 +91,11 @@ static CGFloat kDMTabBarItemGradientColor_Locations[] =     {0.0f, 0.5f, 1.0f};
     return self.tabBarItemButton.toolTip;
 }
 
-- (void) setKeyEquivalentModifierMask:(NSUInteger)newKeyEquivalentModifierMask {
+- (void) setKeyEquivalentModifierMask:(NSEventModifierFlags)newKeyEquivalentModifierMask {
     self.tabBarItemButton.keyEquivalentModifierMask = newKeyEquivalentModifierMask;
 }
 
-- (NSUInteger) keyEquivalentModifierMask {
+- (NSEventModifierFlags) keyEquivalentModifierMask {
     return self.tabBarItemButton.keyEquivalentModifierMask;
 }
 
@@ -125,7 +125,7 @@ static CGFloat kDMTabBarItemGradientColor_Locations[] =     {0.0f, 0.5f, 1.0f};
 - (id)init {
     self = [super init];
     if (self) {
-        self.bezelStyle = NSTexturedRoundedBezelStyle;
+        self.bezelStyle = NSBezelStyleTexturedRounded;
     }
     return self;
 }

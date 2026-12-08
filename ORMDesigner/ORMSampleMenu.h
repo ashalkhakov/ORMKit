@@ -1,6 +1,12 @@
 /* Copyright (c) 2026 the ORMKit contributors. LGPL 2.1. */
 #import <AppKit/AppKit.h>
 
+/* What the menu's items send, up the responder chain: the model at the
+ * item's represented object opened. */
+@protocol ORMSampleOpening
+- (IBAction)openSample:(id)sender;
+@end
+
 /* File > Open Sample: the models the application bundles, to open and
  * query without looking for a file. Each opens as an untitled copy
  * (+[ORMDocument sampleWithContentsOfURL:error:]), so the sample stays as

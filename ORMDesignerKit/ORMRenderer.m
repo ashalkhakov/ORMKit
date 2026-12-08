@@ -6,13 +6,12 @@ static BOOL
 ORMIsDark(void)
 {
 #if defined(__APPLE__)
-	if (@available(macOS 10.14, *)) {
-		NSAppearanceName name = [[NSAppearance currentAppearance]
-			bestMatchFromAppearancesWithNames:@[ NSAppearanceNameAqua, NSAppearanceNameDarkAqua ]];
-		return [name isEqualToString:NSAppearanceNameDarkAqua];
-	}
-#endif
+	NSAppearanceName name = [[NSAppearance currentDrawingAppearance]
+		bestMatchFromAppearancesWithNames:@[ NSAppearanceNameAqua, NSAppearanceNameDarkAqua ]];
+	return [name isEqualToString:NSAppearanceNameDarkAqua];
+#else
 	return NO;
+#endif
 }
 
 NSColor *
