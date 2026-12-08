@@ -10,6 +10,12 @@
 #import "ORMXML.h"
 #import <CoreData/CoreData.h>
 
+@interface ORMValueConstraint (ORMPopulationChecker)
+/* Whether the value is in one of the ranges: numbers compared as numbers,
+ * the rest as text. */
+- (BOOL)allows:(NSString *)value numeric:(BOOL)numeric;
+@end
+
 @interface ORMConstraint (ORMPopulationChecker)
 /* The fact type a set comparison constraint's sequence is over. */
 - (NSString *)readingOfSequence:(NSUInteger)i;
@@ -718,8 +724,6 @@ ORMOneFactType(NSArray<ORMRole *> *roles)
 
 #pragma mark Values
 
-/* Whether the value is in one of the ranges: numbers compared as numbers,
- * the rest as text. */
 /* A range's bound without its quotes. */
 static NSString *
 ORMUnquoted(NSString *text)
@@ -739,24 +743,6 @@ ORMCompareValues(NSString *a, NSString *b, BOOL numeric)
 		return x < y ? NSOrderedAscending : x > y ? NSOrderedDescending : NSOrderedSame;
 	}
 	return [a compare:b];
-}
-
-static BOOL
-ORMValueAllowed(NSString *value, ORMValueConstraint *constraint, BOOL numeric)
-{
-	for (ORMValueRange *range in constraint.ranges) {
-		NSString *min = ORMUnquoted(range.minValue ?: @""), *max = ORMUnquoted(range.maxValue ?: @"");
-		NSComparisonResult low = ORMCompareValues(value, min, numeric);
-		NSComparisonResult high = ORMCompareValues(value, max, numeric);
-		BOOL above = [min length] == 0 || (range.minInclusion == ORMRangeOpen ? low == NSOrderedDescending
-		                                                                      : low != NSOrderedAscending);
-		BOOL below = [max length] == 0 || (range.maxInclusion == ORMRangeOpen ? high == NSOrderedAscending
-		                                                                      : high != NSOrderedDescending);
-		if (above && below) {
-			return YES;
-		}
-	}
-	return [constraint.ranges count] == 0;
 }
 
 - (void)checkValues
@@ -783,7 +769,7 @@ ORMValueAllowed(NSString *value, ORMValueConstraint *constraint, BOOL numeric)
 		}
 		BOOL numeric = [type.dataType isNumeric];
 		for (ORMInstance *instance in [type instances]) {
-			if (instance.value != nil && !ORMValueAllowed(instance.value, constraint, numeric)) {
+			if (instance.value != nil && ![constraint allows:instance.value numeric:numeric]) {
 				[self violate:nil fact:nil
 				         text:[NSString stringWithFormat:@"%@ is not among %@'s values %@.", [instance displayText],
 				                                         type.name, [constraint displayText]]];
@@ -799,7 +785,7 @@ ORMValueAllowed(NSString *value, ORMValueConstraint *constraint, BOOL numeric)
 			BOOL numeric = [constraint.valueType.dataType isNumeric];
 			for (NSDictionary *each in [self factsOf:fact]) {
 				NSString *value = [_values objectForKey:[each objectForKey:role.identifier] ?: @""];
-				if (value != nil && !ORMValueAllowed(value, constraint, numeric)) {
+				if (value != nil && ![constraint allows:value numeric:numeric]) {
 					[self violate:nil fact:fact
 					         text:[NSString stringWithFormat:@"%@ is not among the values %@ of \"%@\".",
 					                                         [self nameOf:[each objectForKey:role.identifier]],
@@ -818,6 +804,29 @@ ORMValueAllowed(NSString *value, ORMValueConstraint *constraint, BOOL numeric)
 - (NSString *)readingOfSequence:(NSUInteger)i
 {
 	return [[[[[self.roleSequences objectAtIndex:i] roles] firstObject] factType] displayText];
+}
+
+@end
+
+@implementation ORMValueConstraint (ORMPopulationChecker)
+
+/* Whether the value is in one of the ranges: numbers compared as numbers,
+ * the rest as text. */
+- (BOOL)allows:(NSString *)value numeric:(BOOL)numeric
+{
+	for (ORMValueRange *range in self.ranges) {
+		NSString *min = ORMUnquoted(range.minValue ?: @""), *max = ORMUnquoted(range.maxValue ?: @"");
+		NSComparisonResult low = ORMCompareValues(value, min, numeric);
+		NSComparisonResult high = ORMCompareValues(value, max, numeric);
+		BOOL above = [min length] == 0 || (range.minInclusion == ORMRangeOpen ? low == NSOrderedDescending
+		                                                                      : low != NSOrderedAscending);
+		BOOL below = [max length] == 0 || (range.maxInclusion == ORMRangeOpen ? high == NSOrderedAscending
+		                                                                      : high != NSOrderedDescending);
+		if (above && below) {
+			return YES;
+		}
+	}
+	return [self.ranges count] == 0;
 }
 
 @end

@@ -484,7 +484,6 @@ ORMRolesShareFactType(NSArray<ORMRole *> *roles)
 	return YES;
 }
 
-/* An internal constraint over the roles: uniqueness or simple mandatory. */
 /* A new constraint over one sequence of the roles, without an id, as
  * NORMA keeps a constraint of one sequence. */
 - (ORMConstraint *)addConstraint:(ORMConstraintKind)kind named:(NSString *)prefix over:(NSArray<ORMRole *> *)roles

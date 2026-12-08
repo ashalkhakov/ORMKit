@@ -87,6 +87,9 @@ extern NSString * const ORMCDSourceKey;
 - (ORMCDProperty *)propertyNamed:(NSString *)name;
 /* Every property, attributes first, each sorted by name, as Xcode writes them. */
 - (NSArray<ORMCDProperty *> *)properties;
+/* The name of the entity's fetch index of the properties: "byIdIndex", as
+ * Xcode names one; a subentity's after it too ("moonByNameIndex"), as an
+ * inheritance tree is one table, whose indexes are named apart. */
 - (NSString *)indexNameFor:(NSArray<NSString *> *)names;
 @end
 

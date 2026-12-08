@@ -1271,7 +1271,6 @@ ORMCapitalized(NSString *name)
 	return relationship;
 }
 
-/* The names a property for the far role could take, best first. */
 /* The far role's player with the words a reading hyphen-binds to it
  * ("first- {1}": "first StreetLine"); nil without such words. */
 - (NSString *)boundNameOf:(ORMRole *)far from:(ORMRole *)near
@@ -1293,6 +1292,7 @@ ORMCapitalized(NSString *name)
 	return nil;
 }
 
+/* The names a property for the far role could take, best first. */
 - (NSArray *)candidatesFor:(ORMRole *)far near:(ORMRole *)near toMany:(BOOL)toMany
 {
 	NSString *player = far.player.name ?: @"value";

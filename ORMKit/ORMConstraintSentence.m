@@ -169,11 +169,6 @@ ORMTrimmed(NSString *text)
 	return [text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
 }
 
-/* The names a role's player may go by in a sentence: its own, a
- * subtype's (a subset's "that Ambassador represents" for a Diplomat's
- * role) or a supertype's (an exclusion's "that Employee is ceo" for a
- * Manager's), longest first, each optionally numbered. A reading naming
- * the player itself is preferred (see match:omit:). */
 /* The start of a word ending the text, nothing but whitespace before it
  * from end on; NSNotFound where there is none. */
 static NSUInteger
@@ -1046,7 +1041,6 @@ ORMChainVariables(NSArray<ORMSentenceClause *> *chain)
 	[_constraints addObject:constraint];
 }
 
-/* "Each Person was born in exactly one Country", "Each Person smokes". */
 /* "exactly 2", "at least 2", "at most 5", "at least 2 and at most 5": a
  * frequency's bounds, as the verbalizer says them (max 0 for none). NO for
  * one that is not a frequency's: "at most one" is uniqueness. */
@@ -1173,6 +1167,7 @@ ORMFrequencyBounds(NSString *quantifier, NSUInteger *min, NSUInteger *max)
 	return YES;
 }
 
+/* "Each Person was born in exactly one Country", "Each Person smokes". */
 - (BOOL)each:(NSString *)text
 {
 	if ([text rangeOfString:@" that occurs in the population of "].location != NSNotFound) {

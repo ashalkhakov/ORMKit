@@ -182,8 +182,6 @@ ORMKeyOf(NSString *typeId, NSDictionary<NSString *, NSString *> *byRole)
 	return NO;
 }
 
-/* What each id names: the population's own instances first, by kind and
- * type, then the model's. */
 /* What the model has, by what makes it the one it is: a value by its
  * type and text, an entity by the instances identifying it, a subtype's
  * by its supertype's; with facts, a fact by its players. A sample

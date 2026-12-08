@@ -16,6 +16,8 @@
 @end
 
 @interface ORMTerm (ORMVerbalizerLogic)
+/* How tightly it binds, said: sums, products, a leading minus, then
+ * anything else. */
 - (NSInteger)arithmeticPrecedence;
 @end
 
@@ -72,9 +74,6 @@ ORMComparisonWords(NSString *name)
 	                         @"<=": @"is at most", @">": @"is greater than", @">=": @"is at least" };
 	return [words objectForKey:key];
 }
-
-/* How tightly a term binds, said: sums, products, a leading minus, then
- * anything else. */
 
 @implementation ORMPhrase
 {

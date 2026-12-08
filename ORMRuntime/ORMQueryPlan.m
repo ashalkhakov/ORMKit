@@ -1,6 +1,19 @@
 /* Copyright (c) 2026 the ORMKit contributors. LGPL 2.1. */
 #import "ORMQueryPlan.h"
 
+@interface ORMPlanPath (ORMQueryPlan)
+- (void)addVariableTo:(NSMutableSet *)set;
+
+/* The keys a path reads from the object read: its variable's collection's
+ * first. nil where its variable is bound nowhere this walk sees. */
+- (NSArray<NSString *> *)trailWith:(NSDictionary<NSString *, NSArray *> *)bound;
+
+/* The path's trail, into trails when it has one. */
+- (void)addTrailWith:(NSDictionary *)bound to:(NSMutableSet *)trails;
+
+- (id)listed;
+@end
+
 @interface ORMPlanValue (ORMQueryPlan)
 /* The bags the value aggregates, its operands' too. */
 - (void)addBagValuesTo:(NSMutableArray *)into;
@@ -9,6 +22,8 @@
 @end
 
 @interface ORMPlanCondition (ORMQueryPlan)
+/* What the condition reads, into trails; NO where it reads what no path
+ * says. */
 - (BOOL)collectTrailsWith:(NSDictionary *)bound into:(NSMutableSet *)trails bags:(BOOL)bags;
 
 /* What the condition reads, as -collectTrailsWith:into:bags:, its bags' aggregates
@@ -19,17 +34,6 @@
 - (void)addBindingsWith:(NSDictionary *)bound to:(NSMutableDictionary *)all;
 
 - (void)addBagValuesTo:(NSMutableArray *)into;
-
-- (id)listed;
-@end
-
-@interface ORMPlanPath (ORMQueryPlan)
-/* The keys a path reads from the object read: its variable's collection's
- * first. nil where its variable is bound nowhere this walk sees. */
-- (NSArray<NSString *> *)trailWith:(NSDictionary<NSString *, NSArray *> *)bound;
-
-/* The path's trail, into trails when it has one. */
-- (void)addTrailWith:(NSDictionary *)bound to:(NSMutableSet *)trails;
 
 - (id)listed;
 @end
@@ -572,27 +576,19 @@ ORMPlanKindNames(void)
 	return condition;
 }
 
-static void
-ORMAddVariable(NSMutableSet *set, ORMPlanPath *path)
-{
-	if (path.variable != nil) {
-		[set addObject:path.variable];
-	}
-}
-
 - (NSSet<NSString *> *)freeVariables
 {
 	NSMutableSet *free = [NSMutableSet set];
 	for (ORMPlanCondition *operand in self.operands) {
 		[free unionSet:[operand freeVariables]];
 	}
-	ORMAddVariable(free, self.path);
-	ORMAddVariable(free, self.otherPath);
+	[self.path addVariableTo:free];
+	[self.otherPath addVariableTo:free];
 	for (ORMPlanPath *path in [([self.left paths] ?: @[]) arrayByAddingObjectsFromArray:[self.right paths] ?: @[]]) {
-		ORMAddVariable(free, path);
+		[path addVariableTo:free];
 	}
 	for (NSArray *pair in self.pairs) {
-		ORMAddVariable(free, [pair firstObject]);
+		[[pair firstObject] addVariableTo:free];
 	}
 	if (self.kind == ORMPlanMatches) {
 		/* The plan's own: what it names of this one, but its outer name. */
@@ -611,7 +607,7 @@ ORMAddVariable(NSMutableSet *set, ORMPlanPath *path)
 	}
 	if (self.operand != nil) {
 		NSMutableSet *inner = [NSMutableSet setWithSet:[self.operand freeVariables]];
-		ORMAddVariable(inner, self.valuePath);
+		[self.valuePath addVariableTo:inner];
 		if (self.kind != ORMPlanNot && self.variable != nil) {
 			[inner removeObject:self.variable];
 		}
@@ -1133,9 +1129,6 @@ ORMCompareTrails(NSArray *a, NSArray *b, void *context)
 	(void)context;
 	return [[a componentsJoinedByString:@"."] compare:[b componentsJoinedByString:@"."]];
 }
-
-/* What the condition reads, into trails; NO where it reads what no path
- * says. */
 
 /* Whether the aggregate's bag is of the object read itself: its plan
  * reads the same entity, grouped by the object it reads, here the object
@@ -2236,43 +2229,6 @@ ORMReplaceParameters(id list, id (^replace)(NSDictionary *parameter), BOOL *stop
 
 @end
 
-@implementation ORMPlanPath (ORMQueryPlan)
-
-/* The keys a path reads from the object read: its variable's collection's
- * first. nil where its variable is bound nowhere this walk sees. */
-- (NSArray<NSString *> *)trailWith:(NSDictionary<NSString *, NSArray *> *)bound
-{
-	if (self.variable == nil) {
-		return self.keys;
-	}
-	NSArray *base = [bound objectForKey:self.variable];
-	return base != nil ? [base arrayByAddingObjectsFromArray:self.keys] : nil;
-}
-
-/* The path's trail, into trails when it has one. */
-- (void)addTrailWith:(NSDictionary *)bound to:(NSMutableSet *)trails
-{
-	NSArray *trail = [self trailWith:bound];
-	if ([trail count] > 0) {
-		[trails addObject:trail];
-	}
-}
-
-- (id)listed
-{
-	NSMutableArray *steps = [NSMutableArray array];
-	for (ORMPlanStep *step in self.steps) {
-		[steps addObject:step.key != nil ? @{ @"key": step.key } : @{ @"as": step.entityName }];
-	}
-	NSMutableDictionary *list = [NSMutableDictionary dictionaryWithObject:steps forKey:@"steps"];
-	if (self.variable != nil) {
-		[list setObject:self.variable forKey:@"variable"];
-	}
-	return list;
-}
-
-@end
-
 @implementation ORMPlanCondition (ORMQueryPlan)
 
 - (BOOL)collectTrailsWith:(NSDictionary *)bound into:(NSMutableSet *)trails bags:(BOOL)bags
@@ -2506,6 +2462,50 @@ ORMReplaceParameters(id list, id (^replace)(NSDictionary *parameter), BOOL *stop
 	}
 	return self.path != nil ? @{ @"path": [self.path listed] }
 	                         : @{ @"constant": self.text, @"type": self.attributeType };
+}
+
+@end
+
+@implementation ORMPlanPath (ORMQueryPlan)
+
+/* The keys a path reads from the object read: its variable's collection's
+ * first. nil where its variable is bound nowhere this walk sees. */
+- (NSArray<NSString *> *)trailWith:(NSDictionary<NSString *, NSArray *> *)bound
+{
+	if (self.variable == nil) {
+		return self.keys;
+	}
+	NSArray *base = [bound objectForKey:self.variable];
+	return base != nil ? [base arrayByAddingObjectsFromArray:self.keys] : nil;
+}
+
+/* The path's trail, into trails when it has one. */
+- (void)addTrailWith:(NSDictionary *)bound to:(NSMutableSet *)trails
+{
+	NSArray *trail = [self trailWith:bound];
+	if ([trail count] > 0) {
+		[trails addObject:trail];
+	}
+}
+
+- (id)listed
+{
+	NSMutableArray *steps = [NSMutableArray array];
+	for (ORMPlanStep *step in self.steps) {
+		[steps addObject:step.key != nil ? @{ @"key": step.key } : @{ @"as": step.entityName }];
+	}
+	NSMutableDictionary *list = [NSMutableDictionary dictionaryWithObject:steps forKey:@"steps"];
+	if (self.variable != nil) {
+		[list setObject:self.variable forKey:@"variable"];
+	}
+	return list;
+}
+
+- (void)addVariableTo:(NSMutableSet *)set
+{
+	if (self.variable != nil) {
+		[set addObject:self.variable];
+	}
 }
 
 @end

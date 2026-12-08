@@ -3,6 +3,12 @@
 #import "ORMEditorPriv.h"
 #import "ORMLogic.h"
 
+@interface ORMVariable (ORMConstraintQueries)
+/* The variable that stands for the variable: a subtype fact's two are one
+ * object, so one of them stands for both. */
+- (ORMVariable *)standInAmong:(NSMapTable *)same;
+@end
+
 @interface ORMFormula (ORMConstraintQueries)
 /* The formula's facts, its conjunction flattened, into facts: NO where it
  * says more than facts and their conjunction. */
@@ -75,18 +81,6 @@ ORMBrokenBy(NSString *comparison)
 
 #pragma mark Relations as atoms
 
-/* The variable that stands for the variable: a subtype fact's two are one
- * object, so one of them stands for both. */
-static ORMVariable *
-ORMStandIn(NSMapTable *same, ORMVariable *variable)
-{
-	ORMVariable *at = variable;
-	for (ORMVariable *next = [same objectForKey:at]; next != nil && next != at; next = [same objectForKey:at]) {
-		at = next;
-	}
-	return at;
-}
-
 /* The sequence's relation into the draft's atoms, its columns the keys
  * given (or new ones): the keys of its columns, nil where it is not facts.
  * A subtype fact is no step: its subtype's variable and its supertype's
@@ -112,8 +106,8 @@ ORMStandIn(NSMapTable *same, ORMVariable *variable)
 		NSArray *terms = [fact.terms allValues];
 		ORMTerm *first = [terms firstObject];
 		ORMTerm *last = [terms lastObject];
-		ORMVariable *a = [terms count] == 2 && first.variable != nil ? ORMStandIn(same, first.variable) : nil;
-		ORMVariable *b = [terms count] == 2 && last.variable != nil ? ORMStandIn(same, last.variable) : nil;
+		ORMVariable *a = [terms count] == 2 && first.variable != nil ? [first.variable standInAmong:same] : nil;
+		ORMVariable *b = [terms count] == 2 && last.variable != nil ? [last.variable standInAmong:same] : nil;
 		if (a == nil || b == nil) {
 			return nil;
 		}
@@ -126,7 +120,7 @@ ORMStandIn(NSMapTable *same, ORMVariable *variable)
 	NSMapTable *keys = [NSMapTable strongToStrongObjectsMapTable];
 	NSMutableArray *columnKeys = [NSMutableArray array];
 	for (NSUInteger i = 0; i < [relation.columns count]; i++) {
-		ORMVariable *column = ORMStandIn(same, [relation.columns objectAtIndex:i]);
+		ORMVariable *column = [[relation.columns objectAtIndex:i] standInAmong:same];
 		NSString *key = i < [columns count] ? [columns objectAtIndex:i] : [keys objectForKey:column];
 		if (key == nil) {
 			key = [NSString stringWithFormat:@"v%lu", (unsigned long)++_variableCount];
@@ -147,7 +141,7 @@ ORMStandIn(NSMapTable *same, ORMVariable *variable)
 		for (NSString *roleId in fact.terms) {
 			ORMTerm *term = [fact.terms objectForKey:roleId];
 			if (term.variable != nil) {
-				ORMVariable *variable = ORMStandIn(same, term.variable);
+				ORMVariable *variable = [term.variable standInAmong:same];
 				NSString *key = [keys objectForKey:variable];
 				if (key == nil) {
 					key = [NSString stringWithFormat:@"v%lu", (unsigned long)++_variableCount];
@@ -748,6 +742,21 @@ ORMStartsWith(NSArray *path, NSArray *prefix)
 	}
 	[facts addObject:self];
 	return YES;
+}
+
+@end
+
+@implementation ORMVariable (ORMConstraintQueries)
+
+/* The variable that stands for the variable: a subtype fact's two are one
+ * object, so one of them stands for both. */
+- (ORMVariable *)standInAmong:(NSMapTable *)same
+{
+	ORMVariable *at = self;
+	for (ORMVariable *next = [same objectForKey:at]; next != nil && next != at; next = [same objectForKey:at]) {
+		at = next;
+	}
+	return at;
 }
 
 @end

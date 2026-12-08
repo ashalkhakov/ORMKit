@@ -129,5 +129,7 @@ typedef NS_ENUM(NSInteger, ORMSyncAction) {
 @end
 
 @interface ORMCDAttribute (ORMCoreDataSync)
+/* A value constraint for an attribute's bounds or its enumeration
+ * pattern: "{1..10}", "{'M', 'F'}"; "" for none, nil when it cannot say. */
 - (NSString *)valueConstraintText;
 @end

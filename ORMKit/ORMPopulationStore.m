@@ -6,6 +6,10 @@
 #import <CoreData/CoreData.h>
 #import <objc/runtime.h>
 
+@interface ORMInstance (ORMPopulationStore)
+- (NSString *)keyPlaying:(NSString *)roleId;
+@end
+
 /* A fact of the population: its fact type, and the instance playing each
  * role, by role id. */
 @interface ORMPopulationFact : NSObject
@@ -323,12 +327,6 @@ static char ORMTemporaryDirectoryKey;
 	return facts;
 }
 
-static NSString *
-ORMPlayedKey(NSString *roleId, ORMInstance *instance)
-{
-	return [NSString stringWithFormat:@"%@ %@", roleId, instance.identifier];
-}
-
 /* What the trace reaches from the instance: "/role/role", each role's fact
  * followed from the instance playing its other role. */
 - (ORMInstance *)follow:(NSString *)trace from:(ORMInstance *)instance
@@ -344,7 +342,7 @@ ORMPlayedKey(NSString *roleId, ORMInstance *instance)
 				other = each;
 			}
 		}
-		ORMPopulationFact *fact = other != nil ? [[_played objectForKey:ORMPlayedKey(other.identifier, instance)]
+		ORMPopulationFact *fact = other != nil ? [[_played objectForKey:[instance keyPlaying:other.identifier]]
 		                                           firstObject]
 		                                       : nil;
 		instance = [fact.byRole objectForKey:roleId];
@@ -643,7 +641,7 @@ ORMStoreTypeOf(NSAttributeDescription *attribute, NSString *mapped)
 	NSArray *facts = [self facts];
 	for (ORMPopulationFact *fact in facts) {
 		for (NSString *roleId in fact.byRole) {
-			NSString *key = ORMPlayedKey(roleId, [fact.byRole objectForKey:roleId]);
+			NSString *key = [[fact.byRole objectForKey:roleId] keyPlaying:roleId];
 			NSMutableArray *list = [_played objectForKey:key];
 			if (list == nil) {
 				list = [NSMutableArray array];
@@ -691,6 +689,15 @@ ORMStoreTypeOf(NSAttributeDescription *attribute, NSString *mapped)
 		return nil;
 	}
 	return context;
+}
+
+@end
+
+@implementation ORMInstance (ORMPopulationStore)
+
+- (NSString *)keyPlaying:(NSString *)roleId
+{
+	return [NSString stringWithFormat:@"%@ %@", roleId, self.identifier];
 }
 
 @end

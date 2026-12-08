@@ -90,6 +90,11 @@ ORMPredicateOperators(void)
 @property (nonatomic) BOOL inStore;
 @end
 
+@interface ORMPredicatePart (ORMQueryInterpreter)
+/* A format with its values written in, to read: strings quoted. */
+- (NSString *)displayText;
+@end
+
 @implementation ORMPredicatePart
 
 + (instancetype)format:(NSString *)format arguments:(NSArray *)arguments inStore:(BOOL)inStore
@@ -129,35 +134,6 @@ ORMJoined(NSArray<ORMPredicatePart *> *parts, NSString *connective)
 	}
 	return [ORMPredicatePart format:[formats componentsJoinedByString:[NSString stringWithFormat:@" %@ ", connective]]
 	                      arguments:arguments inStore:inStore];
-}
-
-/* A format with its values written in, to read: strings quoted. */
-static NSString *
-ORMDisplay(ORMPredicatePart *part)
-{
-	NSMutableString *text = [NSMutableString string];
-	NSArray *pieces = [part.format componentsSeparatedByString:@"%@"];
-	for (NSUInteger i = 0; i < [pieces count]; i++) {
-		[text appendString:[pieces objectAtIndex:i]];
-		if (i < [part.arguments count]) {
-			id value = [part.arguments objectAtIndex:i];
-			if ([value isKindOfClass:[NSString class]]) {
-				[text appendFormat:@"\"%@\"", value];
-			} else if ([value isKindOfClass:[NSArray class]]) {
-				NSMutableArray *items = [NSMutableArray array];
-				for (id item in value) {
-					[items addObject:[item isKindOfClass:[NSString class]] ? [NSString stringWithFormat:@"\"%@\"", item]
-					                                                       : [item description]];
-				}
-				[text appendFormat:@"{%@}", [items componentsJoinedByString:@", "]];
-			} else if (value == [NSNull null]) {
-				[text appendString:@"nil"];
-			} else {
-				[text appendString:[value description]];
-			}
-		}
-	}
-	return text;
 }
 
 /* Whether the value is an object deleted in its context: one a change
@@ -796,7 +772,6 @@ ORMProbeKey(id value)
 	return text;
 }
 
-/* The value at the path, from the object read or a variable bound. */
 /* The object if it is of the entity, the members that are; nil else. */
 static id
 ORMAsEntity(id at, NSString *entityName)
@@ -817,6 +792,7 @@ ORMAsEntity(id at, NSString *entityName)
 	return members;
 }
 
+/* The value at the path, from the object read or a variable bound. */
 - (id)valueOf:(ORMPlanPath *)path object:(id)object bindings:(NSDictionary *)bindings
 {
 	id base = path.variable != nil ? [bindings objectForKey:path.variable] : object;
@@ -1180,8 +1156,6 @@ ORMAsEntity(id at, NSString *entityName)
 
 #pragma mark Checking the objects fetched
 
-/* A value of the object read: a path's, a constant, or an aggregate of a
- * bag over the ways it holds. */
 /* An aggregate of the values: count, value (the one), distinct, sum,
  * average, max, min. */
 static id
@@ -1222,6 +1196,8 @@ ORMTupleIsAlso(NSArray *tuple, NSArray<NSArray *> *also)
 	return YES;
 }
 
+/* A value of the object read: a path's, a constant, or an aggregate of a
+ * bag over the ways it holds. */
 - (id)value:(ORMPlanValue *)value object:(id)object bindings:(NSDictionary *)bindings
 {
 	if (value.path != nil) {
@@ -1421,7 +1397,6 @@ ORMTupleIsAlso(NSArray *tuple, NSArray<NSArray *> *also)
 	return groups;
 }
 
-/* Whether the condition holds of the object read, the variables bound. */
 /* The members a condition over a collection tries: those its equality
  * finds, where it has one, from an index of the collection made once for
  * its owner; else every one. */
@@ -2032,10 +2007,10 @@ ORMTupleIsAlso(NSArray *tuple, NSArray<NSArray *> *also)
 {
 	NSMutableArray *lines = [NSMutableArray arrayWithArray:self.joinLines];
 	[lines addObject:self.storePart != nil ? [NSString stringWithFormat:@"fetch %@ where %@", self.plan.entityName,
-	                                                                    ORMDisplay(self.storePart)]
+	                                                                    [self.storePart displayText]]
 	                                       : [@"fetch every " stringByAppendingString:self.plan.entityName]];
 	if (self.checkPart != nil) {
-		[lines addObject:[@"keep those where " stringByAppendingString:ORMDisplay(self.checkPart)]];
+		[lines addObject:[@"keep those where " stringByAppendingString:[self.checkPart displayText]]];
 	}
 	ORMSeek *seek = [self seek];
 	if (seek != nil) {
@@ -2780,6 +2755,38 @@ ORMPredicateLiteral(id value)
 		                                                        [names componentsJoinedByString:@", "]]);
 	}
 	return [names count] == 0;
+}
+
+@end
+
+@implementation ORMPredicatePart (ORMQueryInterpreter)
+
+/* A format with its values written in, to read: strings quoted. */
+- (NSString *)displayText
+{
+	NSMutableString *text = [NSMutableString string];
+	NSArray *pieces = [self.format componentsSeparatedByString:@"%@"];
+	for (NSUInteger i = 0; i < [pieces count]; i++) {
+		[text appendString:[pieces objectAtIndex:i]];
+		if (i < [self.arguments count]) {
+			id value = [self.arguments objectAtIndex:i];
+			if ([value isKindOfClass:[NSString class]]) {
+				[text appendFormat:@"\"%@\"", value];
+			} else if ([value isKindOfClass:[NSArray class]]) {
+				NSMutableArray *items = [NSMutableArray array];
+				for (id item in value) {
+					[items addObject:[item isKindOfClass:[NSString class]] ? [NSString stringWithFormat:@"\"%@\"", item]
+					                                                       : [item description]];
+				}
+				[text appendFormat:@"{%@}", [items componentsJoinedByString:@", "]];
+			} else if (value == [NSNull null]) {
+				[text appendString:@"nil"];
+			} else {
+				[text appendString:[value description]];
+			}
+		}
+	}
+	return text;
 }
 
 @end

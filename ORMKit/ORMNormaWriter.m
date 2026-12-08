@@ -661,9 +661,6 @@ ORMDetachOthers(NSXMLElement *container, NSString *local, NSArray<ORMElement *> 
 	}
 }
 
-/* A constraint's role sequences: one of its own where it has one without
- * an id, else each in RoleSequences with its id; each role used with an id
- * of its own. */
 /* NORMA's purpose of a pathed role. */
 static NSString *
 ORMPurposeName(ORMPathedRolePurpose purpose)
@@ -749,6 +746,9 @@ ORMPurposeName(ORMPathedRolePurpose purpose)
 	ORMAddChild(sequence, rule);
 }
 
+/* A constraint's role sequences: one of its own where it has one without
+ * an id, else each in RoleSequences with its id; each role used with an id
+ * of its own. */
 - (void)writeSequencesOf:(ORMConstraint *)constraint
 {
 	NSDictionary *joinPaths = [self.model.extras objectForKey:@"joinPaths"];

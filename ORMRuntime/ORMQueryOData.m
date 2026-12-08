@@ -22,6 +22,7 @@
  * sub, mul, a minus) of such it says. */
 - (BOOL)isBeyondFilter;
 
+/* A constant as JSON has its type: a number, a truth, or text. */
 - (id)JSONConstant;
 
 - (ORMPlanValue *)valueOfMember:(NSString *)variable inverse:(NSString *)inverse ok:(BOOL *)ok;
@@ -138,6 +139,12 @@ ORMODataError(NSString *text)
 @property (nonatomic, copy) NSString *inverse;
 @property (nonatomic, strong) NSEntityDescription *member;
 @property (nonatomic, strong) ODataQueryOptions *options;
+@end
+
+@interface ORMODataGraft (ORMQueryOData)
+/* The JSON with its owner's members put in, the owner's copy and those on
+ * the way to it; the rest shared. */
+- (id)graftOnto:(id)json depth:(NSUInteger)depth members:(NSDictionary *)members;
 @end
 
 @implementation ORMODataGraft
@@ -682,7 +689,6 @@ ORMJSONProbeKey(id value)
 	return members;
 }
 
-/* A constant as JSON has its type: a number, a truth, or text. */
 /* A computed value as an answer would have it: a moment as its text. */
 static id
 ORMJSONOfComputed(id value)
@@ -776,7 +782,6 @@ ORMJSONCompare(id left, NSString *comparison, id right)
 	return [comparison isEqualToString:@">="] && order != NSOrderedAscending;
 }
 
-/* Two objects one: their keys equal. */
 /* Whether a value is an object of the entity named, or of one under it.
  * Its type: what @odata.type names, which a service writes only where it
  * is not the one expected; else the one it was read as. */
@@ -800,6 +805,7 @@ ORMJSONCompare(id left, NSString *comparison, id right)
 	return NO;
 }
 
+/* Two objects one: their keys equal. */
 - (BOOL)object:(id)left is:(id)right
 {
 	if (![left isKindOfClass:[ORMODataObject class]] || ![right isKindOfClass:[ORMODataObject class]]) {
@@ -3515,29 +3521,6 @@ ORMGraftOwner(id json, NSArray<NSString *> *wire)
 	return [json isKindOfClass:[NSDictionary class]] ? json : nil;
 }
 
-/* The JSON with its owner's members put in, the owner's copy and those on
- * the way to it; the rest shared. */
-static id
-ORMWithGraft(id json, NSUInteger depth, ORMODataGraft *graft, NSDictionary *members)
-{
-	if (![json isKindOfClass:[NSDictionary class]]) {
-		return json;
-	}
-	NSMutableDictionary *copy = [json mutableCopy];
-	if (depth == [graft.ownerWire count]) {
-		id key = [json objectForKey:graft.ownerKey];
-		[copy setObject:(key != nil ? [members objectForKey:key] : nil) ?: @[] forKey:graft.name];
-		return copy;
-	}
-	NSString *name = [graft.ownerWire objectAtIndex:depth];
-	id inner = [json objectForKey:name];
-	if (inner == nil || inner == [NSNull null]) {
-		return json;
-	}
-	[copy setObject:ORMWithGraft(inner, depth + 1, graft, members) forKey:name];
-	return copy;
-}
-
 - (void)graft:(NSArray *)values completion:(void (^)(NSArray *grafted, NSError *error))completion
 {
 	[self graft:values from:0 completion:completion];
@@ -3620,7 +3603,7 @@ ORMWithGraft(id json, NSUInteger depth, ORMODataGraft *graft, NSDictionary *memb
 {
 	NSMutableArray *grafted = [NSMutableArray arrayWithCapacity:[values count]];
 	for (id json in values) {
-		[grafted addObject:ORMWithGraft(json, 0, graft, members)];
+		[grafted addObject:[graft graftOnto:json depth:0 members:members]];
 	}
 	[self graft:grafted from:index + 1 completion:completion];
 }
@@ -4132,6 +4115,32 @@ ORMWithGraft(id json, NSUInteger depth, ORMODataGraft *graft, NSDictionary *memb
 		}
 	}
 	return nil;
+}
+
+@end
+
+@implementation ORMODataGraft (ORMQueryOData)
+
+/* The JSON with its owner's members put in, the owner's copy and those on
+ * the way to it; the rest shared. */
+- (id)graftOnto:(id)json depth:(NSUInteger)depth members:(NSDictionary *)members
+{
+	if (![json isKindOfClass:[NSDictionary class]]) {
+		return json;
+	}
+	NSMutableDictionary *copy = [json mutableCopy];
+	if (depth == [self.ownerWire count]) {
+		id key = [json objectForKey:self.ownerKey];
+		[copy setObject:(key != nil ? [members objectForKey:key] : nil) ?: @[] forKey:self.name];
+		return copy;
+	}
+	NSString *name = [self.ownerWire objectAtIndex:depth];
+	id inner = [json objectForKey:name];
+	if (inner == nil || inner == [NSNull null]) {
+		return json;
+	}
+	[copy setObject:[self graftOnto:inner depth:depth + 1 members:members] forKey:name];
+	return copy;
 }
 
 @end

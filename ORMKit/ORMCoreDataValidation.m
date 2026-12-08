@@ -21,6 +21,10 @@
 #import <ODataKit/ODataPropertyMapper.h>
 
 @interface ORMQueryPlan (ORMCoreDataValidation)
+/* The plan's columns for the object read and the node, by object: no
+ * identifier's key, so that a row has the objects themselves, which a
+ * relationship is set to; a computed value as it is. nil where the plan
+ * lists the root by no path. */
 - (ORMQueryPlan *)objectColumnsFrom:(ORMQueryNode *)root nodes:(NSArray<ORMQueryNode *> *)nodes;
 
 /* The plan's columns at the indexes, by object (-objectColumnsFrom:nodes:). */
@@ -1267,11 +1271,6 @@ ORMInDependencyOrder(NSArray<ORMQuery *> *derivations)
 	[ordered addObjectsFromArray:[derivations objectsAtIndexes:left]];
 	return ordered;
 }
-
-/* The plan's columns for the object read and the node, by object: no
- * identifier's key, so that a row has the objects themselves, which a
- * relationship is set to; a computed value as it is. nil where the plan
- * lists the root by no path. */
 
 /* The stored derived fact types worked out at save (docs/DERIVATION.md),
  * as the tables have them (docs/RUNTIME.md): those Core Data does not

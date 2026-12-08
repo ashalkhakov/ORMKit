@@ -304,9 +304,6 @@ extern NSString * const ORMFormErrorDomain;
                               etag:(NSString *)etag
                              model:(NSManagedObjectModel *)model
                              error:(NSError **)error;
-/* What the service's error body (JSON) says of each element: a detail's or
- * the error's target, a property's name on the wire, by its element; the
- * rest under "". */
 /* What submits the instance to the form's action: a POST of the action
  * (unbound, "ReceiveGoods"), its one parameter the anchor's entity named
  * so ("PurchaseOrder"), as a POST of a new one would send it, its key, its
@@ -315,5 +312,8 @@ extern NSString * const ORMFormErrorDomain;
 - (ORMFormRequest *)actionRequestFor:(NSDictionary<NSString *, id> *)instance
                                model:(NSManagedObjectModel *)model
                                error:(NSError **)error;
+/* What the service's error body (JSON) says of each element: a detail's or
+ * the error's target, a property's name on the wire, by its element; the
+ * rest under "". */
 - (NSDictionary<NSString *, NSString *> *)elementErrorsOfResponse:(NSData *)body model:(NSManagedObjectModel *)model;
 @end

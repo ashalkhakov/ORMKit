@@ -237,6 +237,11 @@ static NSString *ORMFormMessage(NSError *error);
 @property (nonatomic, strong) NSMutableDictionary<NSString *, NSString *> *problems;
 @end
 
+@interface ORMFormWriting (ORMForm)
+/* Refused: what the writing changed, as it was. */
+- (void)putBackIn:(NSManagedObjectContext *)context;
+@end
+
 @implementation ORMFormWriting
 @end
 
@@ -1234,20 +1239,6 @@ ORMFormCollect(id value, NSArray<NSString *> *path, NSMutableArray<NSString *> *
 	return YES;
 }
 
-/* Refused: what the writing changed, as it was. */
-static void
-ORMFormPutBackWriting(ORMFormWriting *w, NSManagedObjectContext *context)
-{
-	for (NSUInteger i = [w.rowObjects count]; i > 0; i--) {
-		[[w.rowObjects objectAtIndex:i - 1] orm_putBackMade:[[w.rowMade objectAtIndex:i - 1] boolValue] asWas:[w.rowBefores objectAtIndex:i - 1] inContext:context];
-	}
-	for (NSUInteger i = [w.owned count]; i > 0; i--) {
-		NSDictionary *each = [w.owned objectAtIndex:i - 1];
-		[[each objectForKey:@"object"] orm_putBackMade:[[each objectForKey:@"made"] boolValue] asWas:[each objectForKey:@"before"] inContext:context];
-	}
-	[w.object orm_putBackMade:w.made asWas:w.before inContext:context];
-}
-
 - (NSManagedObject *)save:(NSDictionary<NSString *, id> *)instance
                 inContext:(NSManagedObjectContext *)context
                    saving:(BOOL (^)(NSManagedObjectContext *context, NSError **error))saving
@@ -1271,7 +1262,7 @@ ORMFormPutBackWriting(ORMFormWriting *w, NSManagedObjectContext *context)
 		ORMFormWriting *w = [[forms objectAtIndex:i] writing:[instances objectAtIndex:i] inContext:context error:error];
 		if (w == nil) {
 			for (ORMFormWriting *each in [writings reverseObjectEnumerator]) {
-				ORMFormPutBackWriting(each, context);
+				[each putBackIn:context];
 			}
 			return nil;
 		}
@@ -1296,7 +1287,7 @@ ORMFormPutBackWriting(ORMFormWriting *w, NSManagedObjectContext *context)
 	}
 	/* Refused: the objects as they were, the last written first. */
 	for (ORMFormWriting *w in [writings reverseObjectEnumerator]) {
-		ORMFormPutBackWriting(w, context);
+		[w putBackIn:context];
 	}
 	if (errors != NULL) {
 		/* The first form's by its elements; each other's by its name before
@@ -1781,6 +1772,23 @@ ORMFormMessage(NSError *error)
 		id value = [before objectForKey:name];
 		[self setValue:value == [NSNull null] ? nil : value forKey:name];
 	}
+}
+
+@end
+
+@implementation ORMFormWriting (ORMForm)
+
+/* Refused: what the writing changed, as it was. */
+- (void)putBackIn:(NSManagedObjectContext *)context
+{
+	for (NSUInteger i = [self.rowObjects count]; i > 0; i--) {
+		[[self.rowObjects objectAtIndex:i - 1] orm_putBackMade:[[self.rowMade objectAtIndex:i - 1] boolValue] asWas:[self.rowBefores objectAtIndex:i - 1] inContext:context];
+	}
+	for (NSUInteger i = [self.owned count]; i > 0; i--) {
+		NSDictionary *each = [self.owned objectAtIndex:i - 1];
+		[[each objectForKey:@"object"] orm_putBackMade:[[each objectForKey:@"made"] boolValue] asWas:[each objectForKey:@"before"] inContext:context];
+	}
+	[self.object orm_putBackMade:self.made asWas:self.before inContext:context];
 }
 
 @end

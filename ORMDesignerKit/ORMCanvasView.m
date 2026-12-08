@@ -122,7 +122,7 @@ static const double ORMActualSize = 1.5;
 		for (ORMShape *child in shape.relativeShapes) {
 			NSRect bounds = child.bounds;
 			if (child.kind == ORMShapeReading && [child.subject isKindOfClass:[ORMReadingOrder class]]) {
-				NSSize size = ORMReadingSizeFor([shape displayTextOfReading:child.subject], diagram);
+				NSSize size = [diagram readingSizeFor:[shape displayTextOfReading:child.subject]];
 				bounds.size = size;
 			}
 			if (NSPointInRect(point, NSInsetRect(bounds, -slop, -slop))) {

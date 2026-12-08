@@ -33,17 +33,16 @@ ORMConstraintColor(ORMModality modality)
 	return DKNSColor(ORMDiagramConstraint(modality, ORMIsDark()));
 }
 
-NSSize
-ORMReadingSizeFor(NSString *text, ORMDiagram *diagram)
-{
-	return ORMReadingSizeOn([DKAppKitSurface surface], text, diagram);
-}
-
 @implementation ORMDiagram (ORMRendering)
 
 - (NSRect)drawingBounds
 {
 	return [self paintedBoundsOn:[DKAppKitSurface surface]];
+}
+
+- (NSSize)readingSizeFor:(NSString *)text
+{
+	return [self sizeOfReading:text on:[DKAppKitSurface surface]];
 }
 
 @end

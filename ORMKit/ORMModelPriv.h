@@ -550,5 +550,7 @@ NSXMLElement *ORMModelElementOfDocument(NSXMLDocument *document);
 @end
 
 @interface ORMModel (ORMComparing)
+/* Where two models read differ, the first place found, in words; nil when
+ * they agree element for element (docs/MODEL.md, the agreement check). */
 - (NSString *)disagreementWith:(ORMModel *)other;
 @end
