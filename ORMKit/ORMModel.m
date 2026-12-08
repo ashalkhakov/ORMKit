@@ -1093,6 +1093,24 @@ ORMCapitalizedWords(NSString *text)
 	}
 }
 
+- (ORMConstraint *)exactlyOnePartner
+{
+	NSArray *roles = [self allRoles];
+	BOOL mandatory = self.kind == ORMMandatoryConstraint && self.isSimple;
+	BOOL unique = self.kind == ORMUniquenessConstraint && self.isInternal;
+	if ([roles count] != 1 || !(mandatory || unique)) {
+		return nil;
+	}
+	ORMConstraintKind other = mandatory ? ORMUniquenessConstraint : ORMMandatoryConstraint;
+	for (ORMConstraint *each in [[roles firstObject] constraints]) {
+		if (each != self && each.kind == other && each.modality == self.modality && [[each allRoles] isEqualToArray:roles]
+		    && (other == ORMUniquenessConstraint ? each.isInternal : each.isSimple)) {
+			return each;
+		}
+	}
+	return nil;
+}
+
 static NSArray *
 ORMRingTypeNames(void)
 {
@@ -1206,6 +1224,32 @@ ORMQuoteValue(NSString *value, BOOL quotes)
 	return [NSString stringWithFormat:@"%@%@..%@%@", open, min, max, close];
 }
 
+- (NSString *)spokenText
+{
+	BOOL quotes = self.constraint == nil || [self.constraint quotesValues];
+	NSString *min = [self.minValue length] > 0 ? ORMQuoteValue(self.minValue, quotes) : nil;
+	NSString *max = [self.maxValue length] > 0 ? ORMQuoteValue(self.maxValue, quotes) : nil;
+	BOOL minOpen = self.minInclusion == ORMRangeOpen;
+	BOOL maxOpen = self.maxInclusion == ORMRangeOpen;
+	if (min != nil && max != nil) {
+		if ([min isEqualToString:max] && !minOpen && !maxOpen) {
+			return min;
+		}
+		if (!minOpen && !maxOpen) {
+			return [NSString stringWithFormat:@"from %@ to %@", min, max];
+		}
+		return [NSString stringWithFormat:@"%@ %@ and %@ %@", minOpen ? @"more than" : @"at least", min,
+		                                  maxOpen ? @"less than" : @"at most", max];
+	}
+	if (min != nil) {
+		return minOpen ? [NSString stringWithFormat:@"more than %@", min] : [NSString stringWithFormat:@"%@ or more", min];
+	}
+	if (max != nil) {
+		return maxOpen ? [NSString stringWithFormat:@"less than %@", max] : [NSString stringWithFormat:@"%@ or less", max];
+	}
+	return @"any value";
+}
+
 @end
 
 @implementation ORMValueConstraint
@@ -1240,6 +1284,15 @@ ORMQuoteValue(NSString *value, BOOL quotes)
 		[parts addObject:[range displayText]];
 	}
 	return [NSString stringWithFormat:@"{%@}", [parts componentsJoinedByString:@", "]];
+}
+
+- (NSString *)spokenText
+{
+	NSMutableArray *parts = [NSMutableArray array];
+	for (ORMValueRange *range in self.ranges) {
+		[parts addObject:[range spokenText]];
+	}
+	return [parts componentsJoinedByString:@" or "];
 }
 
 @end

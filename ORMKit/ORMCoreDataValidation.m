@@ -80,13 +80,6 @@ ORMNoteOf(NSString *note)
 	return [words count] > 0 ? [words componentsJoinedByString:@" "] : nil;
 }
 
-/* The text as a sentence: its first letter capital. */
-static NSString *
-ORMSentenceOf(NSString *text)
-{
-	return [text length] > 0 ? [[[text substringToIndex:1] uppercaseString] stringByAppendingString:[text substringFromIndex:1]] : text;
-}
-
 @implementation ORMValidationGenerator
 {
 	ORMModel *_model;
@@ -305,60 +298,11 @@ ORMSentenceOf(NSString *text)
 	return [texts count] > 0 ? [texts componentsJoinedByString:@" "] : constraint.name;
 }
 
-/* "a service item", "an answer": the entity as a reader names one. */
-static NSString *
-ORMOneSaid(NSString *name)
-{
-	NSString *spoken = ORMSpokenName(name);
-	return [NSString stringWithFormat:@"%@ %@", ORMArticle(spoken), spoken];
-}
-
-/* "more than 0", "from 1 to 7", "at most 9": a value range as a reader
- * says it. */
-static NSString *
-ORMRangeSaid(ORMValueRange *range)
-{
-	NSString *min = [range.minValue length] > 0 ? range.minValue : nil;
-	NSString *max = [range.maxValue length] > 0 ? range.maxValue : nil;
-	BOOL minOpen = range.minInclusion == ORMRangeOpen;
-	BOOL maxOpen = range.maxInclusion == ORMRangeOpen;
-	if (min != nil && max != nil) {
-		if ([min isEqualToString:max]) {
-			return min;
-		}
-		if (!minOpen && !maxOpen) {
-			return [NSString stringWithFormat:@"from %@ to %@", min, max];
-		}
-		return [NSString stringWithFormat:@"%@ %@ and %@ %@", minOpen ? @"more than" : @"at least", min,
-		                                  maxOpen ? @"less than" : @"at most", max];
-	}
-	if (min != nil) {
-		return minOpen ? [NSString stringWithFormat:@"more than %@", min] : [NSString stringWithFormat:@"%@ or more", min];
-	}
-	if (max != nil) {
-		return maxOpen ? [NSString stringWithFormat:@"less than %@", max] : [NSString stringWithFormat:@"%@ or less", max];
-	}
-	return @"any value";
-}
-
 - (void)add:(NSDictionary *)check to:(ORMCDEntity *)entity for:(ORMConstraint *)constraint keys:(NSArray *)keys
 {
 	ORMRule *rule = [self add:check to:entity named:constraint.name ?: constraint.identifier text:[self textOf:constraint]
 	                     keys:keys deontic:constraint.modality == ORMDeontic];
-	rule.note = ORMNoteOf(constraint.noteText) ?: [self noteSaidWith:constraint];
-}
-
-/* The note of a constraint said together with this one, over the same
- * roles ("exactly one": a uniqueness and a mandatory), where this one has
- * none of its own. */
-- (NSString *)noteSaidWith:(ORMConstraint *)constraint
-{
-	for (ORMConstraint *each in _model.constraints) {
-		if (each != constraint && ORMNoteOf(each.noteText) != nil && [[each allRoles] isEqualToArray:[constraint allRoles]]) {
-			return ORMNoteOf(each.noteText);
-		}
-	}
-	return nil;
+	rule.note = ORMNoteOf(constraint.noteText) ?: ORMNoteOf([constraint exactlyOnePartner].noteText);
 }
 
 /* A rule of the entity's, its check as the tables have it. */
@@ -587,12 +531,8 @@ ORMRangeSaid(ORMValueRange *range)
 	NSString *text = [NSString stringWithFormat:@"The possible values of %@ are %@.", attribute.name,
 	                                            [values displayText] ?: @""];
 	ORMRule *rule = [self add:condition to:entity named:values.name ?: values.identifier text:text keys:@[ attribute.name ] deontic:NO];
-	NSMutableArray *said = [NSMutableArray array];
-	for (ORMValueRange *range in values.ranges) {
-		[said addObject:ORMRangeSaid(range)];
-	}
 	rule.note = ORMSentenceOf([NSString stringWithFormat:@"%@'s %@ is %@.", ORMOneSaid(entity.name), ORMSpokenName(attribute.name),
-	                                                     [said componentsJoinedByString:@" or "]]);
+	                                                     [values spokenText]]);
 }
 
 /* Required in ORM, optional in Core Data, which has no required to-one to
@@ -617,10 +557,14 @@ ORMRangeSaid(ORMValueRange *range)
 	                     keys:@[ relationship.name ]
 	                  deontic:NO];
 	/* Named as the relationship is ("a vehicle", of an Asset), or as its
-	 * destination where the name ends with it ("volumeVolumeUnit"). */
+	 * destination where the name ends with it ("volumeVolumeUnit"); of a
+	 * fact of three or more roles, the fact as its reading says it. */
 	NSString *needed = [[relationship.name lowercaseString] hasSuffix:[relationship.destination lowercaseString]] ? relationship.destination
 	                                                                                                             : relationship.name;
-	rule.note = ORMSentenceOf([NSString stringWithFormat:@"%@ needs %@.", ORMOneSaid(entity.name), ORMOneSaid(needed)]);
+	ORMReading *reading = [far isKindOfClass:[ORMRole class]] && [far.factType.roles count] > 2 ? [far.factType primaryReading] : nil;
+	rule.note = reading != nil ? ORMSentenceOf([NSString stringWithFormat:@"where %@, the %@ is needed.", [reading spokenText],
+	                                                                      ORMSpokenName(relationship.name)])
+	                           : ORMSentenceOf([NSString stringWithFormat:@"%@ needs %@.", ORMOneSaid(entity.name), ORMOneSaid(needed)]);
 }
 
 /* An absorbed value (a Distance: its quantity and its unit, properties of

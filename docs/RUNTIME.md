@@ -108,9 +108,13 @@ a change to the model shows as a readable diff.
   says itself in plain words: a value range ("A person's age is from 0
   to 17 or from 65 to 120."), an absorbed value's parts set together ("A
   trip's length has both a quantity and a distance unit, or neither."),
-  a link's required part ("A vehicle driver needs a user.") and a derived
-  supertype ("A fill up is always a metered event."). The `text` is the
-  verbalization, which a violation keeps under `ORMVerbalization`.
+  a link's required part ("A vehicle driver needs a user."; of a fact of
+  three or more roles, "Where an event was held in a country in a year,
+  the country is needed.") and a derived supertype ("A fill up is always
+  a metered event."). A simple mandatory with no note says the note of
+  the uniqueness over its role, the two saying "exactly one" together.
+  The `text` is the verbalization, which a violation keeps under
+  `ORMVerbalization`.
 - **A derivation** is its plan, the property it sets, and the trails back
   from what it reads to its root. The generator writes the derivations
   in dependency order.

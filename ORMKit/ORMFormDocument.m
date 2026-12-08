@@ -1216,8 +1216,7 @@ ORMFlaggedPlan(ORMQueryPlan *plan, NSArray<ORMPlanColumn *> *columns)
 		}
 	}
 	NSString *spoken = ORMSpokenName(name);
-	return [spoken length] > 0 ? [[[spoken substringToIndex:1] uppercaseString] stringByAppendingString:[spoken substringFromIndex:1]]
-	                           : entity;
+	return [spoken length] > 0 ? ORMSentenceOf(spoken) : entity;
 }
 
 /* Where the form has subtype parts: which of them the object is, an

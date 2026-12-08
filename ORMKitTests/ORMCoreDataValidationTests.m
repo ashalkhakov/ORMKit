@@ -189,8 +189,7 @@
 }
 
 /* A rule's note in the model is what its violation says, in the words of
- * the domain; the verbalization is kept under "ORMVerbalization". A rule
- * with no note says its verbalization. */
+ * the domain; the verbalization is kept under "ORMVerbalization". */
 - (void)testAViolationSaysTheRulesNote
 {
 	ORMEditor *editor = [self staff];
@@ -221,6 +220,24 @@
 	XCTAssertEqualObjects([violations firstObject].localizedDescription, @"A person's age is from 0 to 17 or from 65 to 120.");
 	XCTAssertEqualObjects([[violations firstObject].userInfo objectForKey:@"ORMVerbalization"],
 	                      @"The possible values of age are {0..17, 65..120}.");
+
+	/* A ring over the roles of a noted uniqueness says nothing of the
+	 * uniqueness's note. */
+	ORMConstraint *ring = nil;
+	for (ORMConstraint *each in editor.model.constraints) {
+		ring = each.kind == ORMRingConstraint ? each : ring;
+	}
+	for (ORMConstraint *each in editor.model.constraints) {
+		if (each.kind == ORMUniquenessConstraint && [[each allRoles] isEqualToArray:[ring allRoles]]) {
+			XCTAssertTrue(([editor.elementEditor setNote:@"One is someone's parent once." of:each.identifier reason:NULL]));
+		}
+	}
+	NSArray *rules = [[self tablesOf:[self generatorFor:editor]].rules objectForKey:@"Person"];
+	NSMutableDictionary *notes = [NSMutableDictionary dictionary];
+	for (ORMRule *rule in rules) {
+		[notes setObject:rule.note ?: @"(none)" forKey:rule.constraint];
+	}
+	XCTAssertEqualObjects([notes objectForKey:ring.name ?: ring.identifier], @"(none)", @"%@", notes);
 
 	/* A rule query's note, the same. */
 	ORMEditor *reminders = [self reminders];
@@ -417,12 +434,6 @@
 	return nil;
 }
 
-/* A reminder deleted counts for nothing at the save: the open one deleted
- * and a new one opened in one change is one open, not two. The hook
- * processes the context's pending changes first, as a save does, which
- * takes the deleted one out of its schedule's reminders; and a rule asked
- * before (the validator, the interpreter) passes it by where its schedule
- * still holds it. */
 /* The rules ORMKit makes itself, which have no constraint in the model:
  * each said in plain words, a subtype's in its subtype fact's note where
  * it has one. */
@@ -440,6 +451,10 @@
 	                 @"Each MeteredEvent is by definition an Event that was at some Quantity.\n"
 	                 @"FillUp is an entity type.\n"
 	                 @"Each FillUp is a MeteredEvent.\n"
+	                 @"OneOffFill is an entity type.\n"
+	                 @"Each OneOffFill is a MeteredEvent.\n"
+	                 @"UninsuredFill is an entity type.\n"
+	                 @"Each UninsuredFill is a MeteredEvent.\n"
 	                 @"\n"
 	                 @"Query MeteredEventRule:\n"
 	                 @"Derivation of MeteredEvent:\n"
@@ -467,8 +482,12 @@
 		}
 	}
 	XCTAssertEqualObjects([notes objectForKey:@"FillUp.FillUpIsAMeteredEvent"], @"A fill up is always a metered event.", @"%@", notes);
-	XCTAssertEqualObjects([notes objectForKey:@"EventWasHeldInCountryInYear.country"], @"An event was held in country in year needs a country.",
+	XCTAssertEqualObjects([notes objectForKey:@"OneOffFill.OneOffFillIsAMeteredEvent"], @"A one off fill is always a metered event.",
 	                      @"%@", notes);
+	XCTAssertEqualObjects([notes objectForKey:@"UninsuredFill.UninsuredFillIsAMeteredEvent"],
+	                      @"An uninsured fill is always a metered event.", @"%@", notes);
+	XCTAssertEqualObjects([notes objectForKey:@"EventWasHeldInCountryInYear.country"],
+	                      @"Where an event was held in a country in a year, the country is needed.", @"%@", notes);
 
 	ORMFactType *subtyping = [[[editor.model objectTypeNamed:@"FillUp"] supertypeFacts] firstObject];
 	XCTAssertTrue(([editor.elementEditor setNote:@"A fill-up has a mileage." of:subtyping.identifier reason:NULL]));
@@ -496,6 +515,12 @@
 	XCTAssertTrue([said count] > 0 && [[NSSet setWithArray:said] isEqualToSet:[NSSet setWithObject:@"An event happens at one place."]], @"%@", said);
 }
 
+/* A reminder deleted counts for nothing at the save: the open one deleted
+ * and a new one opened in one change is one open, not two. The hook
+ * processes the context's pending changes first, as a save does, which
+ * takes the deleted one out of its schedule's reminders; and a rule asked
+ * before (the validator, the interpreter) passes it by where its schedule
+ * still holds it. */
 - (void)testADeletedObjectCountsForNothing
 {
 	ORMEditor *editor = [self reminders];

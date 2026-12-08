@@ -43,10 +43,15 @@ NSString *
 ORMArticle(NSString *name)
 {
 	NSString *lower = [name lowercaseString];
-	for (NSString *sound in @[ @"uni", @"use", @"usu", @"uti", @"ura", @"eu", @"one", @"once" ]) {
+	for (NSString *sound in @[ @"unic", @"unif", @"unil", @"unio", @"uniq", @"unis", @"unit", @"univ", @"use", @"usu", @"uti",
+	                           @"ura", @"eu", @"once" ]) {
 		if ([lower hasPrefix:sound]) {
 			return @"a";
 		}
+	}
+	if ([lower hasPrefix:@"one"]
+	    && ([lower length] == 3 || ![[NSCharacterSet letterCharacterSet] characterIsMember:[lower characterAtIndex:3]])) {
+		return @"a";
 	}
 	NSString *first = [lower substringToIndex:MIN((NSUInteger)1, [lower length])];
 	return [@"aeiou" rangeOfString:first].location != NSNotFound && [first length] > 0 ? @"an" : @"a";
@@ -85,6 +90,37 @@ ORMSpokenName(NSString *name)
 	}
 	return [words count] > 0 ? [words componentsJoinedByString:@" "] : name;
 }
+
+NSString *
+ORMOneSaid(NSString *name)
+{
+	NSString *spoken = ORMSpokenName(name);
+	return [NSString stringWithFormat:@"%@ %@", ORMArticle(spoken), spoken];
+}
+
+NSString *
+ORMSentenceOf(NSString *text)
+{
+	return [text length] > 0 ? [[[text substringToIndex:1] uppercaseString] stringByAppendingString:[text substringFromIndex:1]] : text;
+}
+
+@implementation ORMReading (ORMSpoken)
+
+- (NSString *)spokenText
+{
+	NSMutableString *text = [self.text mutableCopy] ?: [NSMutableString string];
+	NSArray *roles = self.readingOrder.roles;
+	for (NSUInteger i = 0; i < [roles count]; i++) {
+		NSString *player = [[[roles objectAtIndex:i] player] name];
+		[text replaceOccurrencesOfString:[NSString stringWithFormat:@"{%lu}", (unsigned long)i]
+		                      withString:player != nil ? ORMOneSaid(player) : @"?"
+		                         options:0
+		                           range:NSMakeRange(0, [text length])];
+	}
+	return text;
+}
+
+@end
 
 ORMSpokenTerm *
 ORMMakeTerm(NSString *quantifier, NSString *name, NSString *elementId)
