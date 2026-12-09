@@ -265,7 +265,8 @@
 	[record setValue:@2 forKey:@"id"];
 	XCTAssertTrue([validator validate:record error:&error], @"a record need not cost: %@", error);
 	XCTAssertFalse([validator validate:fillUp error:&error]);
-	XCTAssertTrue([[error localizedDescription] containsString:@"Each FillUp is a Cost."], @"%@", error);
+	XCTAssertEqualObjects([error localizedDescription], @"A fill up is always a cost.");
+	XCTAssertEqualObjects([[error userInfo] objectForKey:@"ORMVerbalization"], @"Each FillUp is a Cost.");
 	[fillUp setValue:[NSDecimalNumber decimalNumberWithString:@"40"] forKey:@"amount"];
 	XCTAssertTrue([validator validate:fillUp error:&error], @"%@", error);
 }

@@ -302,7 +302,7 @@ ORMNoteOf(NSString *note)
 {
 	ORMRule *rule = [self add:check to:entity named:constraint.name ?: constraint.identifier text:[self textOf:constraint]
 	                     keys:keys deontic:constraint.modality == ORMDeontic];
-	rule.note = ORMNoteOf(constraint.noteText);
+	rule.note = ORMNoteOf(constraint.noteText) ?: ORMNoteOf([constraint exactlyOnePartner].noteText);
 }
 
 /* A rule of the entity's, its check as the tables have it. */
@@ -530,7 +530,9 @@ ORMNoteOf(NSString *note)
 	NSDictionary *condition = @{ @"within": attribute.name, @"ranges": ranges };
 	NSString *text = [NSString stringWithFormat:@"The possible values of %@ are %@.", attribute.name,
 	                                            [values displayText] ?: @""];
-	[self add:condition to:entity named:values.name ?: values.identifier text:text keys:@[ attribute.name ] deontic:NO];
+	ORMRule *rule = [self add:condition to:entity named:values.name ?: values.identifier text:text keys:@[ attribute.name ] deontic:NO];
+	rule.note = ORMSentenceOf([NSString stringWithFormat:@"%@'s %@ is %@.", ORMOneSaid(entity.name), ORMSpokenName(attribute.name),
+	                                                     [values spokenText]]);
 }
 
 /* Required in ORM, optional in Core Data, which has no required to-one to
@@ -548,12 +550,21 @@ ORMNoteOf(NSString *note)
 			return;
 		}
 	}
-	[self add:[self presenceOf:@[ entity, relationship ]]
-	       to:entity
-	    named:relationship.name
-	     text:[NSString stringWithFormat:@"Each %@ has some %@.", entity.name, relationship.name]
-	     keys:@[ relationship.name ]
-	  deontic:NO];
+	ORMRule *rule = [self add:[self presenceOf:@[ entity, relationship ]]
+	                       to:entity
+	                    named:relationship.name
+	                     text:[NSString stringWithFormat:@"Each %@ has some %@.", entity.name, relationship.name]
+	                     keys:@[ relationship.name ]
+	                  deontic:NO];
+	/* Named as the relationship is ("a vehicle", of an Asset), or as its
+	 * destination where the name ends with it ("volumeVolumeUnit"); of a
+	 * fact of three or more roles, the fact as its reading says it. */
+	NSString *needed = [[relationship.name lowercaseString] hasSuffix:[relationship.destination lowercaseString]] ? relationship.destination
+	                                                                                                             : relationship.name;
+	ORMReading *reading = [far isKindOfClass:[ORMRole class]] && [far.factType.roles count] > 2 ? [far.factType primaryReading] : nil;
+	rule.note = reading != nil ? ORMSentenceOf([NSString stringWithFormat:@"where %@, the %@ is needed.", [reading spokenText],
+	                                                                      ORMSpokenName(relationship.name)])
+	                           : ORMSentenceOf([NSString stringWithFormat:@"%@ needs %@.", ORMOneSaid(entity.name), ORMOneSaid(needed)]);
 }
 
 /* An absorbed value (a Distance: its quantity and its unit, properties of
@@ -603,13 +614,26 @@ ORMNoteOf(NSString *note)
 		NSString *last = [keys lastObject];
 		NSString *listed = [[[keys subarrayWithRange:NSMakeRange(0, [keys count] - 1)] componentsJoinedByString:@", "]
 			stringByAppendingFormat:@" and %@", last];
-		[self add:@{ @"any": @[ @{ @"all": present }, @{ @"not": @{ @"any": present } } ] }
-		       to:entity
-		    named:[NSString stringWithFormat:@"%@IsWhole", ORMCapitalizedName(called)]
-		     text:[NSString stringWithFormat:@"Each %@'s %@ is a whole %@ or none: %@ are set together or not at all.",
-		                                     entity.name, called, role.player.name, listed]
-		     keys:keys
-		  deontic:NO];
+		ORMRule *rule = [self add:@{ @"any": @[ @{ @"all": present }, @{ @"not": @{ @"any": present } } ] }
+		                       to:entity
+		                    named:[NSString stringWithFormat:@"%@IsWhole", ORMCapitalizedName(called)]
+		                     text:[NSString stringWithFormat:@"Each %@'s %@ is a whole %@ or none: %@ are set together or not at all.",
+		                                                     entity.name, called, role.player.name, listed]
+		                     keys:keys
+		                  deontic:NO];
+		NSMutableArray *partsSaid = [NSMutableArray array];
+		for (NSString *key in keys) {
+			NSString *part = [[key lowercaseString] hasPrefix:[called lowercaseString]] && [key length] > [called length]
+			                     ? [key substringFromIndex:[called length]] : key;
+			[partsSaid addObject:ORMOneSaid(part)];
+		}
+		NSString *all = [partsSaid count] == 2 ? [NSString stringWithFormat:@"both %@, or neither", [partsSaid componentsJoinedByString:@" and "]]
+		                                       : [NSString stringWithFormat:@"all of %@, or none of them", [partsSaid componentsJoinedByString:@", "]];
+		/* "A labour's cost", not "labour cost": the entity's name not said twice. */
+		NSString *owner = ORMSpokenName(entity.name);
+		NSString *value = ORMSpokenName(called);
+		value = [value hasPrefix:[owner stringByAppendingString:@" "]] ? [value substringFromIndex:[owner length] + 1] : value;
+		rule.note = ORMSentenceOf([NSString stringWithFormat:@"%@'s %@ has %@.", ORMOneSaid(entity.name), value, all]);
 	}
 }
 
@@ -1023,10 +1047,13 @@ ORMSeedValueOf(id value)
 			                                                                            reason:&why];
 			ORMEndIds();
 			ORMQuery *query = made != nil ? [ORMQuery queryWithId:made inModel:_scratch.model] : nil;
-			if (query == nil || [self addRuleOf:query named:name text:text deontic:NO reason:&why] == nil) {
+			ORMRule *added = query != nil ? [self addRuleOf:query named:name text:text deontic:NO reason:&why] : nil;
+			if (added == nil) {
 				[_skipped addObject:[NSString stringWithFormat:@"%@: %@", name, text]];
 				[_notes addObject:[NSString stringWithFormat:@"%@: %@ (%@)", name, why ?: @"?", text]];
 			}
+			added.note = ORMNoteOf(fact.noteText)
+			                 ?: ORMSentenceOf([NSString stringWithFormat:@"%@ is always %@.", ORMOneSaid(subtype.name), ORMOneSaid(supertype.name)]);
 		}
 	}
 }

@@ -30,8 +30,21 @@
 @end
 
 ORMSpokenTerm *ORMMakeTerm(NSString *quantifier, NSString *name, NSString *elementId);
-/* "a" or "an", as the name starts. */
+/* "a" or "an", as the name sounds: "an Asset", "a User", "a Unit". */
 NSString *ORMArticle(NSString *name);
+/* "fill up" for FillUp, "service item" for serviceItem: a name as a reader
+ * says it, its words apart and in lower case, an acronym kept ("VIN"). */
+NSString *ORMSpokenName(NSString *name);
+/* "a service item", "an answer": one of the named, as a reader says it. */
+NSString *ORMOneSaid(NSString *name);
+/* The text as a sentence: its first letter capital. */
+NSString *ORMSentenceOf(NSString *text);
+
+@interface ORMReading (ORMSpoken)
+/* "an event was held in a country in a year": the reading with one of
+ * each role's player in its placeholder, as a reader says it. */
+- (NSString *)spokenText;
+@end
 
 /* A reading to verbalize with: its text and the roles its placeholders
  * stand for. Subtype facts have none in the file; they get "{0} is {1}",

@@ -391,6 +391,10 @@ typedef NS_ENUM(NSInteger, ORMModality) {
 /* Whether the constraint is drawn on its own shape (external constraints,
  * frequency, ring) rather than on the fact type's roles. */
 - (BOOL)isExternal;
+/* A simple mandatory and the internal uniqueness over its one role, of
+ * one modality, say "exactly one" together; each names the other. nil for
+ * any other constraint. */
+- (ORMConstraint *)exactlyOnePartner;
 /* NORMA's names for the ring types it supports, and back. */
 + (NSString *)nameOfRingType:(ORMRingType)type;
 + (ORMRingType)ringTypeNamed:(NSString *)name;
@@ -413,6 +417,9 @@ typedef NS_ENUM(NSInteger, ORMRangeInclusion) {
 @property (nonatomic, readonly) ORMRangeInclusion maxInclusion;
 /* "'a'", "1..10", "(0..100]": how a diagram shows it. */
 - (NSString *)displayText;
+/* "from 1 to 10", "more than 0 and at most 100", "18 or more": how a
+ * reader says it. */
+- (NSString *)spokenText;
 @end
 
 @interface ORMValueConstraint : ORMElement
@@ -425,6 +432,8 @@ typedef NS_ENUM(NSInteger, ORMRangeInclusion) {
 - (BOOL)quotesValues;
 /* "{'M', 'F'}", "{1..10}". */
 - (NSString *)displayText;
+/* "'M' or 'F'", "from 0 to 17 or from 65 to 120". */
+- (NSString *)spokenText;
 @end
 
 /* NORMA's conceptual data types, grouped as NORMA groups them. */
