@@ -34,4 +34,17 @@
 - (void)writeNormaDataOf:(ORMElement *)element;
 /* One element written: its own values, not its children's. */
 - (void)writeElement:(ORMElement *)element;
+/* The elements changes made, changed or took away written: those in the
+ * model, with what NORMA keeps beside them, back where they were if a
+ * change taken back took them out; those not in it taken out. And what
+ * NORMA keeps beside the elements the touched ones are linked to. */
+- (void)writeChanged:(NSArray<ORMElement *> *)elements touched:(NSArray<ORMElement *> *)touched;
+/* The element's XML in the document: put back where it was when a change
+ * taken back took it out; nil, to be made anew, where it has none. */
+- (NSXMLElement *)placed:(ORMElement *)element;
+@end
+
+@interface ORMModel (ORMWriting)
+/* The document, with every change since it was last written written. */
+- (NSXMLDocument *)writtenDocument;
 @end

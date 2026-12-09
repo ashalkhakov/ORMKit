@@ -3,6 +3,24 @@
 #import "ORMEditorPriv.h"
 #import "ORMLogic.h"
 
+@interface ORMVariable (ORMConstraintQueries)
+/* The variable that stands for the variable: a subtype fact's two are one
+ * object, so one of them stands for both. */
+- (ORMVariable *)standInAmong:(NSMapTable *)same;
+@end
+
+@interface ORMFormula (ORMConstraintQueries)
+/* The formula's facts, its conjunction flattened, into facts: NO where it
+ * says more than facts and their conjunction. */
+- (BOOL)collectFactsInto:(NSMutableArray<ORMFormula *> *)facts;
+@end
+
+@interface ORMObjectType (ORMConstraintQueries)
+/* The subtype fact types from the supertype down to the type, each to
+ * the next; nil where the type is none of the supertype's. */
+- (NSArray<ORMFactType *> *)subtypePathTo:(ORMObjectType *)to;
+@end
+
 /* A fact of a sequence's relation: its fact type, each role's variable
  * (by key) or constant, and whether it is under "not". */
 @interface ORMRuleAtom : NSObject
@@ -45,25 +63,6 @@ ORMBrokenBy(NSString *comparison)
 	return [broken objectForKey:comparison ?: @""];
 }
 
-/* The subtype fact types from the supertype down to the type, each to
- * the next; nil where the type is none of the supertype's. */
-static NSArray<ORMFactType *> *
-ORMSubtypePath(ORMObjectType *from, ORMObjectType *to)
-{
-	if (from == to) {
-		return @[];
-	}
-	for (ORMFactType *fact in to.supertypeFacts) {
-		for (ORMRole *role in fact.roles) {
-			NSArray *above = role.isSupertypeMetaRole ? ORMSubtypePath(from, role.player) : nil;
-			if (above != nil) {
-				return [above arrayByAddingObject:fact];
-			}
-		}
-	}
-	return nil;
-}
-
 @implementation ORMConstraintQueries
 {
 	NSUInteger _variableCount;
@@ -82,38 +81,6 @@ ORMSubtypePath(ORMObjectType *from, ORMObjectType *to)
 
 #pragma mark Relations as atoms
 
-/* The formula's facts, its conjunction flattened, into facts: NO where it
- * says more than facts and their conjunction. */
-static BOOL
-ORMCollectFacts(ORMFormula *formula, NSMutableArray<ORMFormula *> *facts)
-{
-	if (formula.kind == ORMFormulaAnd) {
-		for (ORMFormula *child in formula.children) {
-			if (!ORMCollectFacts(child, facts)) {
-				return NO;
-			}
-		}
-		return YES;
-	}
-	if (formula.kind != ORMFormulaFact || formula.isOptional) {
-		return NO;
-	}
-	[facts addObject:formula];
-	return YES;
-}
-
-/* The variable that stands for the variable: a subtype fact's two are one
- * object, so one of them stands for both. */
-static ORMVariable *
-ORMStandIn(NSMapTable *same, ORMVariable *variable)
-{
-	ORMVariable *at = variable;
-	for (ORMVariable *next = [same objectForKey:at]; next != nil && next != at; next = [same objectForKey:at]) {
-		at = next;
-	}
-	return at;
-}
-
 /* The sequence's relation into the draft's atoms, its columns the keys
  * given (or new ones): the keys of its columns, nil where it is not facts.
  * A subtype fact is no step: its subtype's variable and its supertype's
@@ -128,7 +95,7 @@ ORMStandIn(NSMapTable *same, ORMVariable *variable)
 	if (relation.isIncomplete && [sequence joinPath] == nil) {
 		return [self addBinaries:sequence columns:columns negated:negated draft:draft];
 	}
-	if (relation == nil || relation.isIncomplete || !ORMCollectFacts(relation.formula, facts)) {
+	if (relation == nil || relation.isIncomplete || ![relation.formula collectFactsInto:facts]) {
 		return nil;
 	}
 	NSMapTable *same = [NSMapTable strongToStrongObjectsMapTable];
@@ -139,8 +106,8 @@ ORMStandIn(NSMapTable *same, ORMVariable *variable)
 		NSArray *terms = [fact.terms allValues];
 		ORMTerm *first = [terms firstObject];
 		ORMTerm *last = [terms lastObject];
-		ORMVariable *a = [terms count] == 2 && first.variable != nil ? ORMStandIn(same, first.variable) : nil;
-		ORMVariable *b = [terms count] == 2 && last.variable != nil ? ORMStandIn(same, last.variable) : nil;
+		ORMVariable *a = [terms count] == 2 && first.variable != nil ? [first.variable standInAmong:same] : nil;
+		ORMVariable *b = [terms count] == 2 && last.variable != nil ? [last.variable standInAmong:same] : nil;
 		if (a == nil || b == nil) {
 			return nil;
 		}
@@ -153,7 +120,7 @@ ORMStandIn(NSMapTable *same, ORMVariable *variable)
 	NSMapTable *keys = [NSMapTable strongToStrongObjectsMapTable];
 	NSMutableArray *columnKeys = [NSMutableArray array];
 	for (NSUInteger i = 0; i < [relation.columns count]; i++) {
-		ORMVariable *column = ORMStandIn(same, [relation.columns objectAtIndex:i]);
+		ORMVariable *column = [[relation.columns objectAtIndex:i] standInAmong:same];
 		NSString *key = i < [columns count] ? [columns objectAtIndex:i] : [keys objectForKey:column];
 		if (key == nil) {
 			key = [NSString stringWithFormat:@"v%lu", (unsigned long)++_variableCount];
@@ -174,7 +141,7 @@ ORMStandIn(NSMapTable *same, ORMVariable *variable)
 		for (NSString *roleId in fact.terms) {
 			ORMTerm *term = [fact.terms objectForKey:roleId];
 			if (term.variable != nil) {
-				ORMVariable *variable = ORMStandIn(same, term.variable);
+				ORMVariable *variable = [term.variable standInAmong:same];
 				NSString *key = [keys objectForKey:variable];
 				if (key == nil) {
 					key = [NSString stringWithFormat:@"v%lu", (unsigned long)++_variableCount];
@@ -345,7 +312,7 @@ ORMStandIn(NSMapTable *same, ORMVariable *variable)
 			}
 			/* A subtype's variable at its supertype's role: down to it. */
 			ORMObjectType *type = [draft.types objectForKey:variable];
-			for (ORMFactType *fact in ORMSubtypePath(node.objectType, type) ?: @[]) {
+			for (ORMFactType *fact in [node.objectType subtypePathTo:type] ?: @[]) {
 				ORMRole *from = nil;
 				for (ORMRole *role in fact.roles) {
 					from = role.isSupertypeMetaRole ? role : from;
@@ -730,6 +697,66 @@ ORMStartsWith(NSArray *path, NSArray *prefix)
 		return nil;
 	}
 	return made;
+}
+
+@end
+
+@implementation ORMObjectType (ORMConstraintQueries)
+
+/* The subtype fact types from the supertype down to the type, each to
+ * the next; nil where the type is none of the supertype's. */
+- (NSArray<ORMFactType *> *)subtypePathTo:(ORMObjectType *)to
+{
+	if (self == to) {
+		return @[];
+	}
+	for (ORMFactType *fact in to.supertypeFacts) {
+		for (ORMRole *role in fact.roles) {
+			NSArray *above = role.isSupertypeMetaRole ? [self subtypePathTo:role.player] : nil;
+			if (above != nil) {
+				return [above arrayByAddingObject:fact];
+			}
+		}
+	}
+	return nil;
+}
+
+@end
+
+@implementation ORMFormula (ORMConstraintQueries)
+
+/* The formula's facts, its conjunction flattened, into facts: NO where it
+ * says more than facts and their conjunction. */
+- (BOOL)collectFactsInto:(NSMutableArray<ORMFormula *> *)facts
+{
+	if (self.kind == ORMFormulaAnd) {
+		for (ORMFormula *child in self.children) {
+			if (![child collectFactsInto:facts]) {
+				return NO;
+			}
+		}
+		return YES;
+	}
+	if (self.kind != ORMFormulaFact || self.isOptional) {
+		return NO;
+	}
+	[facts addObject:self];
+	return YES;
+}
+
+@end
+
+@implementation ORMVariable (ORMConstraintQueries)
+
+/* The variable that stands for the variable: a subtype fact's two are one
+ * object, so one of them stands for both. */
+- (ORMVariable *)standInAmong:(NSMapTable *)same
+{
+	ORMVariable *at = self;
+	for (ORMVariable *next = [same objectForKey:at]; next != nil && next != at; next = [same objectForKey:at]) {
+		at = next;
+	}
+	return at;
 }
 
 @end

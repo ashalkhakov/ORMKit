@@ -16,10 +16,6 @@ extern NSString * const ORMCDSourceKey;
 
 @class ORMCDEntity;
 
-/* The name of the entity's fetch index of the properties: "byIdIndex", as
- * Xcode names one; a subentity's after it too ("moonByNameIndex"), as an
- * inheritance tree is one table, whose indexes are named apart. */
-NSString *ORMCDIndexName(ORMCDEntity *entity, NSArray<NSString *> *names);
 
 @interface ORMCDProperty : NSObject <NSCopying>
 @property (nonatomic, copy) NSString *name;
@@ -91,6 +87,10 @@ NSString *ORMCDIndexName(ORMCDEntity *entity, NSArray<NSString *> *names);
 - (ORMCDProperty *)propertyNamed:(NSString *)name;
 /* Every property, attributes first, each sorted by name, as Xcode writes them. */
 - (NSArray<ORMCDProperty *> *)properties;
+/* The name of the entity's fetch index of the properties: "byIdIndex", as
+ * Xcode names one; a subentity's after it too ("moonByNameIndex"), as an
+ * inheritance tree is one table, whose indexes are named apart. */
+- (NSString *)indexNameFor:(NSArray<NSString *> *)names;
 @end
 
 @interface ORMCDModel : NSObject <NSCopying>
@@ -118,4 +118,6 @@ NSString *ORMCDIndexName(ORMCDEntity *entity, NSArray<NSString *> *names);
 /* Writes path (Name.xcdatamodeld) holding Name.xcdatamodel/contents and
  * .xccurrentversion, keeping other versions already there. */
 - (BOOL)writeToPackage:(NSString *)path error:(NSError **)error;
+/* The entity's property of the name, its parents' too. */
+- (ORMCDProperty *)propertyOfEntityNamed:(NSString *)entityName named:(NSString *)name;
 @end

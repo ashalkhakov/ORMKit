@@ -12,6 +12,7 @@
 #endif
 #import "ORMCDModel+CoreData.h"
 #import "ORMQuery.h"
+#import "ORMNormaWriter.h"
 #import "ORMPath.h"
 #import "ORMConstraintQueries.h"
 #import "ORMXML.h"
@@ -19,6 +20,22 @@
 #import "ORMPopulationStore.h"
 #import <CoreData/CoreData.h>
 #import <ODataKit/ODataPropertyMapper.h>
+
+@interface ORMQueryPlan (ORMCoreDataValidation)
+/* The plan's columns for the object read and the node, by object: no
+ * identifier's key, so that a row has the objects themselves, which a
+ * relationship is set to; a computed value as it is. nil where the plan
+ * lists the root by no path. */
+- (ORMQueryPlan *)objectColumnsFrom:(ORMQueryNode *)root nodes:(NSArray<ORMQueryNode *> *)nodes;
+
+/* The plan's columns at the indexes, by object (-objectColumnsFrom:nodes:). */
+- (ORMQueryPlan *)objectColumnsAt:(NSArray<NSNumber *> *)indexes;
+@end
+
+@interface ORMQuery (ORMCoreDataValidation)
+/* The fact types the query steps through. */
+- (NSSet<ORMFactType *> *)factTypesRead;
+@end
 
 /* An Objective-C string literal's contents. */
 static NSString *
@@ -280,8 +297,8 @@ ORMNoteOf(NSString *note)
 {
 	NSArray *sentences = [[[ORMVerbalizer alloc] initWithModel:_model] sentencesForElement:constraint.identifier];
 	/* What the constraint says, not its fact type: its own sentences, or
-	 * one it is said together with ("exactly one" is a uniqueness and a
-	 * mandatory over the same role). */
+	 * the one it is said together with ("exactly one"). */
+	ORMConstraint *partner = [constraint exactlyOnePartner];
 	NSMutableArray *own = [NSMutableArray array];
 	NSMutableArray *together = [NSMutableArray array];
 	NSMutableArray *all = [NSMutableArray array];
@@ -289,7 +306,7 @@ ORMNoteOf(NSString *note)
 		ORMConstraint *source = [_model elementWithId:sentence.sourceId];
 		if (source == constraint) {
 			[own addObject:[sentence text]];
-		} else if ([source isKindOfClass:[ORMConstraint class]] && [[source allRoles] isEqualToArray:[constraint allRoles]]) {
+		} else if (partner != nil && source == partner) {
 			[together addObject:[sentence text]];
 		}
 		[all addObject:[sentence text]];
@@ -959,7 +976,7 @@ ORMSeedValueOf(id value)
 - (void)rulesFor:(ORMConstraint *)constraint orSkipBecause:(NSString *)why
 {
 	if (_scratch == nil) {
-		_scratch = [[ORMEditor alloc] initWithDocument:ORMCopyDocument(_model.document) undoManager:nil];
+		_scratch = [[ORMEditor alloc] initWithDocument:ORMCopyDocument([_model writtenDocument]) undoManager:nil];
 	}
 	ORMConstraint *copy = [_scratch.model elementWithId:constraint.identifier];
 	NSString *reason = nil;
@@ -1034,7 +1051,7 @@ ORMSeedValueOf(id value)
 				continue;
 			}
 			if (_scratch == nil) {
-				_scratch = [[ORMEditor alloc] initWithDocument:ORMCopyDocument(_model.document) undoManager:nil];
+				_scratch = [[ORMEditor alloc] initWithDocument:ORMCopyDocument([_model writtenDocument]) undoManager:nil];
 			}
 			NSString *text = [NSString stringWithFormat:@"Each %@ is %@ %@.", subtype.name, ORMArticle(supertype.name),
 			                                            supertype.name];
@@ -1210,21 +1227,6 @@ ORMSelectorStem(NSString *name)
 	return [backs array];
 }
 
-/* The fact types the query steps through. */
-static NSSet<ORMFactType *> *
-ORMFactTypesRead(ORMQuery *query)
-{
-	NSMutableSet *read = [NSMutableSet set];
-	for (ORMQueryNode *node in [query nodes]) {
-		for (ORMQueryStep *step in node.steps) {
-			if (step.factType != nil) {
-				[read addObject:step.factType];
-			}
-		}
-	}
-	return read;
-}
-
 /* The derivations in dependency order (docs/DERIVATION.md, step 3): each
  * after those deriving the fact types it reads. A recursive one is refused,
  * so the order exists; were there a cycle, its derivations would come last,
@@ -1241,7 +1243,7 @@ ORMInDependencyOrder(NSArray<ORMQuery *> *derivations)
 	/* What each waits for: the fact types read that another derives. */
 	NSMutableArray *waits = [NSMutableArray array];
 	for (ORMQuery *query in derivations) {
-		NSMutableSet *wait = [NSMutableSet setWithSet:ORMFactTypesRead(query)];
+		NSMutableSet *wait = [NSMutableSet setWithSet:[query factTypesRead]];
 		[wait intersectSet:derived];
 		if (query.derivedFactType != nil) {
 			[wait removeObject:query.derivedFactType];
@@ -1269,70 +1271,6 @@ ORMInDependencyOrder(NSArray<ORMQuery *> *derivations)
 	}
 	[ordered addObjectsFromArray:[derivations objectsAtIndexes:left]];
 	return ordered;
-}
-
-/* The plan's columns for the object read and the node, by object: no
- * identifier's key, so that a row has the objects themselves, which a
- * relationship is set to; a computed value as it is. nil where the plan
- * lists the root by no path. */
-static ORMQueryPlan *ORMObjectColumnsAt(ORMQueryPlan *plan, NSArray<NSNumber *> *indexes);
-
-static ORMQueryPlan *
-ORMObjectColumns(ORMQueryPlan *plan, ORMQueryNode *root, NSArray<ORMQueryNode *> *nodes)
-{
-	NSMutableArray *indexes = [NSMutableArray array];
-	for (ORMQueryNode *each in [@[ root ] arrayByAddingObjectsFromArray:nodes]) {
-		ORMPlanColumn *column = [plan columnOfNode:each.identifier];
-		if (column == nil || (column.value != nil && each == root)) {
-			return nil;
-		}
-		[indexes addObject:@([plan.columns indexOfObject:column])];
-	}
-	/* A union (docs/QUERIES.md, Alternatives that list one node): the same
-	 * columns of each variant, which lists them where the first does. */
-	if ([plan.variants count] > 0) {
-		NSMutableArray *variants = [NSMutableArray array];
-		for (ORMQueryPlan *variant in plan.variants) {
-			ORMQueryPlan *each = ORMObjectColumnsAt(variant, indexes);
-			if (each == nil) {
-				return nil;
-			}
-			[variants addObject:each];
-		}
-		ORMQueryPlan *first = [variants firstObject];
-		ORMQueryPlan *together = [ORMQueryPlan planReading:first.entityName where:nil columns:first.columns sorts:@[]
-		                                            notes:plan.notes];
-		together.variants = variants;
-		return together;
-	}
-	return ORMObjectColumnsAt(plan, indexes);
-}
-
-/* The plan's columns at the indexes, by object (ORMObjectColumns). */
-static ORMQueryPlan *
-ORMObjectColumnsAt(ORMQueryPlan *plan, NSArray<NSNumber *> *indexes)
-{
-	NSMutableArray *columns = [NSMutableArray array];
-	for (NSNumber *index in indexes) {
-		if ([index unsignedIntegerValue] >= [plan.columns count]) {
-			return nil;
-		}
-		ORMPlanColumn *column = [plan.columns objectAtIndex:[index unsignedIntegerValue]];
-		BOOL isRoot = index == [indexes firstObject];
-		if (column.value != nil && isRoot) {
-			return nil;
-		}
-		/* A value node's, computed: the value itself. */
-		if (column.value != nil) {
-			[columns addObject:column];
-			continue;
-		}
-		[columns addObject:[ORMPlanColumn columnTitled:column.title node:column.nodeId path:column.path
-		                                         trail:column.trail
-		                                    identifier:nil]];
-	}
-	return [ORMQueryPlan planReading:plan.entityName where:plan.condition columns:columns sorts:@[] notes:plan.notes
-	                     definitions:plan.definitions];
 }
 
 /* The stored derived fact types worked out at save (docs/DERIVATION.md),
@@ -1393,7 +1331,7 @@ ORMObjectColumnsAt(ORMQueryPlan *plan, NSArray<NSNumber *> *indexes)
 		if (why == nil) {
 			planner = planner ?: [[ORMQueryPlanner alloc] initWithCoreData:_coreData];
 			ORMQueryPlan *planned = [planner planForQuery:query];
-			plan = [planned.notes count] == 0 ? ORMObjectColumns(planned, query.root, unary ? @[] : [groups lastObject]) : nil;
+			plan = [planned.notes count] == 0 ? [planned objectColumnsFrom:query.root nodes:unary ? @[] : [groups lastObject]] : nil;
 			trails = [plan trailsFromRead];
 			/* Of the entity, or a subentity of it (a Service's cost, kept on
 			 * Record): those objects have the property too. */
@@ -1661,6 +1599,84 @@ ORMObjectColumnsAt(ORMQueryPlan *plan, NSArray<NSNumber *> *indexes)
 		}
 	}
 	return YES;
+}
+
+@end
+
+@implementation ORMQuery (ORMCoreDataValidation)
+
+/* The fact types the query steps through. */
+- (NSSet<ORMFactType *> *)factTypesRead
+{
+	NSMutableSet *read = [NSMutableSet set];
+	for (ORMQueryNode *node in [self nodes]) {
+		for (ORMQueryStep *step in node.steps) {
+			if (step.factType != nil) {
+				[read addObject:step.factType];
+			}
+		}
+	}
+	return read;
+}
+
+@end
+
+@implementation ORMQueryPlan (ORMCoreDataValidation)
+
+- (ORMQueryPlan *)objectColumnsFrom:(ORMQueryNode *)root nodes:(NSArray<ORMQueryNode *> *)nodes
+{
+	NSMutableArray *indexes = [NSMutableArray array];
+	for (ORMQueryNode *each in [@[ root ] arrayByAddingObjectsFromArray:nodes]) {
+		ORMPlanColumn *column = [self columnOfNode:each.identifier];
+		if (column == nil || (column.value != nil && each == root)) {
+			return nil;
+		}
+		[indexes addObject:@([self.columns indexOfObject:column])];
+	}
+	/* A union (docs/QUERIES.md, Alternatives that list one node): the same
+	 * columns of each variant, which lists them where the first does. */
+	if ([self.variants count] > 0) {
+		NSMutableArray *variants = [NSMutableArray array];
+		for (ORMQueryPlan *variant in self.variants) {
+			ORMQueryPlan *each = [variant objectColumnsAt:indexes];
+			if (each == nil) {
+				return nil;
+			}
+			[variants addObject:each];
+		}
+		ORMQueryPlan *first = [variants firstObject];
+		ORMQueryPlan *together = [ORMQueryPlan planReading:first.entityName where:nil columns:first.columns sorts:@[]
+		                                            notes:self.notes];
+		together.variants = variants;
+		return together;
+	}
+	return [self objectColumnsAt:indexes];
+}
+
+/* The plan's columns at the indexes, by object (-objectColumnsFrom:nodes:). */
+- (ORMQueryPlan *)objectColumnsAt:(NSArray<NSNumber *> *)indexes
+{
+	NSMutableArray *columns = [NSMutableArray array];
+	for (NSNumber *index in indexes) {
+		if ([index unsignedIntegerValue] >= [self.columns count]) {
+			return nil;
+		}
+		ORMPlanColumn *column = [self.columns objectAtIndex:[index unsignedIntegerValue]];
+		BOOL isRoot = index == [indexes firstObject];
+		if (column.value != nil && isRoot) {
+			return nil;
+		}
+		/* A value node's, computed: the value itself. */
+		if (column.value != nil) {
+			[columns addObject:column];
+			continue;
+		}
+		[columns addObject:[ORMPlanColumn columnTitled:column.title node:column.nodeId path:column.path
+		                                         trail:column.trail
+		                                    identifier:nil]];
+	}
+	return [ORMQueryPlan planReading:self.entityName where:self.condition columns:columns sorts:@[] notes:self.notes
+	                     definitions:self.definitions];
 }
 
 @end

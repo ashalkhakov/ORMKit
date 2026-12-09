@@ -26,9 +26,66 @@ ORMObjectTypeMappingNames(void)
 @end
 
 @implementation ORMMappingMember
+
+- (id)copyWithZone:(NSZone *)zone
+{
+	ORMMappingMember *copy = [[ORMMappingMember allocWithZone:zone] init];
+	copy.identifier = self.identifier;
+	copy.name = self.name;
+	copy.correlationId = self.correlationId;
+	copy.viaId = self.viaId;
+	copy.isOuter = self.isOuter;
+	copy.correlationIsOptional = self.correlationIsOptional;
+	copy.heldRoleIds = self.heldRoleIds;
+	copy.requiredRoleIds = self.requiredRoleIds;
+	return copy;
+}
+
+- (BOOL)isEqual:(id)object
+{
+	ORMMappingMember *other = object;
+	return self == other
+		|| ([other isKindOfClass:[ORMMappingMember class]] && ORMSameState(self.identifier, other.identifier)
+		    && ORMSameState(self.name, other.name) && ORMSameState(self.correlationId, other.correlationId)
+		    && ORMSameState(self.viaId, other.viaId) && self.isOuter == other.isOuter
+		    && self.correlationIsOptional == other.correlationIsOptional
+		    && ORMSameState(self.heldRoleIds, other.heldRoleIds) && ORMSameState(self.requiredRoleIds, other.requiredRoleIds));
+}
+
+- (NSUInteger)hash
+{
+	return [self.identifier hash];
+}
+
 @end
 
 @implementation ORMMappingOption
+
+- (id)copyWithZone:(NSZone *)zone
+{
+	ORMMappingOption *copy = [[ORMMappingOption allocWithZone:zone] init];
+	copy.objectTypeId = self.objectTypeId;
+	copy.how = self.how;
+	copy.className = self.className;
+	copy.transformerName = self.transformerName;
+	copy.members = self.members != nil ? [[NSArray alloc] initWithArray:self.members copyItems:YES] : nil;
+	return copy;
+}
+
+- (BOOL)isEqual:(id)object
+{
+	ORMMappingOption *other = object;
+	return self == other
+		|| ([other isKindOfClass:[ORMMappingOption class]] && ORMSameState(self.objectTypeId, other.objectTypeId)
+		    && self.how == other.how && ORMSameState(self.className, other.className)
+		    && ORMSameState(self.transformerName, other.transformerName) && ORMSameState(self.members, other.members));
+}
+
+- (NSUInteger)hash
+{
+	return [self.objectTypeId hash];
+}
+
 @end
 
 static NSString *
@@ -44,6 +101,58 @@ ORMBoolSet(NSXMLElement *element, NSString *attribute)
 }
 
 @implementation ORMCoreDataMapping
+
+- (void)takeStateOf:(ORMElement *)element
+{
+	ORMCoreDataMapping *other = (ORMCoreDataMapping *)element;
+	[super takeStateOf:element];
+	_materializesIdentifiers = other->_materializesIdentifiers;
+	_servesOData = other->_servesOData;
+	_valueSetsAsEntities = other->_valueSetsAsEntities;
+	_path = ORMStateCopy(other->_path);
+	_validationPath = ORMStateCopy(other->_validationPath);
+	_scope = other->_scope;
+	_style = other->_style;
+	_scopeIds = ORMStateCopy(other->_scopeIds);
+	_odataNamespace = ORMStateCopy(other->_odataNamespace);
+	_syncDirection = other->_syncDirection;
+	_syncConflicts = ORMStateCopy(other->_syncConflicts);
+	_codeGenerationType = ORMStateCopy(other->_codeGenerationType);
+	_syncs = ORMStateCopy(other->_syncs);
+	_flattensSubtypesSet = ORMStateCopy(other->_flattensSubtypesSet);
+	_absorbsIdentifierTypesSet = ORMStateCopy(other->_absorbsIdentifierTypesSet);
+	_overrides = ORMStateCopy(other->_overrides);
+	_options = other->_options != nil ? [[NSArray alloc] initWithArray:other->_options copyItems:YES] : nil;
+	_excluded = ORMStateCopy(other->_excluded);
+	_kept = ORMStateCopy(other->_kept);
+	_baselineXML = ORMStateCopy(other->_baselineXML);
+}
+
+- (BOOL)hasStateOf:(ORMElement *)element
+{
+	ORMCoreDataMapping *other = (ORMCoreDataMapping *)element;
+	return [super hasStateOf:element]
+		&& _materializesIdentifiers == other->_materializesIdentifiers
+		&& _servesOData == other->_servesOData
+		&& _valueSetsAsEntities == other->_valueSetsAsEntities
+		&& ORMSameState(_path, other->_path)
+		&& ORMSameState(_validationPath, other->_validationPath)
+		&& _scope == other->_scope
+		&& _style == other->_style
+		&& ORMSameState(_scopeIds, other->_scopeIds)
+		&& ORMSameState(_odataNamespace, other->_odataNamespace)
+		&& _syncDirection == other->_syncDirection
+		&& ORMSameState(_syncConflicts, other->_syncConflicts)
+		&& ORMSameState(_codeGenerationType, other->_codeGenerationType)
+		&& ORMSameState(_syncs, other->_syncs)
+		&& ORMSameState(_flattensSubtypesSet, other->_flattensSubtypesSet)
+		&& ORMSameState(_absorbsIdentifierTypesSet, other->_absorbsIdentifierTypesSet)
+		&& ORMSameState(_overrides, other->_overrides)
+		&& ORMSameState(_options, other->_options)
+		&& ORMSameState(_excluded, other->_excluded)
+		&& ORMSameState(_kept, other->_kept)
+		&& ORMSameState(_baselineXML, other->_baselineXML);
+}
 
 + (instancetype)defaultMappingNamed:(NSString *)name
 {
@@ -76,12 +185,6 @@ ORMBoolSet(NSXMLElement *element, NSString *attribute)
 	self.excluded = @[];
 	self.kept = @[];
 	self.baselineXML = nil;
-}
-
-- (void)reset
-{
-	[super reset];
-	[self resetNamed:@"Model"];
 }
 
 - (void)readElement:(NSXMLElement *)element
@@ -446,7 +549,7 @@ ORMKeepChildren(NSXMLElement *parent, NSString *local, NSString *attribute, NSAr
 - (void)writeCoreDataMapping:(ORMCoreDataMapping *)mapping
 {
 	NSXMLDocument *document = [self.model.modelElement rootDocument];
-	NSXMLElement *element = mapping.element;
+	NSXMLElement *element = [self placed:mapping];
 	if (element == nil) {
 		NSXMLElement *root = [document rootElement];
 		NSXMLElement *container = ORMChild(root, CD, @"CoreDataMappings");
@@ -526,6 +629,7 @@ ORMKeepChildren(NSXMLElement *parent, NSString *local, NSString *attribute, NSAr
 	NSDictionary *overrides = ORMKeepChildren(element, @"Override", @"ref", [sources arrayByAddingObjectsFromArray:named]);
 	for (NSArray *override in mapping.overrides) {
 		NSXMLElement *child = [overrides objectForKey:[override firstObject]];
+		child = child ?: ORMPutBackChild(element, CD, @"Override", @"ref", [override firstObject]);
 		if (child == nil) {
 			child = ORMNewRef(document, CD, @"Override", [override firstObject]);
 			ORMAddToMapping(element, child);
@@ -540,6 +644,7 @@ ORMKeepChildren(NSXMLElement *parent, NSString *local, NSString *attribute, NSAr
 	NSDictionary *syncs = ORMKeepChildren(element, @"Sync", @"ref", synced);
 	for (NSArray *sync in mapping.syncs) {
 		NSXMLElement *child = [syncs objectForKey:[sync firstObject]];
+		child = child ?: ORMPutBackChild(element, CD, @"Sync", @"ref", [sync firstObject]);
 		if (child == nil) {
 			child = ORMNewRef(document, CD, @"Sync", [sync firstObject]);
 			ORMAddToMapping(element, child);
@@ -550,13 +655,13 @@ ORMKeepChildren(NSXMLElement *parent, NSString *local, NSString *attribute, NSAr
 	}
 	NSDictionary *excluded = ORMKeepChildren(element, @"Exclude", @"ref", mapping.excluded);
 	for (NSString *source in mapping.excluded) {
-		if ([excluded objectForKey:source] == nil) {
+		if ([excluded objectForKey:source] == nil && ORMPutBackChild(element, CD, @"Exclude", @"ref", source) == nil) {
 			ORMAddToMapping(element, ORMNewRef(document, CD, @"Exclude", source));
 		}
 	}
 	NSDictionary *kept = ORMKeepChildren(element, @"Keep", @"Name", mapping.kept);
 	for (NSString *path in mapping.kept) {
-		if ([kept objectForKey:path] == nil) {
+		if ([kept objectForKey:path] == nil && ORMPutBackChild(element, CD, @"Keep", @"Name", path) == nil) {
 			NSXMLElement *keep = ORMNewElement(document, CD, @"Keep");
 			ORMSetAttribute(keep, @"Name", path);
 			ORMAddToMapping(element, keep);
@@ -583,6 +688,7 @@ ORMKeepChildren(NSXMLElement *parent, NSString *local, NSString *attribute, NSAr
 	NSDictionary *existing = ORMKeepChildren(element, @"ObjectTypeMapping", @"ref", types);
 	for (ORMMappingOption *option in mapping.options) {
 		NSXMLElement *child = [existing objectForKey:option.objectTypeId];
+		child = child ?: ORMPutBackChild(element, CD, @"ObjectTypeMapping", @"ref", option.objectTypeId);
 		if (child == nil) {
 			child = ORMNewRef(document, CD, @"ObjectTypeMapping", option.objectTypeId);
 			ORMAddToMapping(element, child);
@@ -597,6 +703,7 @@ ORMKeepChildren(NSXMLElement *parent, NSString *local, NSString *attribute, NSAr
 		NSDictionary *members = ORMKeepChildren(child, @"Member", @"id", ids);
 		for (ORMMappingMember *member in option.members) {
 			NSXMLElement *memberElement = [members objectForKey:member.identifier ?: @""];
+			memberElement = memberElement ?: ORMPutBackChild(child, CD, @"Member", @"id", member.identifier);
 			if (memberElement == nil) {
 				memberElement = ORMNewElementWithId(document, CD, @"Member", member.identifier);
 				ORMAddChild(child, memberElement);
@@ -624,7 +731,7 @@ ORMKeepChildren(NSXMLElement *parent, NSString *local, NSString *attribute, NSAr
 	}
 	NSDictionary *holds = ORMKeepChildren(element, @"Holds", @"ref", member.heldRoleIds);
 	for (NSString *roleId in member.heldRoleIds) {
-		NSXMLElement *child = [holds objectForKey:roleId];
+		NSXMLElement *child = [holds objectForKey:roleId] ?: ORMPutBackChild(element, CD, @"Holds", @"ref", roleId);
 		if (child == nil) {
 			child = ORMNewRef(document, CD, @"Holds", roleId);
 			ORMAddChild(element, child);

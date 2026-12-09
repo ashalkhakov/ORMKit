@@ -3,6 +3,28 @@
 #import "ORMQuery.h"
 #import "ORMReadingText.h"
 
+@interface ORMFactType (ORMVerbalizerLogic)
+/* How many columns a derivation of the fact type lists: one for each role,
+ * a part each for a player of several identifying values. */
+- (NSUInteger)derivationColumnCount;
+@end
+
+@interface ORMDerivationRule (ORMVerbalizerLogic)
+/* Halpin's marks: * derived, ** derived and stored, + semiderived, ++
+ * semiderived and stored. */
+- (NSString *)derivationMark;
+@end
+
+@interface ORMTerm (ORMVerbalizerLogic)
+/* How tightly it binds, said: sums, products, a leading minus, then
+ * anything else. */
+- (NSInteger)arithmeticPrecedence;
+@end
+
+@interface ORMFormula (ORMVerbalizerLogic)
+- (void)flattenInto:(NSMutableArray *)parts;
+@end
+
 /* What ORMLogic says, said in FORML: the constraints that span fact types
  * or follow join paths, and derivation rules.
  *
@@ -41,21 +63,6 @@
 - (ORMSpokenTerm *)termFor:(ORMVariable *)variable;
 @end
 
-static void
-ORMFlatten(ORMFormula *formula, NSMutableArray *parts)
-{
-	if (formula == nil) {
-		return;
-	}
-	if (formula.kind == ORMFormulaAnd) {
-		for (ORMFormula *child in formula.children) {
-			ORMFlatten(child, parts);
-		}
-		return;
-	}
-	[parts addObject:formula];
-}
-
 static NSString *
 ORMComparisonWords(NSString *name)
 {
@@ -66,20 +73,6 @@ ORMComparisonWords(NSString *name)
 	                         @"=": @"is", @"<>": @"is not", @"!=": @"is not", @"<": @"is less than",
 	                         @"<=": @"is at most", @">": @"is greater than", @">=": @"is at least" };
 	return [words objectForKey:key];
-}
-
-/* How tightly a term binds, said: sums, products, a leading minus, then
- * anything else. */
-static NSUInteger ORMColumnCountOf(ORMFactType *fact);
-
-static NSInteger
-ORMArithmeticPrecedence(ORMTerm *term)
-{
-	if (term.functionName == nil || term.isAggregate) {
-		return 4;
-	}
-	NSDictionary *precedence = @{ @"add": @1, @"subtract": @1, @"multiply": @2, @"divide": @2, @"negate": @3 };
-	return [[precedence objectForKey:term.functionName] integerValue] ?: 4;
 }
 
 @implementation ORMPhrase
@@ -387,7 +380,7 @@ ORMArithmeticPrecedence(ORMTerm *term)
 	NSString *name = term.functionName;
 	NSArray *arguments = term.arguments;
 	if ([infix objectForKey:name] != nil && [arguments count] == 2) {
-		NSInteger place = ORMArithmeticPrecedence(term);
+		NSInteger place = [term arithmeticPrecedence];
 		BOOL strict = [name isEqualToString:@"subtract"] || [name isEqualToString:@"divide"];
 		[self sayOperand:[arguments firstObject] place:place strict:NO into:b];
 		[b keyword:[infix objectForKey:name]];
@@ -464,7 +457,7 @@ ORMArithmeticPrecedence(ORMTerm *term)
 
 - (void)sayOperand:(ORMTerm *)term place:(NSInteger)place strict:(BOOL)strict into:(ORMSentenceBuilder *)b
 {
-	NSInteger own = ORMArithmeticPrecedence(term);
+	NSInteger own = [term arithmeticPrecedence];
 	BOOL bracketed = own < place || (strict && own == place && place < 3);
 	if (bracketed) {
 		[b plain:@"("];
@@ -566,7 +559,7 @@ ORMArithmeticPrecedence(ORMTerm *term)
 - (void)say:(ORMFormula *)formula from:(ORMVariable *)head relative:(BOOL)relative into:(ORMSentenceBuilder *)b
 {
 	NSMutableArray *pending = [NSMutableArray array];
-	ORMFlatten(formula, pending);
+	[formula flattenInto:pending];
 	/* Value restrictions name the value where the variable is
 	 * introduced. */
 	for (ORMFormula *part in [pending copy]) {
@@ -697,7 +690,7 @@ ORMArithmeticPrecedence(ORMTerm *term)
 - (ORMFormula *)formula:(ORMFormula *)formula without:(ORMFormula *)said phrase:(ORMPhrase *)phrase
 {
 	NSMutableArray *parts = [NSMutableArray array];
-	ORMFlatten(formula, parts);
+	[formula flattenInto:parts];
 	NSMutableArray *kept = [NSMutableArray array];
 	for (ORMFormula *part in parts) {
 		BOOL repeated = NO;
@@ -940,17 +933,6 @@ ORMArithmeticPrecedence(ORMTerm *term)
 
 #pragma mark Derivation
 
-/* Halpin's marks: * derived, ** derived and stored, + semiderived, ++
- * semiderived and stored. */
-static NSString *
-ORMDerivationMark(ORMDerivationRule *rule)
-{
-	if (rule.isPartial) {
-		return rule.isStored ? @"++" : @"+";
-	}
-	return rule.isStored ? @"**" : @"*";
-}
-
 /* "* Person1 is grandparent of Person2 if and only if Person1 is parent
  * of some Person3 who is parent of Person2." */
 /* A query: what it lists, and the path that gets there. */
@@ -1022,7 +1004,7 @@ ORMDerivationMark(ORMDerivationRule *rule)
 		/* The rule: "Employee1 reports to Employee2 if and only if ...",
 		 * without the mark, which the fact type's verbalization gives. */
 		ORMFactType *fact = query.derivedFactType;
-		if (fact == nil || ([relation.columns count] != ORMColumnCountOf(fact)
+		if (fact == nil || ([relation.columns count] != [fact derivationColumnCount]
 		                    && [relation.columns count] != [[fact visibleRoles] count])) {
 			[b plain:query.name ?: @"The derivation"];
 			[b keyword:fact == nil ? @" derives no fact type yet" : @" lists other than its fact type's roles"];
@@ -1093,18 +1075,6 @@ ORMDerivationMark(ORMDerivationRule *rule)
 		first = NO;
 	}
 	[self emit:b];
-}
-
-/* How many columns a derivation of the fact type lists: one for each role,
- * a part each for a player of several identifying values. */
-static NSUInteger
-ORMColumnCountOf(ORMFactType *fact)
-{
-	NSUInteger count = 0;
-	for (ORMRole *role in [fact visibleRoles]) {
-		count += [[ORMQuery partRolesOf:role.player] count] ?: 1;
-	}
-	return count;
 }
 
 /* "* Employee1 reports to Employee2 if and only if Employee1 works for
@@ -1184,13 +1154,13 @@ ORMColumnCountOf(ORMFactType *fact)
 		}
 		return;
 	}
-	NSString *mark = ORMDerivationMark(rule);
+	NSString *mark = [rule derivationMark];
 	/* A derivation query's rule, said formally: the words NORMA keeps are
 	 * the same, plain. */
 	ORMQuery *query = [ORMQuery derivationOf:fact inModel:fact.model];
 	ORMRelation *queried = query != nil ? [query relation] : nil;
 	if (queried != nil && !queried.isIncomplete
-	    && ([queried.columns count] == ORMColumnCountOf(fact) || [queried.columns count] == [[fact visibleRoles] count])) {
+	    && ([queried.columns count] == [fact derivationColumnCount] || [queried.columns count] == [[fact visibleRoles] count])) {
 		[self emit:[self derivationOf:fact relation:queried mark:mark partial:rule.isPartial]];
 		return;
 	}
@@ -1251,6 +1221,63 @@ ORMColumnCountOf(ORMFactType *fact)
 	[b keyword:@" is by definition "];
 	[b note:[rule.informalText length] > 0 ? rule.informalText : @"derived"];
 	[self emit:b];
+}
+
+@end
+
+@implementation ORMFormula (ORMVerbalizerLogic)
+
+- (void)flattenInto:(NSMutableArray *)parts
+{
+	if (self.kind == ORMFormulaAnd) {
+		for (ORMFormula *child in self.children) {
+			[child flattenInto:parts];
+		}
+		return;
+	}
+	[parts addObject:self];
+}
+
+@end
+
+@implementation ORMTerm (ORMVerbalizerLogic)
+
+- (NSInteger)arithmeticPrecedence
+{
+	if (self.functionName == nil || self.isAggregate) {
+		return 4;
+	}
+	NSDictionary *precedence = @{ @"add": @1, @"subtract": @1, @"multiply": @2, @"divide": @2, @"negate": @3 };
+	return [[precedence objectForKey:self.functionName] integerValue] ?: 4;
+}
+
+@end
+
+@implementation ORMDerivationRule (ORMVerbalizerLogic)
+
+/* Halpin's marks: * derived, ** derived and stored, + semiderived, ++
+ * semiderived and stored. */
+- (NSString *)derivationMark
+{
+	if (self.isPartial) {
+		return self.isStored ? @"++" : @"+";
+	}
+	return self.isStored ? @"**" : @"*";
+}
+
+@end
+
+@implementation ORMFactType (ORMVerbalizerLogic)
+
+/* How many columns a derivation of the fact type lists: one for each role,
+ * a part each for a player of several identifying values. */
+- (NSUInteger)derivationColumnCount
+{
+	NSUInteger count = 0;
+	for (ORMRole *role in [self visibleRoles]) {
+		count += [[ORMQuery partRolesOf:role.player] count] ?: 1;
+	}
+	return count;
 }
 
 @end

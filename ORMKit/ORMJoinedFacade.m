@@ -7,26 +7,17 @@
 #import "ORMRuntime.h"
 #endif
 
+@interface ORMCDAttribute (ORMJoinedFacade)
+/* The class an attribute's value is of. */
+- (NSString *)valueClassName;
+@end
+
 static NSString *
 ORMQuoted(NSString *text)
 {
 	NSString *escaped = [[text ?: @"" stringByReplacingOccurrencesOfString:@"\\" withString:@"\\\\"]
 		stringByReplacingOccurrencesOfString:@"\"" withString:@"\\\""];
 	return [NSString stringWithFormat:@"@\"%@\"", escaped];
-}
-
-/* The class an attribute's value is of. */
-static NSString *
-ORMClassOfAttribute(ORMCDAttribute *attribute)
-{
-	NSDictionary *classes = @{ @"String": @"NSString", @"Decimal": @"NSDecimalNumber", @"Date": @"NSDate",
-		                       @"Binary": @"NSData", @"UUID": @"NSUUID", @"URI": @"NSURL" };
-	NSString *type = attribute.attributeType ?: @"";
-	if ([type hasPrefix:@"Integer"] || [type isEqualToString:@"Double"] || [type isEqualToString:@"Float"]
-	    || [type isEqualToString:@"Boolean"]) {
-		return @"NSNumber";
-	}
-	return [classes objectForKey:type];
 }
 
 /* A joined entity type's code: its class, its hub, its members (each
@@ -148,7 +139,7 @@ ORMClassOfAttribute(ORMCDAttribute *attribute)
 			for (ORMCDProperty *property in [place lastObject]) {
 				NSString *declared = nil;
 				if ([property isKindOfClass:[ORMCDAttribute class]]) {
-					NSString *class = ORMClassOfAttribute((ORMCDAttribute *)property);
+					NSString *class = [((ORMCDAttribute *)property) valueClassName];
 					declared = class != nil ? [class stringByAppendingString:@" *"] : @"id";
 				} else {
 					declared = ((ORMCDRelationship *)property).toMany ? @"NSSet *" : @"NSManagedObject *";
@@ -231,6 +222,23 @@ ORMClassOfAttribute(ORMCDAttribute *attribute)
 		          forKey:joined.className];
 	}
 	return types;
+}
+
+@end
+
+@implementation ORMCDAttribute (ORMJoinedFacade)
+
+/* The class an attribute's value is of. */
+- (NSString *)valueClassName
+{
+	NSDictionary *classes = @{ @"String": @"NSString", @"Decimal": @"NSDecimalNumber", @"Date": @"NSDate",
+		                       @"Binary": @"NSData", @"UUID": @"NSUUID", @"URI": @"NSURL" };
+	NSString *type = self.attributeType ?: @"";
+	if ([type hasPrefix:@"Integer"] || [type isEqualToString:@"Double"] || [type isEqualToString:@"Float"]
+	    || [type isEqualToString:@"Boolean"]) {
+		return @"NSNumber";
+	}
+	return [classes objectForKey:type];
 }
 
 @end

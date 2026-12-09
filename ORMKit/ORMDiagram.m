@@ -24,6 +24,42 @@ ORMShapeKindNamed(NSString *local)
 
 @implementation ORMShape
 
+- (void)takeStateOf:(ORMElement *)element
+{
+	ORMShape *other = (ORMShape *)element;
+	[super takeStateOf:element];
+	_isExpanded = other->_isExpanded;
+	_constraintsBelow = other->_constraintsBelow;
+	_expandsReferenceMode = other->_expandsReferenceMode;
+	_kind = other->_kind;
+	_subject = ORMStateCopy(other->_subject);
+	_subjectId = ORMStateCopy(other->_subjectId);
+	_diagram = ORMStateCopy(other->_diagram);
+	_parent = ORMStateCopy(other->_parent);
+	_relativeShapes = ORMStateCopy(other->_relativeShapes);
+	_roleDisplayOrder = ORMStateCopy(other->_roleDisplayOrder);
+	_orientation = other->_orientation;
+	_bounds = other->_bounds;
+}
+
+- (BOOL)hasStateOf:(ORMElement *)element
+{
+	ORMShape *other = (ORMShape *)element;
+	return [super hasStateOf:element]
+		&& _isExpanded == other->_isExpanded
+		&& _constraintsBelow == other->_constraintsBelow
+		&& _expandsReferenceMode == other->_expandsReferenceMode
+		&& _kind == other->_kind
+		&& ORMSameState(_subject, other->_subject)
+		&& ORMSameState(_subjectId, other->_subjectId)
+		&& ORMSameState(_diagram, other->_diagram)
+		&& ORMSameState(_parent, other->_parent)
+		&& ORMSameState(_relativeShapes, other->_relativeShapes)
+		&& ORMSameState(_roleDisplayOrder, other->_roleDisplayOrder)
+		&& _orientation == other->_orientation
+		&& NSEqualRects(_bounds, other->_bounds);
+}
+
 /* Kept as the file will have them: NORMA's inches read back into points,
  * until reading what is written gives them back (formatting and parsing
  * are not exact inverses everywhere), so that the model is what reading
@@ -38,28 +74,14 @@ ORMShapeKindNamed(NSString *local)
 		}
 		kept = again;
 	}
+	[self.model willChange:self];
 	_bounds = kept;
 }
 
 - (void)setBoundsAsRead:(NSRect)bounds
 {
+	[self.model willChange:self];
 	_bounds = bounds;
-}
-
-- (void)reset
-{
-	[super reset];
-	_kind = ORMShapeUnknown;
-	_bounds = NSZeroRect;
-	_subject = nil;
-	_subjectId = nil;
-	_diagram = nil;
-	_parent = nil;
-	_relativeShapes = nil;
-	_isExpanded = NO;
-	_roleDisplayOrder = nil;
-	_orientation = ORMFactTypeHorizontal;
-	_constraintsBelow = _expandsReferenceMode = NO;
 }
 
 - (ORMObjectType *)objectType
@@ -89,14 +111,26 @@ ORMShapeKindNamed(NSString *local)
 	NSArray<ORMShape *> *_allShapes;
 }
 
-- (void)reset
+- (void)takeStateOf:(ORMElement *)element
 {
-	[super reset];
-	_allShapes = nil;
-	_shapes = nil;
-	_isCompleteView = NO;
-	_baseFontName = nil;
-	_baseFontSize = 0;
+	ORMDiagram *other = (ORMDiagram *)element;
+	[super takeStateOf:element];
+	_allShapes = ORMStateCopy(other->_allShapes);
+	_isCompleteView = other->_isCompleteView;
+	_shapes = ORMStateCopy(other->_shapes);
+	_baseFontName = ORMStateCopy(other->_baseFontName);
+	_baseFontSize = other->_baseFontSize;
+}
+
+- (BOOL)hasStateOf:(ORMElement *)element
+{
+	ORMDiagram *other = (ORMDiagram *)element;
+	return [super hasStateOf:element]
+		&& ORMSameState(_allShapes, other->_allShapes)
+		&& _isCompleteView == other->_isCompleteView
+		&& ORMSameState(_shapes, other->_shapes)
+		&& ORMSameState(_baseFontName, other->_baseFontName)
+		&& _baseFontSize == other->_baseFontSize;
 }
 
 - (ORMShape *)readShape:(NSXMLElement *)element parent:(ORMShape *)parent into:(NSMutableArray *)all
@@ -184,6 +218,9 @@ ORMShapeKindNamed(NSString *local)
 
 - (void)addShape:(ORMShape *)shape
 {
+	[self.model willChange:self];
+	[self.model willChange:shape];
+	[self.model willChange:shape.parent];
 	shape.diagram = self;
 	if (shape.parent != nil) {
 		shape.parent.relativeShapes = [shape.parent.relativeShapes ?: @[] arrayByAddingObject:shape];
@@ -199,6 +236,8 @@ ORMShapeKindNamed(NSString *local)
 	for (ORMShape *child in [shape.relativeShapes copy]) {
 		[self removeShape:child];
 	}
+	[self.model willChange:self];
+	[self.model willChange:shape.parent];
 	if (shape.parent != nil) {
 		shape.parent.relativeShapes = ORMWithout(shape.parent.relativeShapes, shape);
 	} else {

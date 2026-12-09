@@ -147,6 +147,15 @@ typedef NS_ENUM(NSInteger, ORMQuerySort) {
 @property (nonatomic, readonly) ORMQuerySort sortOrder;
 /* Whether its value is a number, so its condition is not quoted. */
 - (BOOL)isNumeric;
+/* The node above: the one its step is from, or a value node's node. */
+- (ORMQueryNode *)nodeAbove;
+
+/* The expression said, read among the query's nodes before the point (the
+ * first n of its nodes), and the value type it is of: the one given, or the
+ * first node it uses'. nil and why where it is none, uses a node not
+ * before it, does arithmetic of what is not a number, or is of a type that
+ * is no value type. */
+- (BOOL)isAtOrAbove:(ORMQueryNode *)below;
 @end
 
 /* A fact type, entered by the role the node above plays. */

@@ -3,6 +3,22 @@
 #import "ORMEntityMerger.h"
 #import "ORMEditorPriv.h"
 
+@interface ORMCDEntity (ORMCoreDataImport)
+/* The key an object is given when it is made, as the mapping makes one
+ * (ORMODataAnnotator.h): a UUID marked ormkit.surrogate, or, as mappings
+ * made it before, a number the service computes. Not a fact. */
+- (ORMCDAttribute *)surrogateAttribute;
+
+/* The attributes ODataKit keys the entity by, its surrogate aside. */
+- (NSArray<NSString *> *)keyNames;
+@end
+
+@interface ORMCDRelationship (ORMCoreDataImport)
+/* Required, or required in ORM and loosened for Core Data, which allows no
+ * required to-one to an entity with a uniqueness constraint. */
+- (BOOL)isRequiredInORM;
+@end
+
 static NSString *
 ORMCapitalizedName(NSString *name)
 {
@@ -45,50 +61,10 @@ ORMUnaryReadingFor(NSString *name)
 	return [NSString stringWithFormat:@"{0} %@%@", verb ? @"" : @"is ", [words componentsJoinedByString:@" "]];
 }
 
-/* Required, or required in ORM and loosened for Core Data, which allows no
- * required to-one to an entity with a uniqueness constraint. */
-static BOOL
-ORMRequired(ORMCDRelationship *relationship)
-{
-	return !relationship.optional || [[relationship.userInfo objectForKey:@"ormkit.mandatory"] isEqualToString:@"YES"];
-}
-
 static BOOL
 ORMFlag(NSDictionary *info, NSString *key)
 {
 	return [[info objectForKey:key] isEqualToString:@"YES"];
-}
-
-/* The key an object is given when it is made, as the mapping makes one
- * (ORMODataAnnotator.h): a UUID marked ormkit.surrogate, or, as mappings
- * made it before, a number the service computes. Not a fact. */
-static ORMCDAttribute *
-ORMSurrogateOf(ORMCDEntity *entity)
-{
-	for (ORMCDAttribute *attribute in entity.attributes) {
-		if (!ORMFlag(attribute.userInfo, @"OData.key")) {
-			continue;
-		}
-		if (ORMFlag(attribute.userInfo, @"ormkit.surrogate")
-		    || (ORMFlag(attribute.userInfo, @"OData.computed") && [attribute.attributeType hasPrefix:@"Integer"])) {
-			return attribute;
-		}
-	}
-	return nil;
-}
-
-/* The attributes ODataKit keys the entity by, its surrogate aside. */
-static NSArray<NSString *> *
-ORMKeyNamesOf(ORMCDEntity *entity)
-{
-	NSMutableArray *names = [NSMutableArray array];
-	ORMCDAttribute *surrogate = ORMSurrogateOf(entity);
-	for (ORMCDAttribute *attribute in entity.attributes) {
-		if (ORMFlag(attribute.userInfo, @"OData.key") && attribute != surrogate) {
-			[names addObject:attribute.name];
-		}
-	}
-	return names;
 }
 
 /* What an import keeps track of. */
@@ -133,7 +109,7 @@ ORMKeyNamesOf(ORMCDEntity *entity)
 	if ([description length] > 0) {
 		[_editor.elementEditor setDefinition:description of:typeId reason:NULL];
 	}
-	ORMCDAttribute *surrogate = entity.parentName == nil ? ORMSurrogateOf(entity) : nil;
+	ORMCDAttribute *surrogate = entity.parentName == nil ? [entity surrogateAttribute] : nil;
 	if (surrogate != nil) {
 		[self.mappingEditor setName:surrogate.name forSource:[typeId stringByAppendingString:@".key"]
 		                  inMapping:state.mapping];
@@ -231,7 +207,7 @@ ORMKeyNamesOf(ORMCDEntity *entity)
 			[_editor.constraintEditor setUnique:YES role:far.identifier reason:NULL];
 		}
 	}
-	NSString *values = ORMValueConstraintForAttribute(attribute);
+	NSString *values = [attribute valueConstraintText];
 	if ([values length] > 0) {
 		[_editor.objectTypeEditor setValueConstraint:values of:far.identifier reason:NULL];
 	}
@@ -291,10 +267,10 @@ ORMKeyNamesOf(ORMCDEntity *entity)
 	if (relationship.toMany && manyBack) {
 		[_editor.constraintEditor addUniquenessConstraintOverRoles:@[ near.identifier, far.identifier ] reason:NULL];
 	}
-	if (ORMRequired(relationship)) {
+	if ([relationship isRequiredInORM]) {
 		[_editor.constraintEditor setMandatory:YES role:near.identifier reason:NULL];
 	}
-	if (inverse != nil && ORMRequired(inverse)) {
+	if (inverse != nil && [inverse isRequiredInORM]) {
 		[_editor.constraintEditor setMandatory:YES role:far.identifier reason:NULL];
 	}
 	/* How many, beyond "some": a frequency. */
@@ -480,12 +456,12 @@ ORMKeyNamesOf(ORMCDEntity *entity)
 				continue;
 			}
 			ORMCDAttribute *identifier = nil;
-			NSArray *keys = ORMKeyNamesOf(entity);
+			NSArray *keys = [entity keyNames];
 			if ([keys count] == 1 && ![entity attributeNamed:[keys firstObject]].optional) {
 				identifier = [entity attributeNamed:[keys firstObject]];
 			}
 			/* A key of its own says what identifies it: nothing else does. */
-			BOOL keyed = [keys count] > 0 || ORMSurrogateOf(entity) != nil;
+			BOOL keyed = [keys count] > 0 || [entity surrogateAttribute] != nil;
 			for (NSArray *names in keyed ? @[] : entity.uniquenessConstraints) {
 				ORMCDAttribute *attribute = [names count] == 1 ? [entity attributeNamed:[names firstObject]] : nil;
 				if (attribute != nil && !attribute.optional && identifier == nil
@@ -528,7 +504,7 @@ ORMKeyNamesOf(ORMCDEntity *entity)
 			NSString *type = [state.types objectForKey:entity.name];
 			for (ORMCDAttribute *attribute in entity.attributes) {
 				/* An identifier's, or a role of the fact a join is. */
-				if (type != nil && attribute != ORMSurrogateOf(entity) && !ORMFlag(attribute.userInfo, @"ormkit.bookkeeping")
+				if (type != nil && attribute != [entity surrogateAttribute] && !ORMFlag(attribute.userInfo, @"ormkit.bookkeeping")
 				    && ![[identifiers objectForKey:entity.name] isEqualToString:attribute.name]
 				    && [state.roles objectForKey:[NSString stringWithFormat:@"%@.%@", entity.name, attribute.name]] == nil) {
 					[self addAttribute:attribute of:entity to:type state:state];
@@ -554,7 +530,7 @@ ORMKeyNamesOf(ORMCDEntity *entity)
 						[self.mappingEditor setName:relationship.name
 						    forSource:[joinRole.factType.identifier stringByAppendingFormat:@".%@", joinRole.identifier]
 						    inMapping:state.mapping];
-						if (ORMRequired(relationship)) {
+						if ([relationship isRequiredInORM]) {
 							[_editor.constraintEditor setMandatory:YES role:joinRole.identifier reason:NULL];
 						}
 						if (!relationship.toMany) {
@@ -579,7 +555,7 @@ ORMKeyNamesOf(ORMCDEntity *entity)
 				continue;
 			}
 			/* The key first, so that it is the identifier. */
-			NSArray *keys = ORMKeyNamesOf(entity);
+			NSArray *keys = [entity keyNames];
 			NSMutableArray *uniques = [NSMutableArray array];
 			if ([keys count] >= 2) {
 				[uniques addObject:keys];
@@ -661,6 +637,51 @@ ORMKeyNamesOf(ORMCDEntity *entity)
 		*notes = state.notes;
 	}
 	return state.mapping;
+}
+
+@end
+
+@implementation ORMCDRelationship (ORMCoreDataImport)
+
+/* Required, or required in ORM and loosened for Core Data, which allows no
+ * required to-one to an entity with a uniqueness constraint. */
+- (BOOL)isRequiredInORM
+{
+	return !self.optional || [[self.userInfo objectForKey:@"ormkit.mandatory"] isEqualToString:@"YES"];
+}
+
+@end
+
+@implementation ORMCDEntity (ORMCoreDataImport)
+
+/* The key an object is given when it is made, as the mapping makes one
+ * (ORMODataAnnotator.h): a UUID marked ormkit.surrogate, or, as mappings
+ * made it before, a number the service computes. Not a fact. */
+- (ORMCDAttribute *)surrogateAttribute
+{
+	for (ORMCDAttribute *attribute in self.attributes) {
+		if (!ORMFlag(attribute.userInfo, @"OData.key")) {
+			continue;
+		}
+		if (ORMFlag(attribute.userInfo, @"ormkit.surrogate")
+		    || (ORMFlag(attribute.userInfo, @"OData.computed") && [attribute.attributeType hasPrefix:@"Integer"])) {
+			return attribute;
+		}
+	}
+	return nil;
+}
+
+/* The attributes ODataKit keys the entity by, its surrogate aside. */
+- (NSArray<NSString *> *)keyNames
+{
+	NSMutableArray *names = [NSMutableArray array];
+	ORMCDAttribute *surrogate = [self surrogateAttribute];
+	for (ORMCDAttribute *attribute in self.attributes) {
+		if (ORMFlag(attribute.userInfo, @"OData.key") && attribute != surrogate) {
+			[names addObject:attribute.name];
+		}
+	}
+	return names;
 }
 
 @end

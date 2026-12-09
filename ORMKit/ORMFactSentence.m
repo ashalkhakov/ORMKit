@@ -4,6 +4,14 @@
 #import "ORMSentenceEditor.h"
 #import "ORMReadingText.h"
 
+@interface ORMFactSentencePlayer (ORMFactSentence)
+/* The parentheses after a name: "(.id)", "(kg:)", "(Code)", "()". */
+- (void)readModeFrom:(NSString *)text at:(NSUInteger *)at;
+
+/* "(as PurchaseDate)" after a name, spaces before it: its role's name. */
+- (void)readRoleNameFrom:(NSString *)text at:(NSUInteger *)at;
+@end
+
 @interface ORMFactSentencePlayer ()
 @property (nonatomic, readwrite, copy) NSString *name;
 @property (nonatomic, readwrite, copy) NSString *referenceMode;
@@ -35,56 +43,6 @@ static BOOL
 ORMIsNameCharacter(unichar c)
 {
 	return [[NSCharacterSet alphanumericCharacterSet] characterIsMember:c] || c == '_';
-}
-
-/* The parentheses after a name: "(.id)", "(kg:)", "(Code)", "()". */
-static void
-ORMReadMode(NSString *text, NSUInteger *at, ORMFactSentencePlayer *player)
-{
-	NSUInteger i = *at;
-	if (i >= [text length] || [text characterAtIndex:i] != '(') {
-		return;
-	}
-	NSRange close = [text rangeOfString:@")" options:0 range:NSMakeRange(i, [text length] - i)];
-	if (close.location == NSNotFound) {
-		return;
-	}
-	NSString *inside = [[text substringWithRange:NSMakeRange(i + 1, close.location - i - 1)]
-		stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
-	*at = NSMaxRange(close);
-	if ([inside length] == 0) {
-		player.isValueType = YES;
-	} else if ([inside hasPrefix:@"."]) {
-		player.referenceMode = [inside substringFromIndex:1];
-		player.referenceModeKind = ORMReferenceModePopular;
-	} else if ([inside hasSuffix:@":"]) {
-		player.referenceMode = [inside substringToIndex:[inside length] - 1];
-		player.referenceModeKind = ORMReferenceModeUnitBased;
-	} else {
-		player.referenceMode = inside;
-		player.referenceModeKind = ORMReferenceModeGeneral;
-	}
-}
-
-/* "(as PurchaseDate)" after a name, spaces before it: its role's name. */
-static void
-ORMReadRoleName(NSString *text, NSUInteger *at, ORMFactSentencePlayer *player)
-{
-	NSUInteger i = *at;
-	while (i < [text length] && [text characterAtIndex:i] == ' ') {
-		i++;
-	}
-	if (![[text substringFromIndex:i] hasPrefix:@"(as "]) {
-		return;
-	}
-	NSRange close = [text rangeOfString:@")" options:0 range:NSMakeRange(i, [text length] - i)];
-	if (close.location == NSNotFound) {
-		return;
-	}
-	NSUInteger start = i + [@"(as " length];
-	player.roleName = [[text substringWithRange:NSMakeRange(start, close.location - start)]
-		stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
-	*at = NSMaxRange(close);
 }
 
 static ORMParsedReading *
@@ -134,8 +92,8 @@ ORMParseReading(NSString *text, NSArray<NSString *> *known)
 			}
 		}
 		if (player != nil) {
-			ORMReadMode(text, &i, player);
-			ORMReadRoleName(text, &i, player);
+			[player readModeFrom:text at:&i];
+			[player readRoleNameFrom:text at:&i];
 			[parsed.text appendFormat:@"{%lu}", (unsigned long)[parsed.players count]];
 			[parsed.players addObject:player];
 			continue;
@@ -319,6 +277,58 @@ ORMParseReading(NSString *text, NSArray<NSString *> *known)
 		return nil;
 	}
 	return created;
+}
+
+@end
+
+@implementation ORMFactSentencePlayer (ORMFactSentence)
+
+/* The parentheses after a name: "(.id)", "(kg:)", "(Code)", "()". */
+- (void)readModeFrom:(NSString *)text at:(NSUInteger *)at
+{
+	NSUInteger i = *at;
+	if (i >= [text length] || [text characterAtIndex:i] != '(') {
+		return;
+	}
+	NSRange close = [text rangeOfString:@")" options:0 range:NSMakeRange(i, [text length] - i)];
+	if (close.location == NSNotFound) {
+		return;
+	}
+	NSString *inside = [[text substringWithRange:NSMakeRange(i + 1, close.location - i - 1)]
+		stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
+	*at = NSMaxRange(close);
+	if ([inside length] == 0) {
+		self.isValueType = YES;
+	} else if ([inside hasPrefix:@"."]) {
+		self.referenceMode = [inside substringFromIndex:1];
+		self.referenceModeKind = ORMReferenceModePopular;
+	} else if ([inside hasSuffix:@":"]) {
+		self.referenceMode = [inside substringToIndex:[inside length] - 1];
+		self.referenceModeKind = ORMReferenceModeUnitBased;
+	} else {
+		self.referenceMode = inside;
+		self.referenceModeKind = ORMReferenceModeGeneral;
+	}
+}
+
+/* "(as PurchaseDate)" after a name, spaces before it: its role's name. */
+- (void)readRoleNameFrom:(NSString *)text at:(NSUInteger *)at
+{
+	NSUInteger i = *at;
+	while (i < [text length] && [text characterAtIndex:i] == ' ') {
+		i++;
+	}
+	if (![[text substringFromIndex:i] hasPrefix:@"(as "]) {
+		return;
+	}
+	NSRange close = [text rangeOfString:@")" options:0 range:NSMakeRange(i, [text length] - i)];
+	if (close.location == NSNotFound) {
+		return;
+	}
+	NSUInteger start = i + [@"(as " length];
+	self.roleName = [[text substringWithRange:NSMakeRange(start, close.location - start)]
+		stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
+	*at = NSMaxRange(close);
 }
 
 @end

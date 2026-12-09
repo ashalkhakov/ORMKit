@@ -4,6 +4,15 @@
 #import "ORMQuery.h"
 #import "ORMFormDocument.h"
 
+@interface ORMQuery (ORMFlow)
+/* The form's given nodes, by id. */
+- (NSDictionary<NSString *, ORMQueryNode *> *)flowInputs;
+
+/* What a way may give the form: its given nodes, and its anchor (the
+ * object it opens on, one there is: an order to confirm). */
+- (NSDictionary<NSString *, ORMQueryNode *> *)flowGivable;
+@end
+
 NSString * const ORMFlowNamespace = @"http://schemas.ormkit.org/2026-10/Flows";
 
 NSString * const ORMFlowOnSubmitDone = @"SubmitDone";
@@ -51,6 +60,11 @@ ORMFlowNumber(double value)
 }
 
 @implementation ORMFlowScreen
+
+- (NSString *)displayName
+{
+	return self.name ?: self.identifier ?: @"?";
+}
 @end
 
 @implementation ORMFlowGive
@@ -192,37 +206,6 @@ ORMFlowNumber(double value)
 	return identifier != nil ? [ORMQuery queryWithId:identifier inModel:model] : nil;
 }
 
-static NSString *
-ORMFlowScreenName(ORMFlowScreen *screen)
-{
-	return screen.name ?: screen.identifier ?: @"?";
-}
-
-/* The form's given nodes, by id. */
-static NSDictionary<NSString *, ORMQueryNode *> *
-ORMFlowInputs(ORMQuery *form)
-{
-	NSMutableDictionary *inputs = [NSMutableDictionary dictionary];
-	for (ORMQueryNode *node in [form nodes]) {
-		if (node.isGiven && node.identifier != nil) {
-			[inputs setObject:node forKey:node.identifier];
-		}
-	}
-	return inputs;
-}
-
-/* What a way may give the form: its given nodes, and its anchor (the
- * object it opens on, one there is: an order to confirm). */
-static NSDictionary<NSString *, ORMQueryNode *> *
-ORMFlowGivable(ORMQuery *form)
-{
-	NSMutableDictionary *givable = [ORMFlowInputs(form) mutableCopy];
-	if (form.root.identifier != nil) {
-		[givable setObject:form.root forKey:form.root.identifier];
-	}
-	return givable;
-}
-
 - (ORMFlowScreen *)openerOf:(ORMFlowScreen *)overlay
 {
 	for (ORMFlowTransition *transition in _transitions) {
@@ -238,7 +221,7 @@ ORMFlowGivable(ORMQuery *form)
 	NSMutableArray *problems = [NSMutableArray array];
 	NSMutableSet *ids = [NSMutableSet set];
 	for (ORMFlowScreen *screen in _screens) {
-		NSString *name = ORMFlowScreenName(screen);
+		NSString *name = [screen displayName];
 		if (screen.identifier == nil || [ids containsObject:screen.identifier]) {
 			[problems addObject:[NSString stringWithFormat:@"The screen %@ has no id of its own.", name]];
 		}
@@ -269,7 +252,7 @@ ORMFlowGivable(ORMQuery *form)
 	for (ORMFlowTransition *transition in _transitions) {
 		ORMFlowScreen *from = [self screenWithId:transition.fromScreen];
 		ORMFlowScreen *to = transition.toScreen != nil ? [self screenWithId:transition.toScreen] : nil;
-		NSString *said = [NSString stringWithFormat:@"%@ on %@", from != nil ? ORMFlowScreenName(from) : transition.fromScreen ?: @"?",
+		NSString *said = [NSString stringWithFormat:@"%@ on %@", from != nil ? [from displayName] : transition.fromScreen ?: @"?",
 		                                            transition.on ?: @"?"];
 		if (from == nil) {
 			[problems addObject:[NSString stringWithFormat:@"A transition is from %@, no screen of the flow.", transition.fromScreen ?: @"nothing"]];
@@ -298,7 +281,7 @@ ORMFlowGivable(ORMQuery *form)
 			                                               [transition.kind lowercaseString]]];
 		}
 		ORMQuery *form = to.formId != nil ? [self queryOf:to inModel:model] : nil;
-		NSDictionary *inputs = form != nil ? ORMFlowGivable(form) : @{};
+		NSDictionary *inputs = form != nil ? [form flowGivable] : @{};
 		/* An overlay closed gives what it made to the form it was over:
 		 * any of that form's nodes (the expense kind just made, chosen). */
 		ORMFlowScreen *opener = [transition.kind isEqualToString:ORMFlowKindClose] ? [self openerOf:from] : nil;
@@ -313,21 +296,21 @@ ORMFlowGivable(ORMQuery *form)
 			}
 			inputs = nodes;
 		} else if ([transition.kind isEqualToString:ORMFlowKindClose] && [transition.gives count] > 0) {
-			[problems addObject:[NSString stringWithFormat:@"%@ closes, but %@ is opened over nothing.", said, ORMFlowScreenName(from)]];
+			[problems addObject:[NSString stringWithFormat:@"%@ closes, but %@ is opened over nothing.", said, [from displayName]]];
 			continue;
 		}
 		for (ORMFlowGive *give in transition.gives) {
 			if (to.formId == nil) {
-				[problems addObject:[NSString stringWithFormat:@"%@ gives a value to %@, which is no form.", said, ORMFlowScreenName(to)]];
+				[problems addObject:[NSString stringWithFormat:@"%@ gives a value to %@, which is no form.", said, [to displayName]]];
 				break;
 			}
 			if (form != nil && [inputs objectForKey:give.nodeId ?: @""] == nil) {
 				[problems addObject:[NSString stringWithFormat:@"%@ gives %@, which is not an input of %@.", said, give.nodeId ?: @"nothing",
-				                                               form.name ?: ORMFlowScreenName(to)]];
+				                                               form.name ?: [to displayName]]];
 			}
 			NSString *source = give.from ?: @"";
 			if ([source isEqualToString:@"row"] && from.queryId == nil) {
-				[problems addObject:[NSString stringWithFormat:@"%@ gives the row chosen, but %@ is no list.", said, ORMFlowScreenName(from)]];
+				[problems addObject:[NSString stringWithFormat:@"%@ gives the row chosen, but %@ is no list.", said, [from displayName]]];
 			} else if (![source isEqualToString:@"row"] && ![source isEqualToString:@"result"]) {
 				NSRange dot = [source rangeOfString:@"."];
 				if (dot.location == NSNotFound || [self screenWithId:[source substringToIndex:dot.location]] == nil) {
@@ -353,7 +336,7 @@ ORMFlowGivable(ORMQuery *form)
 {
 	ORMFlowScreen *to = transition.toScreen != nil ? [self screenWithId:transition.toScreen] : nil;
 	ORMQuery *form = to.formId != nil ? [self queryOf:to inModel:model] : nil;
-	NSMutableArray *left = [[ORMFlowInputs(form) allKeys] mutableCopy] ?: [NSMutableArray array];
+	NSMutableArray *left = [[[form flowInputs] allKeys] mutableCopy] ?: [NSMutableArray array];
 	for (ORMFlowGive *give in transition.gives) {
 		[left removeObject:give.nodeId ?: @""];
 	}
@@ -374,16 +357,16 @@ ORMFlowGivable(ORMQuery *form)
 			ORMQuery *query = [self queryOf:screen inModel:model];
 			if (query == nil) {
 				if (screen.formId == nil && screen.queryId == nil) {
-					[wrong addObject:[NSString stringWithFormat:@"%@ is a placeholder, no form or list an app can open.", ORMFlowScreenName(screen)]];
+					[wrong addObject:[NSString stringWithFormat:@"%@ is a placeholder, no form or list an app can open.", [screen displayName]]];
 				}
 				continue;
 			}
-			NSMutableDictionary *entry = [NSMutableDictionary dictionaryWithObject:ORMFlowScreenName(screen) forKey:@"name"];
+			NSMutableDictionary *entry = [NSMutableDictionary dictionaryWithObject:[screen displayName] forKey:@"name"];
 			if (screen.formId != nil) {
 				NSString *reason = nil;
 				ORMFormDocument *document = [ORMFormDocument documentForForm:query model:model mapping:mapping reason:&reason];
 				if (document == nil) {
-					[wrong addObject:[NSString stringWithFormat:@"%@ is no form to open: %@", ORMFlowScreenName(screen), reason ?: @"?"]];
+					[wrong addObject:[NSString stringWithFormat:@"%@ is no form to open: %@", [screen displayName], reason ?: @"?"]];
 					continue;
 				}
 				[documents setObject:document forKey:screen.identifier];
@@ -467,11 +450,11 @@ ORMFlowGivable(ORMQuery *form)
 	NSMutableString *out = [NSMutableString stringWithFormat:@"Flow %@ (%@)\n", _name ?: @"?", _modelPath ?: @"no model"];
 	NSString *(^named)(ORMFlowScreen *) = ^NSString *(ORMFlowScreen *screen) {
 		NSString *kind = screen.formId != nil ? @"form" : screen.queryId != nil ? @"list" : @"placeholder";
-		return [NSString stringWithFormat:@"%@ (%@)", ORMFlowScreenName(screen), kind];
+		return [NSString stringWithFormat:@"%@ (%@)", [screen displayName], kind];
 	};
 	for (ORMFlowEntry *entry in _entries) {
 		ORMFlowScreen *screen = [self screenWithId:entry.screen];
-		[out appendFormat:@"▶ %@: %@\n", entry.name ?: @"?", screen != nil ? ORMFlowScreenName(screen) : entry.screen ?: @"?"];
+		[out appendFormat:@"▶ %@: %@\n", entry.name ?: @"?", screen != nil ? [screen displayName] : entry.screen ?: @"?"];
 	}
 	for (ORMFlowTransition *transition in _transitions) {
 		ORMFlowScreen *from = [self screenWithId:transition.fromScreen];
@@ -499,6 +482,33 @@ ORMFlowGivable(ORMQuery *form)
 		                  [gives count] > 0 ? [@": " stringByAppendingString:[gives componentsJoinedByString:@", "]] : @""];
 	}
 	return out;
+}
+
+@end
+
+@implementation ORMQuery (ORMFlow)
+
+/* The form's given nodes, by id. */
+- (NSDictionary<NSString *, ORMQueryNode *> *)flowInputs
+{
+	NSMutableDictionary *inputs = [NSMutableDictionary dictionary];
+	for (ORMQueryNode *node in [self nodes]) {
+		if (node.isGiven && node.identifier != nil) {
+			[inputs setObject:node forKey:node.identifier];
+		}
+	}
+	return inputs;
+}
+
+/* What a way may give the form: its given nodes, and its anchor (the
+ * object it opens on, one there is: an order to confirm). */
+- (NSDictionary<NSString *, ORMQueryNode *> *)flowGivable
+{
+	NSMutableDictionary *givable = [[self flowInputs] mutableCopy];
+	if (self.root.identifier != nil) {
+		[givable setObject:self.root forKey:self.root.identifier];
+	}
+	return givable;
 }
 
 @end

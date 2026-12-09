@@ -897,7 +897,7 @@
 	XCTAssertEqualObjects([self.undoManager undoActionName], @"Orient Fact Types");
 	XCTAssertEqual(fact.orientation, ORMFactTypeHorizontal);
 	XCTAssertEqualObjects(fact.roleDisplayOrder, (@[ roles[1], roles[0] ]), @"City's box on the left");
-	XCTAssertTrue([ORMSVGOfDiagram(diagram, NO) containsString:@"◀ lives in"]);
+	XCTAssertTrue([[diagram SVGDark:NO] containsString:@"◀ lives in"]);
 	XCTAssertEqual([editor.diagramEditor orientFactTypes:@[] onDiagram:diagramId], (NSUInteger)0, @"nothing to do");
 
 	[self move:[diagram shapeForSubject:person] to:NSMakePoint(300, 500) in:editor];
@@ -906,7 +906,7 @@
 	XCTAssertEqual(fact.orientation, ORMFactTypeVerticalRotatedRight);
 	XCTAssertEqualObjects(fact.roleDisplayOrder, (@[ roles[1], roles[0] ]), @"City's box on top");
 	XCTAssertGreaterThan(NSHeight(fact.bounds), NSWidth(fact.bounds));
-	XCTAssertTrue([ORMSVGOfDiagram(diagram, NO) containsString:@"▲ lives in"]);
+	XCTAssertTrue([[diagram SVGDark:NO] containsString:@"▲ lives in"]);
 	ORMShape *reading = nil;
 	for (ORMShape *child in fact.relativeShapes) {
 		if (child.kind == ORMShapeReading) {
@@ -919,7 +919,7 @@
 	[self move:[diagram shapeForSubject:city] to:NSMakePoint(300, 500) in:editor];
 	[editor.diagramEditor orientFactTypes:@[] onDiagram:diagramId];
 	XCTAssertEqualObjects(fact.roleDisplayOrder, (@[ roles[0], roles[1] ]));
-	NSString *svg = ORMSVGOfDiagram(diagram, NO);
+	NSString *svg = [diagram SVGDark:NO];
 	XCTAssertTrue([svg containsString:@">lives in<"], @"read downward, unmarked");
 	[self.undoManager undo];
 	XCTAssertEqualObjects(fact.roleDisplayOrder, (@[ roles[1], roles[0] ]));
@@ -940,6 +940,202 @@
 	XCTAssertTrue([editor.factTypeEditor setReadingText:@"{0} resides in {1}" of:reading.identifier reason:&reason], @"%@", reason);
 	XCTAssertEqualObjects([[[editor.model elementWithId:fact] primaryReading] expandedText], @"Person resides in Country");
 	XCTAssertFalse([editor.factTypeEditor setReadingText:@"" of:reading.identifier reason:&reason], @"the last reading went");
+}
+
+
+/* Undo and redo put back the model's own objects: what was deleted comes
+ * back as the object it was, its links with it, and is gone again. */
+- (void)testUndoPutsBackTheModelsOwnObjects
+{
+	ORMEditor *editor = [self newEditor];
+	NSString *person = [self entity:@"Person" mode:@"id" in:editor];
+	NSString *country = [self entity:@"Country" mode:@"code" in:editor];
+	NSString *fact = [self fact:@[ person, country ] reading:@"{0} was born in {1}" in:editor];
+	ORMFactType *born = [editor.model elementWithId:fact];
+	ORMObjectType *personType = [editor.model elementWithId:person];
+	ORMRole *role = [born.roles firstObject];
+	NSUInteger played = [personType.playedRoles count];
+	[editor.elementEditor deleteElements:@[ fact ]];
+	XCTAssertNil([editor.model elementWithId:fact]);
+	XCTAssertEqual([personType.playedRoles count], played - 1);
+	[self.undoManager undo];
+	XCTAssertEqual([editor.model elementWithId:fact], born);
+	XCTAssertEqual([born.roles firstObject], role);
+	XCTAssertEqual(role.player, personType);
+	XCTAssertEqual([personType.playedRoles count], played);
+	XCTAssertTrue([personType.playedRoles indexOfObjectIdenticalTo:role] != NSNotFound);
+	[self.undoManager redo];
+	XCTAssertNil([editor.model elementWithId:fact]);
+	XCTAssertEqual([personType.playedRoles count], played - 1);
+	[self.undoManager undo];
+	XCTAssertEqual([editor.model elementWithId:fact], born);
+}
+
+
+/* The document with each id made in the session ("_written.7") as the
+ * number of its first mention ("#3"). */
+static NSString *
+ORMWithIdsInOrder(NSData *data)
+{
+	NSString *text = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
+	NSMutableDictionary *numbers = [NSMutableDictionary dictionary];
+	NSMutableString *out = [NSMutableString string];
+	NSScanner *scanner = [NSScanner scannerWithString:text];
+	[scanner setCharactersToBeSkipped:nil];
+	NSCharacterSet *digits = [NSCharacterSet decimalDigitCharacterSet];
+	while (![scanner isAtEnd]) {
+		NSString *before = nil;
+		if ([scanner scanUpToString:@"_written." intoString:&before]) {
+			[out appendString:before];
+		}
+		NSString *number = nil;
+		if ([scanner scanString:@"_written." intoString:NULL] && [scanner scanCharactersFromSet:digits intoString:&number]) {
+			NSNumber *order = [numbers objectForKey:number];
+			if (order == nil) {
+				order = @([numbers count]);
+				[numbers setObject:order forKey:number];
+			}
+			[out appendFormat:@"#%@", order];
+		}
+	}
+	return out;
+}
+
+/* A session of changes, undos and redos, the document written after each
+ * step (as the checks write it) or once, at the end. */
+- (NSString *)sessionWrittenEachStep:(BOOL)eachStep
+{
+	BOOL checks = [ORMEditor checksAgreement];
+	[ORMEditor setChecksAgreement:eachStep];
+	ORMBeginIds(@"written");
+	ORMEditor *editor = [self newEditor];
+	NSString *person = [self entity:@"Person" mode:@"id" in:editor];
+	NSString *country = [self entity:@"Country" mode:@"code" in:editor];
+	NSString *born = [self fact:@[ person, country ] reading:@"{0} was born in {1}" in:editor];
+	NSString *lives = [self fact:@[ person, country ] reading:@"{0} lives in {1}" in:editor];
+	ORMRole *role = [[[editor.model elementWithId:born] roles] firstObject];
+	XCTAssertTrue([editor.constraintEditor setMandatory:YES role:role.identifier reason:NULL]);
+	XCTAssertTrue([editor.elementEditor rename:person to:@"Resident" reason:NULL]);
+	[editor.elementEditor deleteElements:@[ born ]];
+	[self.undoManager undo];
+	[self.undoManager redo];
+	[self.undoManager undo];
+	[editor.elementEditor deleteElements:@[ lives, country ]];
+	[self.undoManager undo];
+	XCTAssertTrue([editor.objectTypeEditor setValueConstraint:@"{1..9}" of:[[editor.model objectTypeNamed:@"Resident_id"] identifier]
+	                                                   reason:NULL]);
+	NSData *data = [editor dataForSaving];
+	ORMEndIds();
+	[ORMEditor setChecksAgreement:checks];
+	return ORMWithIdsInOrder(data);
+}
+
+/* Writing waits for the document to be asked for: what it then says does
+ * not depend on when that is. */
+- (void)testWhatIsWrittenDoesNotDependOnWhen
+{
+	NSString *atTheEnd = [self sessionWrittenEachStep:NO];
+	XCTAssertTrue([atTheEnd rangeOfString:@"lives in"].location != NSNotFound);
+	XCTAssertTrue([atTheEnd rangeOfString:@"was born in"].location != NSNotFound);
+	XCTAssertTrue([atTheEnd rangeOfString:@"MinValue=\"1\" MaxValue=\"9\""].location != NSNotFound);
+	XCTAssertEqualObjects(atTheEnd, [self sessionWrittenEachStep:YES]);
+}
+
+/* What a rename's step, its undo and its redo cost on a large model (ActiveFacts'
+ * Metamodel, 1.6 MB; ORMKIT_TIMED_MODEL names another .orm), the
+ * test-time checks off: what the step touches, not the model's size. */
+- (ORMEditor *)timedEditor
+{
+	NSString *path = [[[NSProcessInfo processInfo] environment] objectForKey:@"ORMKIT_TIMED_MODEL"]
+		?: [self fixturePath:@"ActiveFacts/Metamodel.orm"];
+	NSXMLDocument *document = ORMParseDocument([NSData dataWithContentsOfFile:path], NULL);
+	XCTAssertNotNil(document, @"%@", path);
+	return [self newEditorWithDocument:document];
+}
+
+- (ORMObjectType *)timedTypeOf:(ORMEditor *)editor
+{
+	ORMObjectType *timed = nil;
+	for (ORMObjectType *type in editor.model.objectTypes) {
+		timed = [type.playedRoles count] > [timed.playedRoles count] ? type : timed;
+	}
+	return timed;
+}
+
+/* The step timed, each time between before and after: XCTest's measuring
+ * on macOS; on GNUstep, whose tools-xctest has none, ten times, the
+ * average logged. */
+- (void)time:(NSString *)what before:(void (^)(void))before step:(void (^)(void))step after:(void (^)(void))after
+{
+	ORMEditor.checksAgreement = NO;
+#if defined(__APPLE__)
+	(void)what;
+	[self measureMetrics:@[ XCTPerformanceMetric_WallClockTime ] automaticallyStartMeasuring:NO forBlock:^{
+		before();
+		[self startMeasuring];
+		step();
+		[self stopMeasuring];
+		after();
+	}];
+#else
+	NSTimeInterval total = 0;
+	for (NSUInteger run = 0; run < 10; run++) {
+		before();
+		NSTimeInterval started = [NSDate timeIntervalSinceReferenceDate];
+		step();
+		total += [NSDate timeIntervalSinceReferenceDate] - started;
+		after();
+	}
+	NSLog(@"%@: %.3f ms", what, total * 100);
+#endif
+	ORMEditor.checksAgreement = YES;
+}
+
+- (void)testARenameCostsWhatItTouches
+{
+	ORMEditor *editor = [self timedEditor];
+	ORMObjectType *type = [self timedTypeOf:editor];
+	NSString *name = type.name;
+	NSString *renamed = [name stringByAppendingString:@"Renamed"];
+	[self time:@"Rename" before:^{
+	} step:^{
+		[editor.elementEditor rename:type.identifier to:renamed reason:NULL];
+	} after:^{
+		[self.undoManager undo];
+	}];
+	XCTAssertEqualObjects(type.name, name);
+}
+
+- (void)testItsUndoCostsWhatItTouches
+{
+	ORMEditor *editor = [self timedEditor];
+	ORMObjectType *type = [self timedTypeOf:editor];
+	NSString *name = type.name;
+	NSString *renamed = [name stringByAppendingString:@"Renamed"];
+	[self time:@"Undo" before:^{
+		[editor.elementEditor rename:type.identifier to:renamed reason:NULL];
+	} step:^{
+		[self.undoManager undo];
+	} after:^{
+	}];
+	XCTAssertEqualObjects(type.name, name);
+}
+
+- (void)testItsRedoCostsWhatItTouches
+{
+	ORMEditor *editor = [self timedEditor];
+	ORMObjectType *type = [self timedTypeOf:editor];
+	NSString *name = type.name;
+	NSString *renamed = [name stringByAppendingString:@"Renamed"];
+	[self time:@"Redo" before:^{
+		[editor.elementEditor rename:type.identifier to:renamed reason:NULL];
+		[self.undoManager undo];
+	} step:^{
+		[self.undoManager redo];
+	} after:^{
+		[self.undoManager undo];
+	}];
+	XCTAssertEqualObjects(type.name, name);
 }
 
 @end

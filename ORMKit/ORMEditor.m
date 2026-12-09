@@ -4,6 +4,17 @@
 #import "ORMNormaWriter.h"
 #import "ORMQuery.h"
 #import "ORMVerbalizer.h"
+#import <objc/runtime.h>
+
+@interface ORMModel (ORMEditor)
+/* An older NORMA wrote no ExpandedData: a file with readings and none
+ * gets none. */
+- (BOOL)keepsExpandedData;
+
+/* An older NORMA wrote no implied mandatory constraints: a file that
+ * needs some and has none stays as it is. */
+- (BOOL)keepsImpliedMandatories;
+@end
 
 /* NORMA's role box: 0.16 by 0.11 inches, with 0.032 a side around them
  * inside a fact type shape. */
@@ -28,6 +39,8 @@ ORMDefaultFactTypeSize(NSUInteger roles)
 
 static BOOL ORMChecksAgreement;
 
+NSString *const ORMEditorDidChangeNotification = @"ORMEditorDidChangeNotification";
+
 @implementation ORMEditor
 {
 	NSUndoManager *_undoManager;
@@ -35,6 +48,8 @@ static BOOL ORMChecksAgreement;
 	 * takes the snapshot. */
 	NSUInteger _depth;
 	BOOL _hasChanges;
+	NSUInteger _version;
+	NSUInteger _lastVersion;
 	/* In tests, the check that the writer kept up NORMA's data. */
 	ORMNormalizer *_normalizer;
 	BOOL _writesExpandedData;
@@ -45,12 +60,12 @@ static BOOL ORMChecksAgreement;
 	ORMDiagramEditor *_diagramEditor;
 	ORMElementEditor *_elementEditor;
 	ORMPopulationEditor *_populationEditor;
-	/* A refused step of a group put back what it did: the model is read
-	 * again when it is next asked for. */
-	BOOL _stale;
 	/* What a model change changed, to be written, and took away. */
 	NSMutableArray<ORMElement *> *_wrote;
 	NSMutableArray<ORMElement *> *_deleted;
+	/* What the step being made changed and took away: written again when
+	 * it is undone or done again. */
+	NSMutableArray<ORMElement *> *_stepWritten;
 }
 
 #pragma mark Documents
@@ -92,8 +107,9 @@ static BOOL ORMChecksAgreement;
 		_document = document;
 		_undoManager = undoManager;
 		_model = [ORMModel modelOfDocument:document reason:NULL];
-		_writesExpandedData = ORMWritesExpandedData(_model);
-		_writesImpliedMandatories = ORMWritesImpliedMandatories(_model);
+		_writesExpandedData = [_model keepsExpandedData];
+		_writesImpliedMandatories = [_model keepsImpliedMandatories];
+		_model.writesExpandedData = _writesExpandedData;
 		_normalizer = [[ORMNormalizer alloc] initWithEditor:self];
 	}
 	return self;
@@ -154,37 +170,6 @@ static BOOL ORMChecksAgreement;
 @synthesize writesExpandedData = _writesExpandedData;
 @synthesize writesImpliedMandatories = _writesImpliedMandatories;
 
-/* An older NORMA wrote no ExpandedData: a file with readings and none
- * gets none. */
-static BOOL
-ORMWritesExpandedData(ORMModel *model)
-{
-	if (model.readingsHaveExpandedData) {
-		return YES;
-	}
-	for (ORMFactType *fact in model.factTypes) {
-		for (ORMReadingOrder *order in fact.readingOrders) {
-			if ([order.readings count] > 0) {
-				return NO;
-			}
-		}
-	}
-	return YES;
-}
-
-/* An older NORMA wrote no implied mandatory constraints: a file that
- * needs some and has none stays as it is. */
-static BOOL
-ORMWritesImpliedMandatories(ORMModel *model)
-{
-	for (ORMConstraint *constraint in model.constraints) {
-		if (constraint.kind == ORMMandatoryConstraint && constraint.isImplied && constraint.impliedByObjectTypeId != nil) {
-			return YES;
-		}
-	}
-	return [ORMImpliedMandatoryRoles(model) count] == 0;
-}
-
 + (BOOL)checksAgreement
 {
 	return ORMChecksAgreement;
@@ -201,8 +186,8 @@ ORMWritesImpliedMandatories(ORMModel *model)
 		return;
 	}
 	@autoreleasepool {
-		ORMModel *fresh = [ORMModel modelOfDocument:_document reason:NULL];
-		NSString *difference = ORMModelDisagreement(_model, fresh);
+		ORMModel *fresh = [ORMModel modelOfDocument:self.document reason:NULL];
+		NSString *difference = [_model disagreementWith:fresh];
 		if (difference != nil) {
 			[NSException raise:NSInternalInconsistencyException
 			            format:@"The model and the document disagree: %@", difference];
@@ -234,7 +219,7 @@ ORMFirstDifference(NSData *one, NSData *other)
 		return;
 	}
 	@autoreleasepool {
-		NSData *written = ORMDataOfDocument(_document);
+		NSData *written = ORMDataOfDocument(self.document);
 		[_normalizer rememberUnaryReadings];
 		[_normalizer normalize];
 		NSData *normalized = ORMDataOfDocument(_document);
@@ -250,28 +235,85 @@ ORMFirstDifference(NSData *one, NSData *other)
 	return _hasChanges;
 }
 
-/* The same model, read again from the document: what holds one of its
- * elements across a change holds it still. */
-- (void)reread
+- (NSUInteger)version
 {
-	if (_model != nil && ORMModelElementOfDocument(_document) != nil) {
-		[_model readDocumentAgain:_document];
-	} else {
-		_model = [ORMModel modelOfDocument:_document reason:NULL];
-	}
-	_stale = NO;
+	return _version;
 }
 
 @synthesize model = _model;
+@synthesize document = _document;
+
+- (NSXMLDocument *)document
+{
+	return _model != nil ? [_model writtenDocument] : _document;
+}
 
 - (ORMModel *)model
 {
-	if (_stale) {
-		@autoreleasepool {
-			[self reread];
-		}
+	if (_model == nil) {
+		_model = [ORMModel modelOfDocument:_document reason:NULL];
 	}
 	return _model;
+}
+
+/* In tests: each element of the model as it is before a change, to find
+ * one the change alters without saying so first. */
+- (NSMapTable *)elementStates
+{
+	if (!ORMChecksAgreement) {
+		return nil;
+	}
+	NSMapTable *states = [NSMapTable mapTableWithKeyOptions:NSPointerFunctionsStrongMemory | NSPointerFunctionsObjectPointerPersonality
+	                                           valueOptions:NSPointerFunctionsStrongMemory];
+	for (ORMElement *element in [_model allElements]) {
+		[states setObject:[element snapshot] forKey:element];
+	}
+	return states;
+}
+
+/* The instance variables in which two elements of a class differ. */
+static NSString *
+ORMDifferingIvars(ORMElement *one, ORMElement *other)
+{
+	NSMutableArray *names = [NSMutableArray array];
+	for (Class c = [one class]; c != [NSObject class]; c = class_getSuperclass(c)) {
+		unsigned int count = 0;
+		Ivar *ivars = class_copyIvarList(c, &count);
+		for (unsigned int i = 0; i < count; i++) {
+			const char *type = ivar_getTypeEncoding(ivars[i]);
+			BOOL same;
+			if (type[0] == '@') {
+				same = ORMSameState(object_getIvar(one, ivars[i]), object_getIvar(other, ivars[i]));
+			} else {
+				NSUInteger size = 0;
+				NSGetSizeAndAlignment(type, &size, NULL);
+				same = memcmp((const char *)(__bridge void *)one + ivar_getOffset(ivars[i]),
+				              (const char *)(__bridge void *)other + ivar_getOffset(ivars[i]), size) == 0;
+			}
+			if (!same) {
+				[names addObject:[NSString stringWithUTF8String:ivar_getName(ivars[i])]];
+			}
+		}
+		free(ivars);
+	}
+	return [names componentsJoinedByString:@", "];
+}
+
+/* In tests: an element the change altered and the journal did not record,
+ * or recorded only once it had changed, is one changed without
+ * -willChange: first, which undo would miss. */
+- (void)checkRecorded:(NSMapTable *)states in:(ORMModelJournal *)journal
+{
+	for (ORMElement *element in states) {
+		ORMElement *before = [states objectForKey:element];
+		ORMElement *recorded = [journal snapshotOf:element];
+		ORMElement *kept = recorded ?: element;
+		if (![kept hasStateOf:before]) {
+			[NSException raise:NSInternalInconsistencyException
+			            format:@"%@ %@ (%@) changed with no -willChange: first: %@", [element class], element.identifier,
+			                   element.name, ORMDifferingIvars(kept, before)];
+		}
+	}
 }
 
 /* A change, or a group of them; undone in one step. With rollback, a
@@ -279,24 +321,19 @@ ORMFirstDifference(NSData *one, NSData *other)
  * step to undo. */
 - (BOOL)apply:(NSString *)name rollback:(BOOL)rollback with:(BOOL (^)(void))change
 {
+	ORMModel *model = self.model;
 	if (_depth > 0) {
 		/* A step that may be refused keeps its own journal, inside the
-		 * change's: refused, it puts back its part, and the model is read
-		 * again from that when next asked for. */
-		ORMXMLJournal *inner = rollback ? [[ORMXMLJournal alloc] initWithDocument:_document] : nil;
-		if (inner != nil) {
-			ORMOpenJournal(inner);
-		}
+		 * change's: refused, it puts back its part. */
+		ORMModelJournal *inner = rollback ? [[ORMModelJournal alloc] initWithModel:model] : nil;
+		[inner open];
 		BOOL done;
 		@autoreleasepool {
 			done = change();
 		}
-		if (inner != nil) {
-			ORMCloseJournal(inner);
-		}
-		if (!done && inner != nil) {
+		[inner close];
+		if (!done && rollback) {
 			[inner restore];
-			_stale = YES;
 		}
 		return done;
 	}
@@ -304,30 +341,34 @@ ORMFirstDifference(NSData *one, NSData *other)
 		[_normalizer rememberUnaryReadings];
 	}
 	/* Undo puts back the elements the change touched, each as it was. */
-	ORMXMLJournal *journal = [[ORMXMLJournal alloc] initWithDocument:_document];
-	ORMOpenJournal(journal);
-	NSData *was = ORMChecksAgreement ? ORMDataOfDocument(_document) : nil;
+	ORMModelJournal *journal = [[ORMModelJournal alloc] initWithModel:model];
+	NSMapTable *states = [self elementStates];
+	[journal open];
+	NSData *was = ORMChecksAgreement ? ORMDataOfDocument(self.document) : nil;
 	BOOL hadChanges = _hasChanges;
+	_stepWritten = [NSMutableArray array];
 	_depth++;
 	BOOL done = change();
 	if (!done && rollback) {
-		ORMCloseJournal(journal);
+		[journal close];
 		_depth--;
 		[journal restore];
+		_stepWritten = nil;
 		_hasChanges = hadChanges;
-		[self reread];
+		[self checkRecorded:states in:journal];
+		[self checkAgreement];
 		return NO;
-	}
-	if (_stale) {
-		[self reread];
 	}
 	/* A derivation rule's words come from its query. */
 	[self keepDerivationWords];
 	[self checkNormalized];
-	ORMCloseJournal(journal);
+	[journal close];
 	_depth--;
-	/* What changed nothing in the document (text applied that the model
-	 * says already) is no step, and leaves the document as read. */
+	NSArray *written = _stepWritten;
+	_stepWritten = nil;
+	[self checkRecorded:states in:journal];
+	/* What changed nothing (text applied that the model says already) is
+	 * no step. */
 	if ([journal isEmpty]) {
 		[self checkAgreement];
 		return done;
@@ -339,16 +380,18 @@ ORMFirstDifference(NSData *one, NSData *other)
 		[_undoManager beginUndoGrouping];
 	}
 	[_undoManager registerUndoWithTarget:self selector:@selector(restoreJournal:)
-	                              object:@[ journal, @(hadChanges), was ?: (id)[NSNull null] ]];
+	                              object:@[ journal, written, @(hadChanges), was ?: (id)[NSNull null], @(_version) ]];
 	[_undoManager setActionName:name];
 	if (grouping) {
 		[_undoManager endUndoGrouping];
 	}
 	_hasChanges = YES;
+	_version = ++_lastVersion;
 	[self checkAgreement];
 	if (self.changed != nil) {
 		self.changed();
 	}
+	[[NSNotificationCenter defaultCenter] postNotificationName:ORMEditorDidChangeNotification object:self];
 	return done;
 }
 
@@ -361,7 +404,7 @@ ORMFirstDifference(NSData *one, NSData *other)
 }
 
 /* A change to the model's elements, and what follows from it: NORMA's
- * rules kept, the model derived, what changed written. */
+ * rules kept, the model derived, what changed to be written. */
 - (void)changeModel:(void (^)(void))change
 {
 	/* The model as the steps before left it. */
@@ -390,7 +433,11 @@ ORMFirstDifference(NSData *one, NSData *other)
 	}
 	[self.constraintEditor keepImpliedMandatoriesOf:[self objectTypesTouched]];
 	for (ORMFactType *fact in [self factTypesTouched]) {
-		fact.lastUnaryReading = [fact unaryReading];
+		NSString *reading = [fact unaryReading];
+		if (!ORMSameState(fact.lastUnaryReading, reading)) {
+			[self willChange:fact];
+			fact.lastUnaryReading = reading;
+		}
 	}
 	/* What the sample population comes to: each fact's instances. */
 	BOOL populated = [model hasPopulation];
@@ -401,37 +448,11 @@ ORMFirstDifference(NSData *one, NSData *other)
 	if (populated) {
 		[model derivePopulations];
 	}
-	ORMNormaWriter *writer = [[ORMNormaWriter alloc] initWithModel:model];
-	writer.gone = [NSSet setWithArray:[_deleted valueForKey:@"identifier"]];
-	writer.writesExpandedData = _writesExpandedData;
-	for (ORMElement *element in _wrote) {
-		if ([_deleted indexOfObjectIdenticalTo:element] == NSNotFound) {
-			[writer writeElement:element];
-		}
+	/* Written when the document is asked for. */
+	for (ORMElement *element in [_wrote arrayByAddingObjectsFromArray:_deleted]) {
+		[model needsWriting:element];
+		[_stepWritten addObject:element];
 	}
-	for (ORMElement *element in [self affectedBy:[_wrote arrayByAddingObjectsFromArray:_deleted]]) {
-		if ([_deleted indexOfObjectIdenticalTo:element] == NSNotFound) {
-			[writer writeNormaDataOf:element];
-		}
-	}
-	for (ORMElement *element in _deleted) {
-		/* With the container it leaves empty (a population's Instances,
-		 * RoleInstances; the queries, the Core Data mappings): NORMA writes
-		 * none empty. */
-		NSXMLElement *container = (NSXMLElement *)[element.element parent];
-		ORMDetach(element.element);
-		if ([container isKindOfClass:[NSXMLElement class]]
-		    && [@[ @"Instances", @"RoleInstances", @"Queries", @"CoreDataMappings" ] containsObject:[container localName] ?: @""]) {
-			BOOL empty = YES;
-			for (NSXMLNode *child in [container children]) {
-				empty = empty && [child kind] != NSXMLElementKind;
-			}
-			if (empty) {
-				ORMDetach(container);
-			}
-		}
-	}
-	[writer writeReferenceModes];
 	_wrote = nil;
 	_deleted = nil;
 	model.removedIds = nil;
@@ -554,10 +575,16 @@ ORMInListOrder(NSArray *elements, NSArray *list)
 	}
 	[self changeModel:^{
 		for (NSArray *change in changes) {
+			[self willChange:[change objectAtIndex:1]];
 			[(ORMDerivationRule *)[change objectAtIndex:1] setInformalText:[change lastObject]];
 			[self wrote:[change firstObject]];
 		}
 	}];
+}
+
+- (void)willChange:(ORMElement *)element
+{
+	[_model willChange:element];
 }
 
 - (void)wrote:(ORMElement *)element
@@ -565,82 +592,6 @@ ORMInListOrder(NSArray *elements, NSArray *list)
 	if (element != nil && [_wrote indexOfObjectIdenticalTo:element] == NSNotFound) {
 		[_wrote addObject:element];
 	}
-}
-
-/* The object types, fact types and constraints whose NORMA data a change
- * to the elements may change: an object type's fact types and identifier,
- * a fact type's players and internal constraints, a constraint's fact
- * types and what it identifies, an element's owner. */
-- (NSArray<ORMElement *> *)affectedBy:(NSArray<ORMElement *> *)touched
-{
-	NSMutableArray *affected = [NSMutableArray array];
-	NSMutableSet *seen = [NSMutableSet set];
-	NSMutableArray *pending = [NSMutableArray array];
-	for (ORMElement *element in touched) {
-		if ([element isKindOfClass:[ORMRole class]]) {
-			[pending addObject:[(ORMRole *)element factType] ?: (id)[NSNull null]];
-			[pending addObject:[(ORMRole *)element player] ?: (id)[NSNull null]];
-		} else if ([element isKindOfClass:[ORMReading class]]) {
-			[pending addObject:[[(ORMReading *)element readingOrder] factType] ?: (id)[NSNull null]];
-		} else if ([element isKindOfClass:[ORMReadingOrder class]]) {
-			[pending addObject:[(ORMReadingOrder *)element factType] ?: (id)[NSNull null]];
-		} else if ([element isKindOfClass:[ORMRoleSequence class]]) {
-			for (ORMRole *role in [(ORMRoleSequence *)element roles]) {
-				[pending addObject:role.factType ?: (id)[NSNull null]];
-			}
-		}
-		[pending addObject:element];
-	}
-	for (id element in pending) {
-		if (element == [NSNull null] || [seen containsObject:[NSValue valueWithNonretainedObject:element]]) {
-			continue;
-		}
-		BOOL own = [element isKindOfClass:[ORMObjectType class]] || [element isKindOfClass:[ORMFactType class]]
-			|| [element isKindOfClass:[ORMConstraint class]];
-		if (!own) {
-			continue;
-		}
-		[seen addObject:[NSValue valueWithNonretainedObject:element]];
-		[affected addObject:element];
-	}
-	/* One step out from each: what it names, and what names it. */
-	NSArray *first = [affected copy];
-	for (ORMElement *element in first) {
-		NSMutableArray *related = [NSMutableArray array];
-		if ([element isKindOfClass:[ORMObjectType class]]) {
-			ORMObjectType *type = (ORMObjectType *)element;
-			for (ORMRole *role in type.playedRoles) {
-				[related addObject:role.factType ?: (id)[NSNull null]];
-			}
-			[related addObject:type.preferredIdentifier ?: (id)[NSNull null]];
-			[related addObject:type.nestedFactType ?: (id)[NSNull null]];
-		} else if ([element isKindOfClass:[ORMFactType class]]) {
-			ORMFactType *fact = (ORMFactType *)element;
-			for (ORMRole *role in fact.roles) {
-				[related addObject:role.player ?: (id)[NSNull null]];
-			}
-			[related addObjectsFromArray:fact.internalConstraints ?: @[]];
-			[related addObject:fact.objectifyingType ?: (id)[NSNull null]];
-			/* A link fact type's role reckons with the role it stands for. */
-			[related addObjectsFromArray:fact.linkFactTypes ?: @[]];
-		} else if ([element isKindOfClass:[ORMConstraint class]]) {
-			ORMConstraint *constraint = (ORMConstraint *)element;
-			for (ORMRole *role in [constraint allRoles]) {
-				[related addObject:role.factType ?: (id)[NSNull null]];
-				for (ORMRole *proxy in role.proxies) {
-					[related addObject:proxy.factType ?: (id)[NSNull null]];
-				}
-			}
-			[related addObject:constraint.preferredIdentifierFor ?: (id)[NSNull null]];
-		}
-		for (id other in related) {
-			if (other != [NSNull null] && ![seen containsObject:[NSValue valueWithNonretainedObject:other]]) {
-				[seen addObject:[NSValue valueWithNonretainedObject:other]];
-				[affected addObject:other];
-			}
-		}
-	}
-	return affected;
 }
 
 - (void)deleted:(ORMElement *)element
@@ -664,26 +615,36 @@ ORMInListOrder(NSArray *elements, NSArray *list)
 }
 
 /* Undo and redo alike: the elements the change touched put back, and
- * whether the document had changes; the journal that does it again kept
- * for the other. In tests, the document is then the bytes it was. */
+ * whether the document had changes; what it wrote to be written again;
+ * the journal that does it again kept for the other. In tests, the
+ * document is then the bytes it was. */
 - (void)restoreJournal:(NSArray *)state
 {
-	NSData *now = ORMChecksAgreement ? ORMDataOfDocument(_document) : nil;
-	ORMXMLJournal *again = [[state objectAtIndex:0] restore];
+	NSData *now = ORMChecksAgreement ? ORMDataOfDocument(self.document) : nil;
+	ORMModelJournal *journal = [state objectAtIndex:0];
+	for (ORMElement *element in [journal recordedElements]) {
+		[_model touched:element];
+	}
+	ORMModelJournal *again = [journal restore];
+	NSArray *written = [state objectAtIndex:1];
+	for (ORMElement *element in written) {
+		[_model needsWriting:element];
+	}
 	[_undoManager registerUndoWithTarget:self selector:@selector(restoreJournal:)
-	                              object:@[ again, @(_hasChanges), now ?: (id)[NSNull null] ]];
-	_hasChanges = [[state objectAtIndex:1] boolValue];
-	id expected = [state objectAtIndex:2];
-	if (ORMChecksAgreement && expected != [NSNull null] && ![ORMDataOfDocument(_document) isEqualToData:expected]) {
+	                              object:@[ again, written, @(_hasChanges), now ?: (id)[NSNull null], @(_version) ]];
+	_hasChanges = [[state objectAtIndex:2] boolValue];
+	_version = [[state objectAtIndex:4] unsignedIntegerValue];
+	id expected = [state objectAtIndex:3];
+	if (ORMChecksAgreement && expected != [NSNull null] && ![ORMDataOfDocument(self.document) isEqualToData:expected]) {
 		[NSException raise:NSInternalInconsistencyException
 		            format:@"Undone or done again, the document is not what it was: %@",
-		                   ORMFirstDifference(expected, ORMDataOfDocument(_document))];
+		                   ORMFirstDifference(expected, ORMDataOfDocument(self.document))];
 	}
-	[self reread];
 	[self checkAgreement];
 	if (self.changed != nil) {
 		self.changed();
 	}
+	[[NSNotificationCenter defaultCenter] postNotificationName:ORMEditorDidChangeNotification object:self];
 }
 
 #pragma mark Saving
@@ -691,9 +652,9 @@ ORMInListOrder(NSArray *elements, NSArray *list)
 - (NSXMLDocument *)documentForSaving
 {
 	if (!_hasChanges) {
-		return _document;
+		return self.document;
 	}
-	NSXMLDocument *copy = ORMCopyDocument(_document);
+	NSXMLDocument *copy = ORMCopyDocument(self.document);
 	NSArray *generated = ORMGeneratedNamespaces();
 	NSXMLElement *root = [copy rootElement];
 	for (NSXMLNode *child in [[root children] copy]) {
@@ -786,6 +747,39 @@ ORMInListOrder(NSArray *elements, NSArray *list)
 		return nil;
 	}
 	return roles;
+}
+
+@end
+
+@implementation ORMModel (ORMEditor)
+
+/* An older NORMA wrote no ExpandedData: a file with readings and none
+ * gets none. */
+- (BOOL)keepsExpandedData
+{
+	if (self.readingsHaveExpandedData) {
+		return YES;
+	}
+	for (ORMFactType *fact in self.factTypes) {
+		for (ORMReadingOrder *order in fact.readingOrders) {
+			if ([order.readings count] > 0) {
+				return NO;
+			}
+		}
+	}
+	return YES;
+}
+
+/* An older NORMA wrote no implied mandatory constraints: a file that
+ * needs some and has none stays as it is. */
+- (BOOL)keepsImpliedMandatories
+{
+	for (ORMConstraint *constraint in self.constraints) {
+		if (constraint.kind == ORMMandatoryConstraint && constraint.isImplied && constraint.impliedByObjectTypeId != nil) {
+			return YES;
+		}
+	}
+	return [[self impliedMandatoryRoles] count] == 0;
 }
 
 @end

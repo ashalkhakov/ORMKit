@@ -122,7 +122,7 @@ static const double ORMActualSize = 1.5;
 		for (ORMShape *child in shape.relativeShapes) {
 			NSRect bounds = child.bounds;
 			if (child.kind == ORMShapeReading && [child.subject isKindOfClass:[ORMReadingOrder class]]) {
-				NSSize size = ORMReadingSizeFor(ORMReadingDisplayText(shape, child.subject), diagram);
+				NSSize size = [diagram readingSizeFor:[shape displayTextOfReading:child.subject]];
 				bounds.size = size;
 			}
 			if (NSPointInRect(point, NSInsetRect(bounds, -slop, -slop))) {
@@ -145,7 +145,7 @@ static const double ORMActualSize = 1.5;
 			continue;
 		}
 		for (ORMRole *role in shape.roleDisplayOrder) {
-			NSRect box = ORMRoleBox(shape, role);
+			NSRect box = [shape boxOfRole:role];
 			if (!NSIsEmptyRect(box) && NSPointInRect(point, NSInsetRect(box, -slop, -slop))) {
 				hit.shape = shape;
 				hit.role = role;
@@ -163,9 +163,9 @@ static const double ORMActualSize = 1.5;
 		if (shape.kind != ORMShapeFactType) {
 			continue;
 		}
-		NSRect area = NSInsetRect(ORMRoleStrip(shape), -6, -6);
+		NSRect area = NSInsetRect([shape roleStrip], -6, -6);
 		if (shape.factType.objectifyingType != nil) {
-			area = NSInsetRect(ORMRoleStrip(shape), -12, -9);
+			area = NSInsetRect([shape roleStrip], -12, -9);
 		}
 		if (NSPointInRect(point, area)) {
 			hit.shape = shape;
@@ -181,7 +181,7 @@ static const double ORMActualSize = 1.5;
 {
 	(void)canvas;
 	ORMDiagram *diagram = [self diagram];
-	return diagram != nil ? ORMDrawingBounds(diagram) : NSZeroRect;
+	return diagram != nil ? [diagram drawingBounds] : NSZeroRect;
 }
 
 /* The shapes: a label or a role box's fact type, as -hitAt: finds them. */
@@ -230,7 +230,7 @@ static const double ORMActualSize = 1.5;
 	drawing.selectedRoles = [NSSet setWithArray:_selectedRoles];
 	drawing.pickedSequences = _picked;
 	drawing.hoverElement = _hover;
-	ORMPaintDiagram(diagram, surface, drawing);
+	[diagram paintOn:surface state:drawing];
 	if (state.forPrinting) {
 		return;
 	}
@@ -877,7 +877,7 @@ static const double ORMActualSize = 1.5;
 		return;
 	}
 	[self editTextOfItem:[shape.subject identifier] text:text inRect:NSInsetRect(shape.bounds, -10, 0)
-	                font:ORMDiagramFont([self diagram], NO)];
+	                font:[[self diagram] fontBold:NO]];
 }
 
 - (void)canvas:(DKCanvasView *)canvas didEditTextOfItem:(id)item text:(NSString *)text

@@ -6,6 +6,12 @@
 #import "ORMJoinedObject.h"
 #import <CoreData/CoreData.h>
 
+@interface NSManagedObject (ORMSaveHook)
+/* The object's property set to the value, where it differs. YES when it
+ * was set. */
+- (BOOL)orm_setDerived:(NSString *)key to:(id)value kind:(NSString *)kind;
+@end
+
 /* What the property holds, as a set: nothing, one value, or a to-many's
  * objects. Nothing for an object without it: a way back through a
  * supertype's relationship (a vehicle's records) goes on by a subtype's
@@ -77,27 +83,6 @@ ORMDerivedTuple(NSArray<NSArray *> *rows)
 		}
 	}
 	return [tuples count] == 1 ? [tuples anyObject] : nil;
-}
-
-/* The object's property set to the value, where it differs. YES when it
- * was set. */
-static BOOL
-ORMSetDerived(NSManagedObject *object, NSString *key, id value, NSString *kind)
-{
-	if ([kind isEqualToString:@"objects"]) {
-		if ([ORMRelated(object, key) isEqualToSet:value]) {
-			return NO;
-		}
-		NSRelationshipDescription *relationship = [[[object entity] relationshipsByName] objectForKey:key];
-		[object setValue:relationship.isOrdered ? [NSOrderedSet orderedSetWithSet:value] : value forKey:key];
-		return YES;
-	}
-	id now = [object valueForKey:key];
-	if (now == value || [now isEqual:value]) {
-		return NO;
-	}
-	[object setValue:value forKey:key];
-	return YES;
 }
 
 @implementation ORMSaveHook
@@ -234,7 +219,7 @@ ORMSetDerived(NSManagedObject *object, NSString *key, id value, NSString *kind)
 			}
 			for (NSUInteger i = 0; i < [derivation.targets count]; i++) {
 				id part = tuple != nil ? [tuple objectAtIndex:i] : nil;
-				if (ORMSetDerived(root, [derivation.targets objectAtIndex:i], part == [NSNull null] ? nil : part, @"value")) {
+				if ([root orm_setDerived:[derivation.targets objectAtIndex:i] to:part == [NSNull null] ? nil : part kind:@"value"]) {
 					[changed addObject:root];
 				}
 			}
@@ -245,7 +230,7 @@ ORMSetDerived(NSManagedObject *object, NSString *key, id value, NSString *kind)
 			if ([rows count] == 0 && derivation.partial) {
 				continue;
 			}
-			if (ORMSetDerived(root, derivation.target, @([rows count] > 0), @"value")) {
+			if ([root orm_setDerived:derivation.target to:@([rows count] > 0) kind:@"value"]) {
 				[changed addObject:root];
 			}
 			continue;
@@ -255,7 +240,7 @@ ORMSetDerived(NSManagedObject *object, NSString *key, id value, NSString *kind)
 		if (derivation.partial && (value == nil || ([value isKindOfClass:[NSSet class]] && [value count] == 0))) {
 			continue;
 		}
-		if (ORMSetDerived(root, derivation.target, value, derivation.kind)) {
+		if ([root orm_setDerived:derivation.target to:value kind:derivation.kind]) {
 			[changed addObject:root];
 		}
 	}
@@ -291,6 +276,30 @@ ORMSetDerived(NSManagedObject *object, NSString *key, id value, NSString *kind)
 			}
 		}
 	}
+}
+
+@end
+
+@implementation NSManagedObject (ORMSaveHook)
+
+/* The object's property set to the value, where it differs. YES when it
+ * was set. */
+- (BOOL)orm_setDerived:(NSString *)key to:(id)value kind:(NSString *)kind
+{
+	if ([kind isEqualToString:@"objects"]) {
+		if ([ORMRelated(self, key) isEqualToSet:value]) {
+			return NO;
+		}
+		NSRelationshipDescription *relationship = [[[self entity] relationshipsByName] objectForKey:key];
+		[self setValue:relationship.isOrdered ? [NSOrderedSet orderedSetWithSet:value] : value forKey:key];
+		return YES;
+	}
+	id now = [self valueForKey:key];
+	if (now == value || [now isEqual:value]) {
+		return NO;
+	}
+	[self setValue:value forKey:key];
+	return YES;
 }
 
 @end

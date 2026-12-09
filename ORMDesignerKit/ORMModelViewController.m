@@ -1,5 +1,8 @@
 /* Copyright (c) 2026 the ORMKit contributors. LGPL 2.1. */
 #import "ORMModelViewController.h"
+#if defined(__APPLE__)
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
+#endif
 #import <objc/runtime.h>
 #import "ORMCoreDataController.h"
 #import "ORMQueryController.h"
@@ -934,50 +937,14 @@ ORMPartController(NSString *title, NSView *view)
 	}
 }
 
-/* The roles of the values one to one with the type. */
-static NSArray<ORMRole *> *
-ORMOneToOneValues(ORMObjectType *type)
-{
-	NSMutableArray *values = [NSMutableArray array];
-	for (ORMRole *own in type.playedRoles) {
-		ORMRole *far = [own oppositeRole];
-		if (far != nil && own.factType.kind == ORMFactTypeOrdinary && far.player.kind == ORMValueType && own.isUnique
-		    && far.isUnique) {
-			[values addObject:far];
-		}
-	}
-	return values;
-}
-
 - (NSArray<NSArray *> *)mergesOf:(NSArray<NSString *> *)entityTypeIds
 {
 	ORMModel *model = [self editor].model;
-	ORMObjectType *first = [entityTypeIds count] == 2 ? [model elementWithId:[entityTypeIds firstObject]] : nil;
-	ORMObjectType *second = first != nil ? [model elementWithId:[entityTypeIds lastObject]] : nil;
-	if (![first isKindOfClass:[ORMObjectType class]] || ![second isKindOfClass:[ORMObjectType class]] || !first.isEntity
-	    || !second.isEntity || first == second) {
+	if ([entityTypeIds count] != 2) {
 		return @[];
 	}
-	NSMutableArray *merges = [NSMutableArray array];
-	for (ORMMergeCandidate *candidate in [[[ORMEntityMerger alloc] initWithEditor:[self editor]] candidates]) {
-		NSSet *pair = [NSSet setWithObjects:candidate.kept, candidate.absorbed, nil];
-		if ([pair isEqualToSet:[NSSet setWithObjects:first, second, nil]]) {
-			[merges addObject:@[ candidate.kept, candidate.keptRole, candidate.absorbed, candidate.absorbedRole ]];
-		}
-	}
-	for (ORMRole *kept in ORMOneToOneValues(first)) {
-		for (ORMRole *absorbed in ORMOneToOneValues(second)) {
-			BOOL known = NO;
-			for (NSArray *merge in merges) {
-				known = known || ([merge objectAtIndex:1] == kept && [merge lastObject] == absorbed)
-				        || ([merge objectAtIndex:1] == absorbed && [merge lastObject] == kept);
-			}
-			if (!known && [kept.player.dataType.typeName isEqualToString:absorbed.player.dataType.typeName ?: @""]) {
-				[merges addObject:@[ first, kept, second, absorbed ]];
-			}
-		}
-	}
-	return merges;
+	return [[[ORMEntityMerger alloc] initWithEditor:[self editor]] mergesOf:[model elementWithId:[entityTypeIds firstObject]]
+	                                                                    and:[model elementWithId:[entityTypeIds lastObject]]];
 }
 
 - (IBAction)mergeEntityTypes:(id)sender
@@ -1105,7 +1072,11 @@ ORMOneToOneValues(ORMObjectType *type)
 		return;
 	}
 	NSSavePanel *panel = [NSSavePanel savePanel];
+#if defined(__APPLE__)
+	[panel setAllowedContentTypes:@[ [UTType typeWithFilenameExtension:type] ]];
+#else
 	[panel setAllowedFileTypes:@[ type ]];
+#endif
 	[panel setNameFieldStringValue:[name stringByAppendingPathExtension:type]];
 	if ([panel runModal] == NSModalResponseOK) {
 		NSError *error = nil;
@@ -1233,7 +1204,11 @@ ORMOneToOneValues(ORMObjectType *type)
 {
 	(void)sender;
 	NSOpenPanel *panel = [NSOpenPanel openPanel];
+#if defined(__APPLE__)
+	[panel setAllowedContentTypes:@[ [UTType typeWithFilenameExtension:@"xcdatamodeld"], [UTType typeWithFilenameExtension:@"xcdatamodel"] ]];
+#else
 	[panel setAllowedFileTypes:@[ @"xcdatamodeld", @"xcdatamodel" ]];
+#endif
 	/* A package on a Mac, a directory elsewhere. */
 	[panel setCanChooseDirectories:YES];
 	[panel setCanChooseFiles:YES];

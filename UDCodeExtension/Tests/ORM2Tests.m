@@ -1,10 +1,12 @@
 /* Copyright (c) 2026 the ORMKit contributors. LGPL 2.1. */
 /* UDCode's ORM2 extension against UDCode's own document and text model
- * (its SDK): a model is its document's text, each change one edit of it,
- * the text's undo undoing it; a text that is no model says why. */
+ * (its SDK): a model is its document's own, its undo the model's, its text
+ * written when asked for, text typed in it made the model as one step; a
+ * text that is no model says why. */
 #import <XCTest/XCTest.h>
 #import <UDCodeKit/UDCodeDocument.h>
 #import <UDPieceTable/UDTextModel.h>
+#import "ORM2Document.h"
 #import "ORM2EditorViewController.h"
 #import "ORM2FlowEditorViewController.h"
 #import "ORMFlowWindowController.h"
@@ -26,8 +28,8 @@
 
 - (void)showURL:(NSURL *)url
 {
-	NSString *text = [NSString stringWithContentsOfURL:url encoding:NSUTF8StringEncoding error:NULL];
-	UDCodeDocument *document = [[UDCodeDocument alloc] initWithText:text fileURL:url languageMode:nil];
+	ORM2Document *model = [[ORM2Document alloc] initWithURL:url fileSystemProvider:nil problem:NULL];
+	UDCodeDocument *document = [[UDCodeDocument alloc] initWithCustomDocument:model URL:url fileSystemProvider:nil languageMode:nil];
 	self.shown = [[ORM2EditorViewController alloc] initWithDocument:document workbench:nil];
 	[self.shown view];
 }
@@ -37,6 +39,8 @@
 @implementation ORM2Tests
 {
 	UDCodeDocument *_document;
+	ORM2Document *_model;
+	NSString *_path;
 	ORM2EditorViewController *_tab;
 	NSWindow *_window;
 	NSUInteger _edits;
@@ -51,6 +55,9 @@
 - (void)tearDown
 {
 	[[NSNotificationCenter defaultCenter] removeObserver:self];
+	if (_path != nil) {
+		[[NSFileManager defaultManager] removeItemAtPath:_path error:NULL];
+	}
 	[super tearDown];
 }
 
@@ -73,11 +80,19 @@
 	_edits++;
 }
 
-/* The tab over a document of the text, its view loaded in a window as
- * UDCode's tab would have it. */
+/* The tab over a document of a file of the text, opened as UDCode opens
+ * it (its model, else its text), its view loaded in a window as UDCode's
+ * tab would have it. */
 - (void)openText:(NSString *)text
 {
-	_document = [[UDCodeDocument alloc] initWithText:text fileURL:nil languageMode:nil];
+	_path = [NSTemporaryDirectory() stringByAppendingPathComponent:[[[NSProcessInfo processInfo] globallyUniqueString]
+	                                                                   stringByAppendingPathExtension:@"orm"]];
+	[text writeToFile:_path atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+	NSURL *url = [NSURL fileURLWithPath:_path];
+	_model = (ORM2Document *)[[[ORM2Extension alloc] init] workbench:nil openCustomDocumentAtURL:url fileSystemProvider:nil
+	                                                           error:NULL];
+	_document = _model != nil ? [[UDCodeDocument alloc] initWithCustomDocument:_model URL:url fileSystemProvider:nil languageMode:nil]
+	                          : [[UDCodeDocument alloc] initWithText:text fileURL:url languageMode:nil];
 	_tab = [[ORM2EditorViewController alloc] initWithDocument:_document workbench:nil];
 	_window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 1100, 700)
 	                                      styleMask:NSWindowStyleMaskTitled backing:NSBackingStoreBuffered defer:YES];
@@ -97,66 +112,74 @@
 	XCTAssertNotNil(_tab.modelController);
 	XCTAssertNotNil([_tab.modelController.editor.model objectTypeNamed:@"Product"]);
 	XCTAssertEqualObjects([[_tab.modelController view] superview], [_tab view]);
-	/* Opened, the text is as it was: nothing is written until it changes. */
-	XCTAssertEqualObjects([_document.textModel getValue], text);
-	XCTAssertEqual(_edits, (NSUInteger)0);
+	XCTAssertEqual(_tab.modelController.editor, _model.editor);
+	XCTAssertFalse(_model.isEdited);
+	XCTAssertEqual(_edits, (NSUInteger)0, @"nothing written to the text");
+	/* Its text, unchanged, is the file's. */
+	XCTAssertEqualObjects([_model textOfDocument], text);
 }
 
-- (void)testAChangeIsOneEditOfTheTextAndItsUndoReadsTheModelAgain
+- (void)testAChangeIsAStepOfTheModelsUndo
 {
 	NSString *text = [self fixture:@"StockMate.orm"];
 	[self openText:text];
-	ORMEditor *editor = _tab.modelController.editor;
+	ORMEditor *editor = _model.editor;
 	NSString *diagram = [[editor.model.diagrams firstObject] identifier];
 	NSString *reason = nil;
 	NSString *added = [editor.objectTypeEditor addEntityTypeNamed:@"Courier" referenceMode:@"id" kind:ORMReferenceModePopular
 	                                                    onDiagram:diagram at:NSMakePoint(40, 40) reason:&reason];
 	XCTAssertNotNil(added, @"%@", reason);
-	XCTAssertEqual(_edits, (NSUInteger)1);
-	NSString *changed = [_document.textModel getValue];
+	XCTAssertTrue(_model.isEdited);
+	XCTAssertTrue([_tab validateMenuItem:[[NSMenuItem alloc] initWithTitle:@"" action:@selector(undo:) keyEquivalent:@""]]);
+	NSString *changed = [_model textOfDocument];
 	XCTAssertTrue([changed rangeOfString:@"Name=\"Courier\""].location != NSNotFound);
-	/* What was written is what the editor would save. */
-	XCTAssertEqualObjects(changed, [[NSString alloc] initWithData:[editor dataForSaving] encoding:NSUTF8StringEncoding]);
-	XCTAssertTrue(_document.textModel.undoManager.canUndo);
 
 	[_tab undo:nil];
-	XCTAssertEqualObjects([_document.textModel getValue], text);
-	/* Read again at once (the tab is in a window), the model has no Courier. */
-	[[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.1]];
-	XCTAssertNil([_tab.modelController.editor.model objectTypeNamed:@"Courier"]);
-	XCTAssertNotNil([_tab.modelController.editor.model objectTypeNamed:@"Product"]);
+	XCTAssertEqual(_model.editor, editor, @"the same model, its objects put back, not read again");
+	XCTAssertNil([editor.model objectTypeNamed:@"Courier"]);
+	XCTAssertNotNil([editor.model objectTypeNamed:@"Product"]);
+	XCTAssertFalse(_model.isEdited, @"undone back to as saved");
+	XCTAssertEqualObjects([_model textOfDocument], text);
 
 	[_tab redo:nil];
-	[[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.1]];
-	XCTAssertEqualObjects([_document.textModel getValue], changed);
-	XCTAssertNotNil([_tab.modelController.editor.model objectTypeNamed:@"Courier"]);
+	XCTAssertNotNil([editor.model objectTypeNamed:@"Courier"]);
+	XCTAssertTrue(_model.isEdited);
+	XCTAssertEqualObjects([_model textOfDocument], changed);
+
+	NSError *error = nil;
+	XCTAssertTrue([_model saveCustomDocument:&error], @"%@", error);
+	XCTAssertFalse(_model.isEdited);
+	XCTAssertEqualObjects([NSString stringWithContentsOfFile:_path encoding:NSUTF8StringEncoding error:NULL], changed);
+	[_tab undo:nil];
+	XCTAssertTrue(_model.isEdited, @"undone past the save");
 }
 
-/* The edit is the lines that differ, not the whole text. (The first
- * change of a file NORMA saved also drops what NORMA generates from the
- * model, its relational bridge and error list, which it makes again.) */
-- (void)testTheEditIsTheLinesThatChanged
+/* Text typed in its text tab is made its model: one step, undone back to
+ * the model before; text that is no model is refused, and why. */
+- (void)testTextTypedIsMadeTheModelAsOneStep
 {
 	[self openText:[self fixture:@"StockMate.orm"]];
-	ORMObjectType *product = [_tab.modelController.editor.model objectTypeNamed:@"Product"];
-	XCTAssertTrue([_tab.modelController.editor.elementEditor rename:product.identifier to:@"Item" reason:NULL]);
-	NSString *text = [_document.textModel getValue];
-	__block UDTextModelContentChange *change = nil;
-	id observer = [[NSNotificationCenter defaultCenter] addObserverForName:UDTextModelDidChangeNotification
-	                                                                object:_document.textModel queue:nil
-	                                                            usingBlock:^(NSNotification *note) {
-		change = [[[note userInfo] objectForKey:UDTextModelChangesKey] firstObject];
-	}];
-	ORMEditor *editor = _tab.modelController.editor;
-	NSString *reason = nil;
-	XCTAssertTrue([editor.elementEditor rename:product.identifier to:@"Article" reason:&reason], @"%@", reason);
-	[[NSNotificationCenter defaultCenter] removeObserver:observer];
-	XCTAssertNotNil(change);
-	/* Whole lines, starting at a line's start: a few of them, not the file. */
-	XCTAssertEqual(change.range.startColumn, (NSInteger)1);
-	XCTAssertLessThan(change.rangeLength, (NSInteger)[text length] / 4);
-	XCTAssertTrue([change.text rangeOfString:@"Article"].location != NSNotFound);
-	XCTAssertTrue([[_document.textModel getValue] rangeOfString:@"Name=\"Article\""].location != NSNotFound);
+	ORMEditor *before = _model.editor;
+	NSString *diagram = _tab.modelController.canvas.diagramId;
+	NSString *text = [_model textOfDocument];
+	NSRange name = [text rangeOfString:@"Name=\"Product\""];
+	XCTAssertTrue(name.location != NSNotFound);
+	NSString *typed = [text stringByReplacingCharactersInRange:name withString:@"Name=\"Item\""];
+	NSError *error = nil;
+	XCTAssertTrue([_model applyText:typed error:&error], @"%@", error);
+	XCTAssertNotEqual(_model.editor, before);
+	XCTAssertEqual(_tab.modelController.editor, _model.editor, @"the tab shows it");
+	XCTAssertEqualObjects(_tab.modelController.canvas.diagramId, diagram, @"on the same diagram");
+	XCTAssertNotNil([_model.editor.model objectTypeNamed:@"Item"]);
+	XCTAssertTrue(_model.isEdited);
+	[_model.undoManager undo];
+	XCTAssertEqual(_model.editor, before);
+	XCTAssertEqual(_tab.modelController.editor, before);
+	XCTAssertFalse(_model.isEdited);
+
+	XCTAssertFalse([_model applyText:@"<nothing" error:&error]);
+	XCTAssertTrue([error.localizedDescription hasPrefix:@"This is not an ORM model that can be shown"], @"%@", error);
+	XCTAssertEqual(_model.editor, before);
 }
 
 /* Old with each change applied, last first (their offsets are old's). */
@@ -195,15 +218,9 @@ ORM2Applied(NSString *old, NSArray<ORM2TextChange *> *changes)
 - (void)testATextThatIsNoModelSaysWhy
 {
 	[self openText:@"<not a model/>"];
+	XCTAssertNil(_model, @"opened as text");
 	XCTAssertNil(_tab.modelController);
-	XCTAssertNotNil(_tab.problem);
-	/* Made one as text, it is shown. */
-	UDTextModel *model = _document.textModel;
-	UDRange all = [model validateRange:(UDRange){ 1, 1, NSIntegerMax, NSIntegerMax }];
-	[model applyEdits:@[ [[UDTextModelEdit alloc] initWithRange:all text:[self fixture:@"StockMate.orm"]] ]];
-	[[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.1]];
-	XCTAssertNil(_tab.problem);
-	XCTAssertNotNil(_tab.modelController);
+	XCTAssertTrue([_tab.problem hasPrefix:@"This is not an ORM model that can be shown"], @"%@", _tab.problem);
 }
 
 /* The editor's parts are UDCode's panes': the tab has the diagram and the
@@ -242,6 +259,12 @@ ORM2Applied(NSString *old, NSArray<ORM2TextChange *> *changes)
 {
 	/* A model with an entity type that has no reference scheme: an error. */
 	[self openText:[self fixture:@"StockMate.orm"]];
+	/* Its text shown, as a text tab shows it, where UDCodeKit keeps it
+	 * only then. */
+	SEL showing = NSSelectorFromString(@"beginShowingText");
+	if ([_document respondsToSelector:showing]) {
+		((void (*)(id, SEL))[_document methodForSelector:showing])(_document, showing);
+	}
 	ORMEditor *editor = _tab.modelController.editor;
 	NSString *diagram = [[editor.model.diagrams firstObject] identifier];
 	NSString *added = [editor.objectTypeEditor addEntityTypeNamed:@"Orphan" referenceMode:nil kind:ORMReferenceModeNone

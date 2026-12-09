@@ -22,7 +22,7 @@ Each ORMKit release attaches a package for each platform:
 Install it with **UDCode > Extensions… > Install from Package…**, or from a
 shell with `UDCode --install-extension orm2-<version>-<platform>.udcx`, then
 start UDCode again. A package states which UDCode versions it is for
-(`engines.udcode` in its `package.json`: 0.22.2 and later 0.22 releases), and UDCode refuses one built for
+(`engines.udcode` in its `package.json`: 0.22.6 and later 0.22 releases), and UDCode refuses one built for
 another version or another platform.
 
 ## Using it
@@ -45,23 +45,24 @@ These parts are shown while the ORM tab is in front and go away when
 another tab comes forward. ORMDesigner arranges the same parts in its own
 window.
 
-The model is stored as the document's text, NORMA's XML. Each change you
-make in the editor is written back to that text, so the things UDCode does
-for text files work here too:
+The document is the model itself (a UDCode custom document): the file is
+read once, and the editor changes the model's objects. Its XML is written
+only when it is needed: at saving, or while a tab of its text shows it.
 
-- **Undo** and **Redo** are the document's own. Undoing restores the text
-  and reads the model again, keeping the page, the selection and the
-  inspected element where they still exist.
-- **Saving** and the tab's unsaved dot are the document's.
-- **Source control** shows what changed. Each change touches only the lines
-  that differ. One exception is the first change to a file that NORMA
-  saved: ORMKit drops what NORMA generates from the model (its relational
-  bridge and its list of model errors), and NORMA regenerates both when it
-  opens the file.
-- **View > Open as Text** (UDCode 0.18.1 and later) shows the XML in a
-  normal editor tab, with the XML mode's highlighting, beside the model's.
-  The two tabs are the same document: edits made in the text appear in the
-  model tab the next time it is shown, and the model's in the text.
+- **Undo** and **Redo** are the model's. Undoing puts back the objects a
+  change touched; nothing is read again.
+- **Saving** and the tab's unsaved dot are the model's: the dot shows while
+  the model differs from what was last saved, undo included. Saving writes
+  the XML the way NORMA lays it out, changing only what changed. One
+  exception is the first change to a file that NORMA saved: ORMKit drops
+  what NORMA generates from the model (its relational bridge and its list
+  of model errors), and NORMA regenerates both when it opens the file.
+- **Source control** shows what changed in the saved file.
+- **View > Open as Text** shows the XML in a normal editor tab, with the XML
+  mode's highlighting, beside the model's. The text follows the model while
+  that tab is open. Text typed there becomes the model as one step, which
+  undo takes back; text that is not a model stays as typed, and the file
+  can't be saved, until it is a model again.
 
 A file that is not a model (broken XML, say) opens with a message
 explaining why, and offers to show it as text.
@@ -82,31 +83,37 @@ changed elsewhere is read again. `Samples/Fleet.flow` is one to try.
 `UDCodeExtension/` contains the extension:
 
 - **`ORM2Extension`**, its principal class. It declares the `orm` mode in
-  `LanguageInfo.plist`, which borrows the XML mode's grammar. It provides
-  the editor for documents of that mode and adds ORMDesignerKit's menus
+  `LanguageInfo.plist`, which borrows the XML mode's grammar. It opens an
+  `.orm` file as an `ORM2Document` (`-workbench:openCustomDocumentAtURL:…`),
+  provides the editor for it, and adds ORMDesignerKit's menus
   (`+[ORMModelViewController modelMenuItems]`) to UDCode's Editor menu.
+- **`ORM2Document`**, the model as a `UDCustomDocument`. It holds an
+  `ORMEditor` on its own undo manager, which UDCode uses while the model's
+  tab or its text is in front. It is edited while the editor's `version`
+  differs from the one it had when read or saved. Its text
+  (`-textOfDocument`) is `-[ORMEditor dataForSaving]`. Text applied
+  (`-applyText:error:`) is read into a new editor, which replaces the old
+  one as an undoable step.
 - **`ORM2EditorViewController`**, the tab, loaded from `ORM2Editor.xib`. It
   holds an `ORMModelViewController` in its hosted mode
-  (`-initHostedWithEditor:`), over an `ORMEditor` that has no undo manager
-  of its own, because the text's undo manager is the undo. Hosted, the
+  (`-initHostedWithEditor:`), over the document's editor, and shows the
+  document's next editor, keeping the page, the selection and the inspected
+  element where they still exist. Hosted, the
   editor's view is the tool bar, the Document Outline and the diagram. The
   inspector, the panes under the diagram and the Insert palette become view
   controllers of their own, which the tab hands to UDCode through
   `UDEditorPanes`. The model's issues (`ORMIssueFinder`) become the
   document's diagnostics, placed at the line where their element's id
-  appears.
-  `modelChangeHandler` writes each change as one `applyEdits:` call, which
-  undoes as a single step. When the text changes from outside the editor,
-  the tab reads it again: immediately if the tab is showing, otherwise
-  after a short delay.
+  appears in the text as UDCode has it. They are found again when that text
+  changes.
 - **`ORM2FlowEditorViewController`**, a `.flow` file's tab (the `ormflow`
   mode), loaded from `ORM2FlowEditor.xib`. It reads the flow from the text
   and the model it names from beside the file, and shows
   `ORMFlowWindowController`'s view (`-hostedView`) in the tab, writing each
   change of the flow's editor back as edits of the text.
-- **`ORM2TextDiff`**, a Myers line diff. It produces the runs of lines that
-  differ, each starting and ending on a line boundary, so an edit never
-  splits a CRLF.
+- **`ORM2TextDiff`**, a Myers line diff, for the flow's tab. It produces
+  the runs of lines that differ, each starting and ending on a line
+  boundary, so an edit never splits a CRLF.
 
 It builds against UDCode's SDK, the `udcodekit` archives attached to each
 UDCode release, pinned by `UDCODEKIT_VERSION` in `.github/pins.env`. It
@@ -146,10 +153,12 @@ The tests in `UDCodeExtension/Tests` (`ORM2Tests`, run by `make check` and
 by `make -f Makefile.apple check`) drive the tab through UDCode's own
 document and text model. They check that:
 
-- a model opens without its text changing;
-- a change is one edit of the lines it changed, which undo and redo bring
-  back;
-- a text that is not a model says why, and becomes a model once one is
-  written into it;
+- a model opens as its document, unedited, its text the file's;
+- a change is a step of the model's undo: undone, the same objects are put
+  back, the document is as saved, and its text is the file's;
+- text typed is made the model as one step, and text that is no model is
+  refused with the reason;
+- a text that is not a model opens as text, and its tab says why;
+- the model's issues are the document's diagnostics, at their element's line;
 - the editor and the tab are in the responder chain;
 - the line diff turns one text into the other.

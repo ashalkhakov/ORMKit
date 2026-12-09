@@ -62,4 +62,21 @@
 /* Replaces the sample population with one made up to meet the constraints
  * (ORMPopulationGenerator), as one change. */
 - (IBAction)makeUpPopulation:(id)sender;
+/* What the window's controls send when changed: each puts the control's
+ * value into the query selected, as one change. */
+- (IBAction)kindChanged:(id)sender;
+- (IBAction)modalityChanged:(id)sender;
+- (IBAction)calculationChanged:(id)sender;
+- (IBAction)nameChanged:(id)sender;
+- (IBAction)listChanged:(id)sender;
+- (IBAction)formPartChanged:(id)sender;
+- (IBAction)givenChanged:(id)sender;
+- (IBAction)conditionChanged:(id)sender;
+- (IBAction)labelChanged:(id)sender;
+- (IBAction)sortChanged:(id)sender;
+- (IBAction)alternativesChanged:(id)sender;
+- (IBAction)operatorChanged:(id)sender;
+- (IBAction)countChanged:(id)sender;
+- (IBAction)groupChanged:(id)sender;
+- (IBAction)comparedChanged:(id)sender;
 @end

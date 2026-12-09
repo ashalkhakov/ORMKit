@@ -29,6 +29,19 @@
 @property (nonatomic, copy) NSArray<ORMOutlineToken *> *tokens;
 @end
 
+@interface ORMOutlineLine (ORMOutlineReader)
+/* A value node's line, "Length: Distance = Quantity2 - Quantity1 > 100
+ * (shown, descending)":
+ * whether it is ticked, its name, its type's name (nil where not given),
+ * its expression, and what it says of the value. NO where it is none. */
+- (BOOL)readValueName:(NSString **)name typeName:(NSString **)typeName expression:(NSString **)expression said:(ORMOutlineNode *)said;
+
+- (BOOL)isValueLine;
+
+/* Whether the line is a step's aggregate: "+ count(Language) ...". */
+- (BOOL)isAggregateLine;
+@end
+
 @implementation ORMOutlineLine
 @end
 
@@ -71,9 +84,17 @@ typedef NS_ENUM(NSInteger, ORMOutlineTokenKind) {
 @property (nonatomic) ORMOutlineTokenKind kind;
 @property (nonatomic, copy) NSString *text;
 @property (nonatomic) NSRange range;
+/* "<>", "<=", ">=", "=", "<", ">". */
+- (BOOL)isComparison;
 @end
 
 @implementation ORMOutlineToken
+
+- (BOOL)isComparison
+{
+	return self.kind == ORMOutlineSymbol && [@[ @"<>", @"<=", @">=", @"=", @"<", @">" ] containsObject:self.text];
+}
+
 @end
 
 static BOOL
@@ -95,8 +116,6 @@ ORMAddToken(NSMutableArray *tokens, NSString *text, ORMOutlineTokenKind kind, NS
 	token.text = as ?: [text substringWithRange:token.range];
 	[tokens addObject:token];
 }
-
-static BOOL ORMIsComparison(ORMOutlineToken *token);
 
 /* The text's tokens. A single quote opens a value only where one can
  * start, after a comparison, "(" or ","; elsewhere, and everywhere in a
@@ -121,7 +140,7 @@ ORMOutlineLex(NSString *text, BOOL values)
 			}
 			ORMAddToken(tokens, text, ORMOutlineWord, start, i, nil);
 		} else if (c[i] == '\'' && values
-		           && (ORMIsComparison([tokens lastObject]) || [[[tokens lastObject] text] isEqualToString:@"("]
+		           && ([[tokens lastObject] isComparison] || [[[tokens lastObject] text] isEqualToString:@"("]
 		               || [[[tokens lastObject] text] isEqualToString:@","])) {
 			/* To the closing quote, a doubled one in it; to the end where
 			 * none closes it. */
@@ -172,13 +191,6 @@ ORMSource(NSString *text, NSArray<ORMOutlineToken *> *tokens, NSUInteger from, N
 	}
 	NSUInteger start = [[tokens objectAtIndex:from] range].location;
 	return [text substringWithRange:NSMakeRange(start, NSMaxRange([[tokens objectAtIndex:to - 1] range]) - start)];
-}
-
-/* A comparison token: "<>", "<=", ">=", "=", "<", ">". */
-static BOOL
-ORMIsComparison(ORMOutlineToken *token)
-{
-	return token.kind == ORMOutlineSymbol && [@[ @"<>", @"<=", @">=", @"=", @"<", @">" ] containsObject:token.text];
 }
 
 /* The tokens from the position that touch one another, no space between:
@@ -314,7 +326,7 @@ ORMTakeNode(NSString *text, NSArray<ORMOutlineToken *> *tokens, NSUInteger *at, 
 			node.value = ORMSource(text, tokens, i + 1, close + 1);
 			i = close + 1;
 		}
-	} else if (conditional && ORMIsComparison(next) && i + 1 < n) {
+	} else if (conditional && [next isComparison] && i + 1 < n) {
 		ORMOutlineToken *value = [tokens objectAtIndex:i + 1];
 		NSUInteger end = value.kind == ORMOutlineQuoted ? i + 2 : ORMAdjacentEnd(tokens, i + 1);
 		if (end > i + 1) {
@@ -326,67 +338,6 @@ ORMTakeNode(NSString *text, NSArray<ORMOutlineToken *> *tokens, NSUInteger *at, 
 	ORMTakeMarks(tokens, &i, node);
 	*at = i;
 	return node;
-}
-
-/* A value node's line, "Length: Distance = Quantity2 - Quantity1 > 100
- * (shown, descending)":
- * whether it is ticked, its name, its type's name (nil where not given),
- * its expression, and what it says of the value. NO where it is none. */
-static BOOL
-ORMReadValueLine(ORMOutlineLine *line, NSString **name, NSString **typeName, NSString **expression, ORMOutlineNode *said)
-{
-	NSArray *tokens = line.tokens;
-	NSString *text = line.text;
-	NSUInteger at = 0, n = [tokens count];
-	ORMOutlineToken *first = at < n ? [tokens objectAtIndex:at] : nil;
-	if (first.kind != ORMOutlineWord || [[NSCharacterSet decimalDigitCharacterSet] characterIsMember:[first.text characterAtIndex:0]]) {
-		return NO;
-	}
-	at++;
-	NSUInteger equals = at;
-	if (ORMNext(tokens, &equals, @":")) {
-		NSUInteger typeStart = equals;
-		while (equals < n && ![[[tokens objectAtIndex:equals] text] isEqualToString:@"="]) {
-			equals++;
-		}
-		if (equals == typeStart || equals >= n) {
-			return NO;
-		}
-		*typeName = ORMSource(text, tokens, typeStart, equals);
-	} else {
-		*typeName = nil;
-	}
-	if (!ORMNext(tokens, &equals, @"=") || equals >= n) {
-		return NO;
-	}
-	*name = first.text;
-	if (said == nil) {
-		return YES;
-	}
-	/* The expression, to the first comparison outside parentheses; the
-	 * marks last. */
-	NSUInteger end = ORMTrailingMarks(tokens, said);
-	NSInteger depth = 0;
-	for (NSUInteger i = equals; i < end; i++) {
-		ORMOutlineToken *token = [tokens objectAtIndex:i];
-		depth += [token.text isEqualToString:@"("] ? 1 : [token.text isEqualToString:@")"] ? -1 : 0;
-		if (depth == 0 && ORMIsComparison(token) && i > equals && i + 1 < end) {
-			said.comparison = token.text;
-			said.value = ORMSource(text, tokens, i + 1, end);
-			end = i;
-			break;
-		}
-	}
-	*expression = ORMSource(text, tokens, equals, end);
-	return *expression != nil;
-}
-
-static BOOL
-ORMIsValueLine(ORMOutlineLine *line)
-{
-	NSString *name = nil, *typeName = nil, *expression = nil;
-	return ![[[line.tokens firstObject] text] isEqualToString:@"+"] && ![line.text hasSuffix:@":"]
-		&& ORMReadValueLine(line, &name, &typeName, &expression, nil);
 }
 
 static NSArray<NSString *> *
@@ -417,15 +368,6 @@ ORMTakeAggregate(NSString *text, NSArray<ORMOutlineToken *> *tokens, NSUInteger 
 	*of = ORMSource(text, tokens, i + 2, close);
 	*at = close + 1;
 	return YES;
-}
-
-/* Whether the line is a step's aggregate: "+ count(Language) ...". */
-static BOOL
-ORMIsAggregateLine(ORMOutlineLine *line)
-{
-	NSUInteger at = 0;
-	NSString *function = nil, *of = nil;
-	return ORMNext(line.tokens, &at, @"+") && ORMTakeAggregate(line.text, line.tokens, &at, &function, &of);
 }
 
 /* A reading's parts: its words (each token's text), and its places ({0},
@@ -618,7 +560,7 @@ ORMMatchParts(NSString *text, NSArray<ORMOutlineToken *> *tokens, NSUInteger at,
 {
 	ORMOutlineNode *said = [[ORMOutlineNode alloc] init];
 	NSString *name = nil, *typeName = nil, *expression = nil;
-	if (!ORMReadValueLine(line, &name, &typeName, &expression, said)) {
+	if (![line readValueName:&name typeName:&typeName expression:&expression said:said]) {
 		return [self fail:@"a value is \"Name = expression\"" line:line];
 	}
 	ORMObjectType *type = typeName != nil ? [_editor.model objectTypeNamed:typeName] : nil;
@@ -776,7 +718,7 @@ ORMMatchParts(NSString *text, NSArray<ORMOutlineToken *> *tokens, NSUInteger at,
 	NSMutableArray *aggregates = [NSMutableArray array];
 	while (next < [_lines count] && [[_lines objectAtIndex:next] depth] == line.depth + 1) {
 		ORMOutlineLine *under = [_lines objectAtIndex:next];
-		if (ORMIsAggregateLine(under)) {
+		if ([under isAggregateLine]) {
 			[aggregates addObject:under];
 			next++;
 		} else if ([under.text hasSuffix:@":"] && ![under.text hasPrefix:@"+ "]) {
@@ -786,7 +728,7 @@ ORMMatchParts(NSString *text, NSArray<ORMOutlineToken *> *tokens, NSUInteger at,
 				return NSNotFound;
 			}
 			next++;
-		} else if ([under.text hasPrefix:@"+ "] || ORMIsValueLine(under)) {
+		} else if ([under.text hasPrefix:@"+ "] || [under isValueLine]) {
 			next = [self steps:next from:current];
 			if (next == NSNotFound) {
 				return NSNotFound;
@@ -812,12 +754,12 @@ ORMMatchParts(NSString *text, NSArray<ORMOutlineToken *> *tokens, NSUInteger at,
 	while (index < [_lines count]) {
 		ORMOutlineLine *line = [_lines objectAtIndex:index];
 		/* A value node of the node: made once every step is. */
-		if (line.depth == depth && ORMIsValueLine(line)) {
+		if (line.depth == depth && [line isValueLine]) {
 			[_values addObject:@[ nodeId, line ]];
 			index++;
 			continue;
 		}
-		if (line.depth != depth || ![line.text hasPrefix:@"+ "] || ORMIsAggregateLine(line)) {
+		if (line.depth != depth || ![line.text hasPrefix:@"+ "] || [line isAggregateLine]) {
 			break;
 		}
 		index = [self step:index from:nodeId first:first];
@@ -853,7 +795,7 @@ ORMMatchParts(NSString *text, NSArray<ORMOutlineToken *> *tokens, NSUInteger at,
 	NSString *function = nil, *ofName = nil, *groupName = nil, *comparison = nil;
 	if (ORMNext(tokens, &at, @"+") && ORMTakeAggregate(text, tokens, &at, &function, &ofName) && ORMNext(tokens, &at, @"for")) {
 		for (NSUInteger i = at + 1; i + 1 < [tokens count] && comparison == nil; i++) {
-			if (ORMIsComparison([tokens objectAtIndex:i])) {
+			if ([[tokens objectAtIndex:i] isComparison]) {
 				groupName = ORMSource(text, tokens, at, i);
 				comparison = [[tokens objectAtIndex:i] text];
 				compared = i + 1;
@@ -1153,7 +1095,7 @@ ORMMatchParts(NSString *text, NSArray<ORMOutlineToken *> *tokens, NSUInteger at,
 	NSUInteger next = [_lines indexOfObjectIdenticalTo:rootLine] + 1;
 	if (next < [_lines count]) {
 		ORMOutlineLine *first = [_lines objectAtIndex:next];
-		if (first.depth != 1 || !([first.text hasPrefix:@"+ "] || ORMIsValueLine(first))) {
+		if (first.depth != 1 || !([first.text hasPrefix:@"+ "] || [first isValueLine])) {
 			return [self fail:@"a step from the root is indented once, after \"+\"" line:first];
 		}
 		next = [self steps:next from:root];
@@ -1218,5 +1160,76 @@ ORMMatchParts(NSString *text, NSArray<ORMOutlineToken *> *tokens, NSUInteger at,
 	return YES;
 }
 
+
+@end
+
+@implementation ORMOutlineLine (ORMOutlineReader)
+
+/* A value node's line, "Length: Distance = Quantity2 - Quantity1 > 100
+ * (shown, descending)":
+ * whether it is ticked, its name, its type's name (nil where not given),
+ * its expression, and what it says of the value. NO where it is none. */
+- (BOOL)readValueName:(NSString **)name typeName:(NSString **)typeName expression:(NSString **)expression said:(ORMOutlineNode *)said
+{
+	NSArray *tokens = self.tokens;
+	NSString *text = self.text;
+	NSUInteger at = 0, n = [tokens count];
+	ORMOutlineToken *first = at < n ? [tokens objectAtIndex:at] : nil;
+	if (first.kind != ORMOutlineWord || [[NSCharacterSet decimalDigitCharacterSet] characterIsMember:[first.text characterAtIndex:0]]) {
+		return NO;
+	}
+	at++;
+	NSUInteger equals = at;
+	if (ORMNext(tokens, &equals, @":")) {
+		NSUInteger typeStart = equals;
+		while (equals < n && ![[[tokens objectAtIndex:equals] text] isEqualToString:@"="]) {
+			equals++;
+		}
+		if (equals == typeStart || equals >= n) {
+			return NO;
+		}
+		*typeName = ORMSource(text, tokens, typeStart, equals);
+	} else {
+		*typeName = nil;
+	}
+	if (!ORMNext(tokens, &equals, @"=") || equals >= n) {
+		return NO;
+	}
+	*name = first.text;
+	if (said == nil) {
+		return YES;
+	}
+	/* The expression, to the first comparison outside parentheses; the
+	 * marks last. */
+	NSUInteger end = ORMTrailingMarks(tokens, said);
+	NSInteger depth = 0;
+	for (NSUInteger i = equals; i < end; i++) {
+		ORMOutlineToken *token = [tokens objectAtIndex:i];
+		depth += [token.text isEqualToString:@"("] ? 1 : [token.text isEqualToString:@")"] ? -1 : 0;
+		if (depth == 0 && [token isComparison] && i > equals && i + 1 < end) {
+			said.comparison = token.text;
+			said.value = ORMSource(text, tokens, i + 1, end);
+			end = i;
+			break;
+		}
+	}
+	*expression = ORMSource(text, tokens, equals, end);
+	return *expression != nil;
+}
+
+- (BOOL)isValueLine
+{
+	NSString *name = nil, *typeName = nil, *expression = nil;
+	return ![[[self.tokens firstObject] text] isEqualToString:@"+"] && ![self.text hasSuffix:@":"]
+		&& [self readValueName:&name typeName:&typeName expression:&expression said:nil];
+}
+
+/* Whether the line is a step's aggregate: "+ count(Language) ...". */
+- (BOOL)isAggregateLine
+{
+	NSUInteger at = 0;
+	NSString *function = nil, *of = nil;
+	return ORMNext(self.tokens, &at, @"+") && ORMTakeAggregate(self.text, self.tokens, &at, &function, &of);
+}
 
 @end

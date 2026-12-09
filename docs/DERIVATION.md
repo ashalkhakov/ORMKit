@@ -116,7 +116,7 @@ columns past the step, sorting, not and maybe, OData.
   drives Car (shown)"), side by side cannot say it: the whole query is
   copied for each alternative instead (and once more for the facts
   entered), the step put as that alternative's path in each, and the
-  copies are a union's variants (`ORMExpansionsOf`), their rows together.
+  copies are a union's variants (`-[ORMStoredQuery expansionsIn:notes:depth:kept:]`), their rows together.
 - **Not, maybe, a count** on the step go to the first step of the path.
 - **Partly derived, not stored** ("a vehicle's owner drives it; the
   others are entered"): the facts entered are rows, and the step is

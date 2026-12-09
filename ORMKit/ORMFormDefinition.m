@@ -4,6 +4,13 @@
 #import "ORMQueryPlanner.h"
 #import "ORMQueryExpression.h"
 
+@interface ORMQueryNode (ORMFormDefinition)
+- (BOOL)isMarked;
+
+/* A node entered, shown or given beneath the node, or a unary marked. */
+- (BOOL)isMarkedBeneath;
+@end
+
 @interface ORMFormProblem ()
 @property (nonatomic, readwrite, copy) NSString *rule;
 @property (nonatomic, readwrite, copy) NSString *partId;
@@ -11,11 +18,6 @@
 @end
 
 @implementation ORMFormProblem
-@end
-
-@interface ORMQuery (ORMFormDefinition)
-+ (ORMQuery *)queryOf:(ORMStoredQuery *)stored model:(ORMModel *)model;
-+ (ORMStoredQuery *)expansionOf:(ORMStoredQuery *)stored model:(ORMModel *)model notes:(NSMutableArray<NSString *> *)notes;
 @end
 
 /* What a node's steps are beneath: what the form makes or changes (the
@@ -62,9 +64,7 @@ typedef NS_ENUM(NSInteger, ORMFormRegion) {
 	_form = form;
 	_model = model;
 	_planner = [[ORMQueryPlanner alloc] initWithModel:model mapping:mapping];
-	for (ORMStoredQuery *each in model.storedQueries) {
-		_stored = [each.identifier isEqualToString:form.identifier] ? each : _stored;
-	}
+	_stored = [model storedQueryWithId:form.identifier];
 	_places = [NSMutableDictionary dictionary];
 	_rules = [NSMutableDictionary dictionary];
 	_why = [NSMutableDictionary dictionary];
@@ -119,13 +119,6 @@ typedef NS_ENUM(NSInteger, ORMFormRegion) {
 	return place != nil ? (ORMFormPlace)[place integerValue] : [self placeOfType:node];
 }
 
-static BOOL
-ORMIsMarked(ORMQueryNode *node)
-{
-	return node.formPart != ORMFormPartNone || node.isGiven;
-}
-
-static BOOL ORMMarkedBeneath(ORMQueryNode *node);
 
 /* Something beneath the step or node marked: a node entered, shown or
  * given, a unary marked, or (marked YES) a node a value computes with. */
@@ -144,7 +137,7 @@ static BOOL ORMMarkedBeneath(ORMQueryNode *node);
 
 - (BOOL)marksAt:(ORMQueryNode *)node entered:(BOOL)entered
 {
-	if (entered ? node.formPart == ORMFormPartEntered : (ORMIsMarked(node) || [_operands containsObject:node.identifier])) {
+	if (entered ? node.formPart == ORMFormPartEntered : ([node isMarked] || [_operands containsObject:node.identifier])) {
 		return YES;
 	}
 	for (ORMQueryStep *step in node.steps) {
@@ -254,7 +247,7 @@ static BOOL ORMMarkedBeneath(ORMQueryNode *node);
 	ORMFormPlace place = [step isSubtyping] ? ORMFormPlacePart : [self placeOfType:child];
 	BOOL entity = place == ORMFormPlaceReferenced;
 	BOOL entered = child.formPart == ORMFormPartEntered;
-	if (entity && region == ORMFormRegionOwn && !ORMIsMarked(child) && [self marksAt:child entered:YES]) {
+	if (entity && region == ORMFormRegionOwn && ![child isMarked] && [self marksAt:child entered:YES]) {
 		place = ORMFormPlaceOwned;
 	}
 	[_places setObject:@(place) forKey:child.identifier];
@@ -373,17 +366,6 @@ static BOOL ORMMarkedBeneath(ORMQueryNode *node);
 	return _form.root;
 }
 
-static BOOL
-ORMIsAtOrAbove(ORMQueryNode *above, ORMQueryNode *node)
-{
-	for (ORMQueryNode *each = node; each != nil; each = each.isValue ? each.valueOf : each.step.parent) {
-		if (each == above) {
-			return YES;
-		}
-	}
-	return NO;
-}
-
 /* D13: computed from its own row and those above; D14: an aggregate over
  * rows beneath; E4 one of many without an aggregate; E5 a choice's
  * condition, which is not read. */
@@ -412,7 +394,7 @@ ORMIsAtOrAbove(ORMQueryNode *above, ORMQueryNode *node)
 				                                 [operand designation], [choice designation]];
 				break;
 			}
-			if (!aggregate && !ORMIsAtOrAbove([self rowOf:operand], row)) {
+			if (!aggregate && ![[self rowOf:operand] isAtOrAbove:row]) {
 				rule = @"E4";
 				why = [NSString stringWithFormat:@"computed with %@, one of many, outside an aggregate (count, total, avg, max, min)",
 				                                 [operand designation]];
@@ -429,32 +411,15 @@ ORMIsAtOrAbove(ORMQueryNode *above, ORMQueryNode *node)
 - (BOOL)isConditionOfChoice:(ORMQueryNode *)node
 {
 	ORMQueryNode *choice = [_choices objectForKey:node.identifier];
-	if (choice == nil || ORMIsMarked(node) || [_identifying containsObject:node.identifier]) {
+	if (choice == nil || [node isMarked] || [_identifying containsObject:node.identifier]) {
 		return NO;
 	}
 	for (ORMQueryNode *each = node.step.parent; each != nil && each != choice; each = each.step.parent) {
-		if (ORMIsMarked(each)) {
+		if ([each isMarked]) {
 			return NO;
 		}
 	}
-	return !ORMMarkedBeneath(node);
-}
-
-/* A node entered, shown or given beneath the node, or a unary marked. */
-static BOOL
-ORMMarkedBeneath(ORMQueryNode *node)
-{
-	for (ORMQueryStep *step in node.steps) {
-		if ([step.factType isUnary] ? step.formPart != ORMFormPartNone : NO) {
-			return YES;
-		}
-		for (ORMQueryNode *each in step.nodes) {
-			if (ORMIsMarked(each) || ORMMarkedBeneath(each)) {
-				return YES;
-			}
-		}
-	}
-	return NO;
+	return ![node isMarkedBeneath];
 }
 
 #pragma mark E7
@@ -465,7 +430,7 @@ ORMMarkedBeneath(ORMQueryNode *node)
 {
 	for (ORMQueryNode *node in [_form nodes]) {
 		NSString *rule = [_rules objectForKey:node.identifier];
-		BOOL kept = ORMIsMarked(node) || [_operands containsObject:node.identifier];
+		BOOL kept = [node isMarked] || [_operands containsObject:node.identifier];
 		/* A compound's part (a volume's quantity) is placed with it. */
 		ORMQueryNode *placed = node;
 		while (placed.step.parent != nil && [self placeOfNode:placed.step.parent] == ORMFormPlaceAbsorbed) {
@@ -603,6 +568,31 @@ ORMMarkedBeneath(ORMQueryNode *node)
 - (BOOL)isChoiceSet:(ORMQueryStep *)step
 {
 	return [_choiceSets containsObject:step.identifier ?: @""];
+}
+
+@end
+
+@implementation ORMQueryNode (ORMFormDefinition)
+
+- (BOOL)isMarked
+{
+	return self.formPart != ORMFormPartNone || self.isGiven;
+}
+
+/* A node entered, shown or given beneath the node, or a unary marked. */
+- (BOOL)isMarkedBeneath
+{
+	for (ORMQueryStep *step in self.steps) {
+		if ([step.factType isUnary] ? step.formPart != ORMFormPartNone : NO) {
+			return YES;
+		}
+		for (ORMQueryNode *each in step.nodes) {
+			if ([each isMarked] || [each isMarkedBeneath]) {
+				return YES;
+			}
+		}
+	}
+	return NO;
 }
 
 @end

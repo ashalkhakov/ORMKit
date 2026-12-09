@@ -10,6 +10,17 @@
 #import "ORMXML.h"
 #import <CoreData/CoreData.h>
 
+@interface ORMValueConstraint (ORMPopulationChecker)
+/* Whether the value is in one of the ranges: numbers compared as numbers,
+ * the rest as text. */
+- (BOOL)allows:(NSString *)value numeric:(BOOL)numeric;
+@end
+
+@interface ORMConstraint (ORMPopulationChecker)
+/* The fact type a set comparison constraint's sequence is over. */
+- (NSString *)readingOfSequence:(NSUInteger)i;
+@end
+
 @interface ORMPopulationViolation ()
 @property (nonatomic, readwrite, strong) ORMConstraint *constraint;
 @property (nonatomic, readwrite, strong) ORMQuery *rule;
@@ -60,15 +71,6 @@
 
 #pragma mark The population
 
-static ORMInstance *
-ORMRootInstance(ORMInstance *instance)
-{
-	while ([instance supertypeInstance] != nil) {
-		instance = [instance supertypeInstance];
-	}
-	return instance;
-}
-
 - (NSString *)keyOf:(ORMInstance *)instance
 {
 	if (instance.value != nil) {
@@ -77,7 +79,7 @@ ORMRootInstance(ORMInstance *instance)
 		[_names setObject:[instance displayText] forKey:key];
 		return key;
 	}
-	ORMInstance *root = ORMRootInstance(instance);
+	ORMInstance *root = [instance rootInstance];
 	if ([_names objectForKey:root.identifier] == nil) {
 		[_names setObject:[NSString stringWithFormat:@"%@ %@", root.objectType.name, [root displayText]]
 		           forKey:root.identifier];
@@ -332,7 +334,7 @@ ORMOneFactType(NSArray<ORMRole *> *roles)
 			[self checkSetComparison:constraint];
 			break;
 		case ORMValueComparisonConstraint:
-			[_asRules addObject:constraint];
+			[self checkAsRule:constraint];
 			break;
 		}
 	}
@@ -358,6 +360,18 @@ ORMOneFactType(NSArray<ORMRole *> *roles)
 	}
 }
 
+/* The constraint said as rules (checkRules), when a fact type it spans has
+ * facts: without any, no sequence projects one, and it holds. */
+- (void)checkAsRule:(ORMConstraint *)constraint
+{
+	for (ORMFactType *fact in [constraint factTypes]) {
+		if ([[self factsOf:fact] count] > 0) {
+			[_asRules addObject:constraint];
+			return;
+		}
+	}
+}
+
 /* The constraint queries, run against the population in a store. */
 - (void)checkRules
 {
@@ -366,7 +380,7 @@ ORMOneFactType(NSArray<ORMRole *> *roles)
 	ORMModel *model = _model;
 	NSMutableDictionary<NSString *, ORMConstraint *> *constraintOf = [NSMutableDictionary dictionary];
 	if ([_asRules count] > 0) {
-		ORMEditor *scratch = [[ORMEditor alloc] initWithDocument:ORMCopyDocument(_model.document) undoManager:nil];
+		ORMEditor *scratch = [[ORMEditor alloc] initWithDocument:ORMCopyDocument([_model writtenDocument]) undoManager:nil];
 		ORMConstraintQueries *builder = [[ORMConstraintQueries alloc] initWithEditor:scratch];
 		/* Read from what has an entity of its own in the store. */
 		NSMutableSet *readable = [NSMutableSet set];
@@ -667,20 +681,13 @@ ORMOneFactType(NSArray<ORMRole *> *roles)
 	return NO;
 }
 
-/* The fact type a set comparison constraint's sequence is over. */
-static NSString *
-ORMSequenceReading(ORMConstraint *constraint, NSUInteger i)
-{
-	return [[[[[constraint.roleSequences objectAtIndex:i] roles] firstObject] factType] displayText];
-}
-
 - (void)checkSetComparison:(ORMConstraint *)constraint
 {
 	NSMutableArray<NSSet *> *projections = [NSMutableArray array];
 	for (ORMRoleSequence *sequence in constraint.roleSequences) {
 		ORMFactType *fact = ORMOneFactType(sequence.roles);
 		if (fact == nil) {
-			[_asRules addObject:constraint];
+			[self checkAsRule:constraint];
 			return;
 		}
 		NSMutableSet *set = [NSMutableSet set];
@@ -703,7 +710,7 @@ ORMSequenceReading(ORMConstraint *constraint, NSUInteger i)
 				for (NSArray *keys in both) {
 					[self violate:constraint fact:nil
 					         text:[NSString stringWithFormat:@"%@ is in both \"%@\" and \"%@\".", [self namesOf:keys],
-					                                         ORMSequenceReading(constraint, i), ORMSequenceReading(constraint, j)]];
+					                                         [constraint readingOfSequence:i], [constraint readingOfSequence:j]]];
 				}
 			}
 		}
@@ -721,7 +728,7 @@ ORMSequenceReading(ORMConstraint *constraint, NSUInteger i)
 			for (NSArray *keys in missing) {
 				[self violate:constraint fact:nil
 				         text:[NSString stringWithFormat:@"%@ is in \"%@\" but not in \"%@\".", [self namesOf:keys],
-				                                         ORMSequenceReading(constraint, i), ORMSequenceReading(constraint, j)]];
+				                                         [constraint readingOfSequence:i], [constraint readingOfSequence:j]]];
 			}
 		}
 	}
@@ -729,8 +736,6 @@ ORMSequenceReading(ORMConstraint *constraint, NSUInteger i)
 
 #pragma mark Values
 
-/* Whether the value is in one of the ranges: numbers compared as numbers,
- * the rest as text. */
 /* A range's bound without its quotes. */
 static NSString *
 ORMUnquoted(NSString *text)
@@ -750,24 +755,6 @@ ORMCompareValues(NSString *a, NSString *b, BOOL numeric)
 		return x < y ? NSOrderedAscending : x > y ? NSOrderedDescending : NSOrderedSame;
 	}
 	return [a compare:b];
-}
-
-static BOOL
-ORMValueAllowed(NSString *value, ORMValueConstraint *constraint, BOOL numeric)
-{
-	for (ORMValueRange *range in constraint.ranges) {
-		NSString *min = ORMUnquoted(range.minValue ?: @""), *max = ORMUnquoted(range.maxValue ?: @"");
-		NSComparisonResult low = ORMCompareValues(value, min, numeric);
-		NSComparisonResult high = ORMCompareValues(value, max, numeric);
-		BOOL above = [min length] == 0 || (range.minInclusion == ORMRangeOpen ? low == NSOrderedDescending
-		                                                                      : low != NSOrderedAscending);
-		BOOL below = [max length] == 0 || (range.maxInclusion == ORMRangeOpen ? high == NSOrderedAscending
-		                                                                      : high != NSOrderedDescending);
-		if (above && below) {
-			return YES;
-		}
-	}
-	return [constraint.ranges count] == 0;
 }
 
 - (void)checkValues
@@ -794,7 +781,7 @@ ORMValueAllowed(NSString *value, ORMValueConstraint *constraint, BOOL numeric)
 		}
 		BOOL numeric = [type.dataType isNumeric];
 		for (ORMInstance *instance in [type instances]) {
-			if (instance.value != nil && !ORMValueAllowed(instance.value, constraint, numeric)) {
+			if (instance.value != nil && ![constraint allows:instance.value numeric:numeric]) {
 				[self violate:nil fact:nil
 				         text:[NSString stringWithFormat:@"%@ is not among %@'s values %@.", [instance displayText],
 				                                         type.name, [constraint displayText]]];
@@ -810,7 +797,7 @@ ORMValueAllowed(NSString *value, ORMValueConstraint *constraint, BOOL numeric)
 			BOOL numeric = [constraint.valueType.dataType isNumeric];
 			for (NSDictionary *each in [self factsOf:fact]) {
 				NSString *value = [_values objectForKey:[each objectForKey:role.identifier] ?: @""];
-				if (value != nil && !ORMValueAllowed(value, constraint, numeric)) {
+				if (value != nil && ![constraint allows:value numeric:numeric]) {
 					[self violate:nil fact:fact
 					         text:[NSString stringWithFormat:@"%@ is not among the values %@ of \"%@\".",
 					                                         [self nameOf:[each objectForKey:role.identifier]],
@@ -819,6 +806,39 @@ ORMValueAllowed(NSString *value, ORMValueConstraint *constraint, BOOL numeric)
 			}
 		}
 	}
+}
+
+@end
+
+@implementation ORMConstraint (ORMPopulationChecker)
+
+/* The fact type a set comparison constraint's sequence is over. */
+- (NSString *)readingOfSequence:(NSUInteger)i
+{
+	return [[[[[self.roleSequences objectAtIndex:i] roles] firstObject] factType] displayText];
+}
+
+@end
+
+@implementation ORMValueConstraint (ORMPopulationChecker)
+
+/* Whether the value is in one of the ranges: numbers compared as numbers,
+ * the rest as text. */
+- (BOOL)allows:(NSString *)value numeric:(BOOL)numeric
+{
+	for (ORMValueRange *range in self.ranges) {
+		NSString *min = ORMUnquoted(range.minValue ?: @""), *max = ORMUnquoted(range.maxValue ?: @"");
+		NSComparisonResult low = ORMCompareValues(value, min, numeric);
+		NSComparisonResult high = ORMCompareValues(value, max, numeric);
+		BOOL above = [min length] == 0 || (range.minInclusion == ORMRangeOpen ? low == NSOrderedDescending
+		                                                                      : low != NSOrderedAscending);
+		BOOL below = [max length] == 0 || (range.maxInclusion == ORMRangeOpen ? high == NSOrderedAscending
+		                                                                      : high != NSOrderedDescending);
+		if (above && below) {
+			return YES;
+		}
+	}
+	return [self.ranges count] == 0;
 }
 
 @end

@@ -6,6 +6,42 @@
 #import <ODataKit/ODataPropertyMapper.h>
 #import <CoreData/CoreData.h>
 
+@interface ORMQueryPlan (ORMQueryInterpreter)
+/* NO, and why, for a plan whose parameters are not given their values. */
+- (BOOL)hasNoParameters:(NSError **)error;
+@end
+
+@interface ORMPlanPath (ORMQueryInterpreter)
+/* Whether the path goes on past a cast: "objectType.(EntityType).factType"
+ * is a property of the subentity, which a SQLite store cannot find from
+ * the relationship's own entity. Asked in memory, of the object itself. */
+- (BOOL)goesOnPastACast;
+@end
+
+@interface ORMPlanValue (ORMQueryInterpreter)
+- (NSString *)bagKey;
+@end
+
+@interface ORMPlanCondition (ORMQueryInterpreter)
+/* Each variable the condition names, as many times as it names it. */
+- (void)countVariablesInto:(NSCountedSet *)counts;
+
+/* The exists under the condition that are semi-joins: what they bind is
+ * named nowhere but in them, and listed by no column. */
+- (void)findSemiJoinsAmong:(NSCountedSet *)all listed:(NSSet *)listed into:(NSHashTable *)found;
+
+/* Every exists, count and aggregate under the condition with an equality
+ * on its member, by the condition. */
+- (void)findProbesInto:(NSMapTable *)found;
+
+/* The parts of the joined objects a join's pairs are equal to. */
+- (NSArray<ORMPlanPath *> *)pairsTheirs;
+
+/* The variable a join's pairs start from (nil: the object read), where
+ * they all start from one. */
+- (BOOL)pairsVariable:(NSString **)variable;
+@end
+
 @interface ORMQueryResult ()
 @property (nonatomic, readwrite, copy) NSArray *objects;
 @property (nonatomic, readwrite, copy) NSArray<NSString *> *columnTitles;
@@ -54,6 +90,11 @@ ORMPredicateOperators(void)
 @property (nonatomic) BOOL inStore;
 @end
 
+@interface ORMPredicatePart (ORMQueryInterpreter)
+/* A format with its values written in, to read: strings quoted. */
+- (NSString *)displayText;
+@end
+
 @implementation ORMPredicatePart
 
 + (instancetype)format:(NSString *)format arguments:(NSArray *)arguments inStore:(BOOL)inStore
@@ -93,35 +134,6 @@ ORMJoined(NSArray<ORMPredicatePart *> *parts, NSString *connective)
 	}
 	return [ORMPredicatePart format:[formats componentsJoinedByString:[NSString stringWithFormat:@" %@ ", connective]]
 	                      arguments:arguments inStore:inStore];
-}
-
-/* A format with its values written in, to read: strings quoted. */
-static NSString *
-ORMDisplay(ORMPredicatePart *part)
-{
-	NSMutableString *text = [NSMutableString string];
-	NSArray *pieces = [part.format componentsSeparatedByString:@"%@"];
-	for (NSUInteger i = 0; i < [pieces count]; i++) {
-		[text appendString:[pieces objectAtIndex:i]];
-		if (i < [part.arguments count]) {
-			id value = [part.arguments objectAtIndex:i];
-			if ([value isKindOfClass:[NSString class]]) {
-				[text appendFormat:@"\"%@\"", value];
-			} else if ([value isKindOfClass:[NSArray class]]) {
-				NSMutableArray *items = [NSMutableArray array];
-				for (id item in value) {
-					[items addObject:[item isKindOfClass:[NSString class]] ? [NSString stringWithFormat:@"\"%@\"", item]
-					                                                       : [item description]];
-				}
-				[text appendFormat:@"{%@}", [items componentsJoinedByString:@", "]];
-			} else if (value == [NSNull null]) {
-				[text appendString:@"nil"];
-			} else {
-				[text appendString:[value description]];
-			}
-		}
-	}
-	return text;
 }
 
 /* Whether the value is an object deleted in its context: one a change
@@ -201,7 +213,6 @@ ORMCompare(id left, NSString *comparison, id right)
 
 @class ORMPlanRun;
 
-static BOOL ORMGoesOnPastACast(ORMPlanPath *path);
 
 @interface ORMQueryInterpreter ()
 - (ORMPlanRun *)runOf:(ORMQueryPlan *)plan
@@ -281,64 +292,6 @@ static BOOL ORMGoesOnPastACast(ORMPlanPath *path);
 @property (nonatomic, weak) ORMPlanRun *run;
 @end
 
-/* Each variable the condition names, as many times as it names it. */
-static void
-ORMCountVariables(ORMPlanCondition *condition, NSCountedSet *counts)
-{
-	if (condition == nil) {
-		return;
-	}
-	for (ORMPlanCondition *operand in condition.operands) {
-		ORMCountVariables(operand, counts);
-	}
-	ORMCountVariables(condition.operand, counts);
-	ORMCountVariables(condition.plan.condition, counts);
-	NSMutableArray *paths = [NSMutableArray array];
-	for (ORMPlanPath *path in @[ condition.path ?: (id)[NSNull null], condition.otherPath ?: (id)[NSNull null],
-	                             condition.valuePath ?: (id)[NSNull null] ]) {
-		if (path != (id)[NSNull null]) {
-			[paths addObject:path];
-		}
-	}
-	[paths addObjectsFromArray:[condition.left paths] ?: @[]];
-	[paths addObjectsFromArray:[condition.right paths] ?: @[]];
-	for (NSArray *pair in condition.pairs) {
-		[paths addObjectsFromArray:pair];
-	}
-	for (ORMPlanPath *path in paths) {
-		if (path.variable != nil) {
-			[counts addObject:path.variable];
-		}
-	}
-}
-
-/* The exists under the condition that are semi-joins: what they bind is
- * named nowhere but in them, and listed by no column. */
-static void
-ORMFindSemiJoins(ORMPlanCondition *condition, NSCountedSet *all, NSSet *listed, NSHashTable *found)
-{
-	if (condition == nil) {
-		return;
-	}
-	if (condition.kind == ORMPlanExists && condition.variable != nil) {
-		NSSet *bound = [condition boundVariables];
-		NSCountedSet *inside = [NSCountedSet set];
-		ORMCountVariables(condition.operand, inside);
-		BOOL semi = YES;
-		for (NSString *variable in bound) {
-			semi = semi && ![listed containsObject:variable] && [all countForObject:variable] == [inside countForObject:variable];
-		}
-		if (semi) {
-			[found addObject:condition];
-			return;
-		}
-	}
-	for (ORMPlanCondition *operand in condition.operands) {
-		ORMFindSemiJoins(operand, all, listed, found);
-	}
-	ORMFindSemiJoins(condition.operand, all, listed, found);
-}
-
 /* Whether a value is an object of the entity named, or of one under it. */
 static BOOL
 ORMIsOfEntity(id value, NSString *name)
@@ -350,24 +303,6 @@ ORMIsOfEntity(id value, NSString *name)
 		}
 	}
 	return NO;
-}
-
-/* Every exists, count and aggregate under the condition with an equality
- * on its member, by the condition. */
-static void
-ORMFindProbes(ORMPlanCondition *condition, NSMapTable *found)
-{
-	if (condition == nil) {
-		return;
-	}
-	NSArray *probe = [condition memberProbe];
-	if (probe != nil) {
-		[found setObject:probe forKey:condition];
-	}
-	for (ORMPlanCondition *operand in condition.operands) {
-		ORMFindProbes(operand, found);
-	}
-	ORMFindProbes(condition.operand, found);
 }
 
 /* A value as a key of a probe's index: a number by its double, so that
@@ -493,36 +428,6 @@ ORMProbeKey(id value)
 	return ways;
 }
 
-/* The parts of the joined objects a join's pairs are equal to. */
-static NSArray<ORMPlanPath *> *
-ORMPairsTheirs(ORMPlanCondition *join)
-{
-	NSMutableArray *theirs = [NSMutableArray array];
-	for (NSArray<ORMPlanPath *> *pair in join.pairs) {
-		[theirs addObject:[pair lastObject]];
-	}
-	return theirs;
-}
-
-/* The variable a join's pairs start from (nil: the object read), where
- * they all start from one. */
-static BOOL
-ORMPairsVariable(ORMPlanCondition *join, NSString **variable)
-{
-	NSString *found = nil;
-	BOOL first = YES;
-	for (NSArray<ORMPlanPath *> *pair in join.pairs) {
-		NSString *each = [pair firstObject].variable;
-		if (!first && !(each == found || [each isEqual:found])) {
-			return NO;
-		}
-		found = each;
-		first = NO;
-	}
-	*variable = found;
-	return YES;
-}
-
 /* Whether a batch's objects say the join's pairs' values: they are the
  * object read's, or those of the members of its collections a some or a
  * maybe binds. Read for a batch, a join is read once for every join of
@@ -534,17 +439,17 @@ ORMPairsVariable(ORMPlanCondition *join, NSString **variable)
 		return NO;
 	}
 	NSString *variable = nil;
-	if (!ORMPairsVariable(join, &variable)) {
+	if (![join pairsVariable:&variable]) {
 		return NO;
 	}
 	if (variable == nil) {
 		return YES;
 	}
-	NSArray *theirs = ORMPairsTheirs(join);
+	NSArray *theirs = [join pairsTheirs];
 	for (ORMPlanCondition *other in [_joinsByName objectForKey:join.definition.name] ?: @[ join ]) {
 		NSString *otherVariable = nil;
-		if (!ORMPairsVariable(other, &otherVariable) || ![self reaches:otherVariable]
-		    || ![ORMPairsTheirs(other) isEqual:theirs]) {
+		if (![other pairsVariable:&otherVariable] || ![self reaches:otherVariable]
+		    || ![[other pairsTheirs] isEqual:theirs]) {
 			return NO;
 		}
 	}
@@ -558,7 +463,7 @@ ORMPairsVariable(ORMPlanCondition *join, NSString **variable)
 	NSMutableArray *tuples = [NSMutableArray array];
 	for (ORMPlanCondition *each in [_joinsByName objectForKey:join.definition.name] ?: @[ join ]) {
 		NSString *variable = nil;
-		ORMPairsVariable(each, &variable);
+		[each pairsVariable:&variable];
 		for (NSDictionary *way in [self waysTo:variable object:object] ?: @[]) {
 			NSMutableArray *tuple = [NSMutableArray array];
 			for (NSArray<ORMPlanPath *> *pair in each.pairs) {
@@ -668,12 +573,6 @@ ORMPairsVariable(ORMPlanCondition *join, NSString **variable)
 	return group != nil && group.path.variable == nil && value.groupPath.variable == nil;
 }
 
-static NSString *
-ORMBagKey(ORMPlanValue *value)
-{
-	return [NSString stringWithFormat:@"%@/%@", value.bag.name, value.groupColumn];
-}
-
 - (id<ORMCursor>)cursor
 {
 	if (_cursor != nil || [self describing]) {
@@ -702,7 +601,7 @@ ORMBagKey(ORMPlanValue *value)
 				return [groups array];
 			};
 		}
-		cursor = [[ORMBindJoinCursor alloc] initWithInput:cursor name:ORMBagKey(value) scope:scope
+		cursor = [[ORMBindJoinCursor alloc] initWithInput:cursor name:[value bagKey] scope:scope
 		                                             read:^(NSArray *among, void (^done)(id, NSError *)) {
 			                                             ORMPlanRun *run = weakSelf;
 			                                             NSMapTable *groups = [run groupsOf:value among:among];
@@ -784,7 +683,7 @@ ORMBagKey(ORMPlanValue *value)
 	if (_bags == nil) {
 		_bags = [NSMutableDictionary dictionary];
 	}
-	[_bags setObject:groups forKey:ORMBagKey(value)];
+	[_bags setObject:groups forKey:[value bagKey]];
 }
 
 - (BOOL)needsAStore
@@ -873,7 +772,6 @@ ORMBagKey(ORMPlanValue *value)
 	return text;
 }
 
-/* The value at the path, from the object read or a variable bound. */
 /* The object if it is of the entity, the members that are; nil else. */
 static id
 ORMAsEntity(id at, NSString *entityName)
@@ -894,6 +792,7 @@ ORMAsEntity(id at, NSString *entityName)
 	return members;
 }
 
+/* The value at the path, from the object read or a variable bound. */
 - (id)valueOf:(ORMPlanPath *)path object:(id)object bindings:(NSDictionary *)bindings
 {
 	id base = path.variable != nil ? [bindings objectForKey:path.variable] : object;
@@ -955,7 +854,7 @@ ORMAsEntity(id at, NSString *entityName)
  * predicate asked of objects in memory reads a subentity's keys. */
 - (BOOL)pastACast:(ORMPlanPath *)path
 {
-	return !self.predicateOnly && ORMGoesOnPastACast(path);
+	return !self.predicateOnly && [path goesOnPastACast];
 }
 
 - (ORMPredicatePart *)lower:(ORMPlanCondition *)condition
@@ -1073,23 +972,6 @@ ORMAsEntity(id at, NSString *entityName)
  * bound outside the fetch is no subquery the SQLite store reads, and an
  * aggregate of some members none it computes: those are checked on the
  * objects fetched. */
-/* Whether the path goes on past a cast: "objectType.(EntityType).factType"
- * is a property of the subentity, which a SQLite store cannot find from
- * the relationship's own entity. Asked in memory, of the object itself. */
-static BOOL
-ORMGoesOnPastACast(ORMPlanPath *path)
-{
-	BOOL cast = NO;
-	for (ORMPlanStep *step in path.steps) {
-		if (step.key == nil) {
-			cast = YES;
-		} else if (cast) {
-			return YES;
-		}
-	}
-	return NO;
-}
-
 - (ORMPredicatePart *)collection:(ORMPlanCondition *)condition
 {
 	NSMutableArray *arguments = [NSMutableArray array];
@@ -1121,7 +1003,7 @@ ORMGoesOnPastACast(ORMPlanPath *path)
 		over = [NSString stringWithFormat:@"SUBQUERY(%@, $%@, TRUEPREDICATE)", collection,
 		                                  condition.variable ?: [NSString stringWithFormat:@"c%lu", (unsigned long)_depth]];
 	}
-	BOOL inStore = !bound && (body == nil || body.inStore) && !ORMGoesOnPastACast(condition.path);
+	BOOL inStore = !bound && (body == nil || body.inStore) && ![condition.path goesOnPastACast];
 	if (condition.kind == ORMPlanAggregate) {
 		NSString *function = [@{ @"sum": @"@sum", @"average": @"@avg", @"max": @"@max", @"min": @"@min" }
 			objectForKey:condition.function];
@@ -1274,8 +1156,6 @@ ORMGoesOnPastACast(ORMPlanPath *path)
 
 #pragma mark Checking the objects fetched
 
-/* A value of the object read: a path's, a constant, or an aggregate of a
- * bag over the ways it holds. */
 /* An aggregate of the values: count, value (the one), distinct, sum,
  * average, max, min. */
 static id
@@ -1316,6 +1196,8 @@ ORMTupleIsAlso(NSArray *tuple, NSArray<NSArray *> *also)
 	return YES;
 }
 
+/* A value of the object read: a path's, a constant, or an aggregate of a
+ * bag over the ways it holds. */
 - (id)value:(ORMPlanValue *)value object:(id)object bindings:(NSDictionary *)bindings
 {
 	if (value.path != nil) {
@@ -1449,7 +1331,7 @@ ORMTupleIsAlso(NSArray *tuple, NSArray<NSArray *> *also)
  * none is given, all of them, run once. */
 - (NSMapTable *)groupsOf:(ORMPlanValue *)value
 {
-	NSString *key = ORMBagKey(value);
+	NSString *key = [value bagKey];
 	NSMapTable *groups = [self.answers objectForKey:key] ?: [_bags objectForKey:key];
 	if (groups == nil) {
 		groups = [self groupsOf:value among:nil];
@@ -1515,7 +1397,6 @@ ORMTupleIsAlso(NSArray *tuple, NSArray<NSArray *> *also)
 	return groups;
 }
 
-/* Whether the condition holds of the object read, the variables bound. */
 /* The members a condition over a collection tries: those its equality
  * finds, where it has one, from an index of the collection made once for
  * its owner; else every one. */
@@ -1980,12 +1861,12 @@ ORMTupleIsAlso(NSArray *tuple, NSArray<NSArray *> *also)
 		}
 	}
 	NSCountedSet *named = [NSCountedSet set];
-	ORMCountVariables(self.plan.condition, named);
+	[self.plan.condition countVariablesInto:named];
 	_semiJoins = [NSHashTable hashTableWithOptions:NSPointerFunctionsStrongMemory | NSPointerFunctionsObjectPointerPersonality];
-	ORMFindSemiJoins(self.plan.condition, named, listed, _semiJoins);
+	[self.plan.condition findSemiJoinsAmong:named listed:listed into:_semiJoins];
 	_memberProbes = [NSMapTable mapTableWithKeyOptions:NSPointerFunctionsStrongMemory | NSPointerFunctionsObjectPointerPersonality
 	                                      valueOptions:NSPointerFunctionsStrongMemory];
-	ORMFindProbes(self.plan.condition, _memberProbes);
+	[self.plan.condition findProbesInto:_memberProbes];
 	self.joinLines = [NSMutableArray array];
 	self.read = [self entityNamed:self.plan.entityName];
 	if (self.read == nil) {
@@ -2109,7 +1990,7 @@ ORMTupleIsAlso(NSArray *tuple, NSArray<NSArray *> *also)
 	 * their rows are made with, so no two batches' objects come together. */
 	while (self.error == nil && ![self atEnd]) {
 		NSError *error = nil;
-		ORMBatch *batch = ORMNextNow(self.cursor, count, &error);
+		ORMBatch *batch = [ORMBatch batchNowFrom:self.cursor count:count error:&error];
 		if (batch == nil) {
 			[self fail:error.localizedDescription ?: @"A fetch failed."];
 			break;
@@ -2126,10 +2007,10 @@ ORMTupleIsAlso(NSArray *tuple, NSArray<NSArray *> *also)
 {
 	NSMutableArray *lines = [NSMutableArray arrayWithArray:self.joinLines];
 	[lines addObject:self.storePart != nil ? [NSString stringWithFormat:@"fetch %@ where %@", self.plan.entityName,
-	                                                                    ORMDisplay(self.storePart)]
+	                                                                    [self.storePart displayText]]
 	                                       : [@"fetch every " stringByAppendingString:self.plan.entityName]];
 	if (self.checkPart != nil) {
-		[lines addObject:[@"keep those where " stringByAppendingString:ORMDisplay(self.checkPart)]];
+		[lines addObject:[@"keep those where " stringByAppendingString:[self.checkPart displayText]]];
 	}
 	ORMSeek *seek = [self seek];
 	if (seek != nil) {
@@ -2377,21 +2258,9 @@ ORMFetchAsked(NSFetchRequest *fetch)
 	return run;
 }
 
-/* NO, and why, for a plan whose parameters are not given their values. */
-static BOOL
-ORMHasNoParameters(ORMQueryPlan *plan, NSError **error)
-{
-	NSArray *names = [plan parameterNames];
-	if ([names count] > 0 && error != NULL) {
-		*error = ORMInterpreterError([NSString stringWithFormat:@"The plan takes %@: bind them first (-planBinding:error:).",
-		                                                        [names componentsJoinedByString:@", "]]);
-	}
-	return [names count] == 0;
-}
-
 - (ORMQueryCursor *)cursorForPlan:(ORMQueryPlan *)plan inContext:(NSManagedObjectContext *)context error:(NSError **)error
 {
-	if (!ORMHasNoParameters(plan, error)) {
+	if (![plan hasNoParameters:error]) {
 		return nil;
 	}
 	/* A union: its variants read in turn. */
@@ -2459,7 +2328,7 @@ ORMHasNoParameters(ORMQueryPlan *plan, NSError **error)
                       inContext:(NSManagedObjectContext *)context
                           error:(NSError **)error
 {
-	if (!ORMHasNoParameters(plan, error)) {
+	if (![plan hasNoParameters:error]) {
 		return nil;
 	}
 	/* A union: each variant asked of the objects, its rows together, none
@@ -2746,6 +2615,178 @@ ORMPredicateLiteral(id value)
 		return nil;
 	}
 	return run.storePredicate ?: [NSPredicate predicateWithValue:YES];
+}
+
+@end
+
+@implementation ORMPlanCondition (ORMQueryInterpreter)
+
+/* Each variable the condition names, as many times as it names it. */
+- (void)countVariablesInto:(NSCountedSet *)counts
+{
+	for (ORMPlanCondition *operand in self.operands) {
+		[operand countVariablesInto:counts];
+	}
+	[self.operand countVariablesInto:counts];
+	[self.plan.condition countVariablesInto:counts];
+	NSMutableArray *paths = [NSMutableArray array];
+	for (ORMPlanPath *path in @[ self.path ?: (id)[NSNull null], self.otherPath ?: (id)[NSNull null],
+	                             self.valuePath ?: (id)[NSNull null] ]) {
+		if (path != (id)[NSNull null]) {
+			[paths addObject:path];
+		}
+	}
+	[paths addObjectsFromArray:[self.left paths] ?: @[]];
+	[paths addObjectsFromArray:[self.right paths] ?: @[]];
+	for (NSArray *pair in self.pairs) {
+		[paths addObjectsFromArray:pair];
+	}
+	for (ORMPlanPath *path in paths) {
+		if (path.variable != nil) {
+			[counts addObject:path.variable];
+		}
+	}
+}
+
+/* The exists under the condition that are semi-joins: what they bind is
+ * named nowhere but in them, and listed by no column. */
+- (void)findSemiJoinsAmong:(NSCountedSet *)all listed:(NSSet *)listed into:(NSHashTable *)found
+{
+	if (self.kind == ORMPlanExists && self.variable != nil) {
+		NSSet *bound = [self boundVariables];
+		NSCountedSet *inside = [NSCountedSet set];
+		[self.operand countVariablesInto:inside];
+		BOOL semi = YES;
+		for (NSString *variable in bound) {
+			semi = semi && ![listed containsObject:variable] && [all countForObject:variable] == [inside countForObject:variable];
+		}
+		if (semi) {
+			[found addObject:self];
+			return;
+		}
+	}
+	for (ORMPlanCondition *operand in self.operands) {
+		[operand findSemiJoinsAmong:all listed:listed into:found];
+	}
+	[self.operand findSemiJoinsAmong:all listed:listed into:found];
+}
+
+/* Every exists, count and aggregate under the condition with an equality
+ * on its member, by the condition. */
+- (void)findProbesInto:(NSMapTable *)found
+{
+	NSArray *probe = [self memberProbe];
+	if (probe != nil) {
+		[found setObject:probe forKey:self];
+	}
+	for (ORMPlanCondition *operand in self.operands) {
+		[operand findProbesInto:found];
+	}
+	[self.operand findProbesInto:found];
+}
+
+/* The parts of the joined objects a join's pairs are equal to. */
+- (NSArray<ORMPlanPath *> *)pairsTheirs
+{
+	NSMutableArray *theirs = [NSMutableArray array];
+	for (NSArray<ORMPlanPath *> *pair in self.pairs) {
+		[theirs addObject:[pair lastObject]];
+	}
+	return theirs;
+}
+
+/* The variable a join's pairs start from (nil: the object read), where
+ * they all start from one. */
+- (BOOL)pairsVariable:(NSString **)variable
+{
+	NSString *found = nil;
+	BOOL first = YES;
+	for (NSArray<ORMPlanPath *> *pair in self.pairs) {
+		NSString *each = [pair firstObject].variable;
+		if (!first && !(each == found || [each isEqual:found])) {
+			return NO;
+		}
+		found = each;
+		first = NO;
+	}
+	*variable = found;
+	return YES;
+}
+
+@end
+
+@implementation ORMPlanValue (ORMQueryInterpreter)
+
+- (NSString *)bagKey
+{
+	return [NSString stringWithFormat:@"%@/%@", self.bag.name, self.groupColumn];
+}
+
+@end
+
+@implementation ORMPlanPath (ORMQueryInterpreter)
+
+/* Whether the path goes on past a cast: "objectType.(EntityType).factType"
+ * is a property of the subentity, which a SQLite store cannot find from
+ * the relationship's own entity. Asked in memory, of the object itself. */
+- (BOOL)goesOnPastACast
+{
+	BOOL cast = NO;
+	for (ORMPlanStep *step in self.steps) {
+		if (step.key == nil) {
+			cast = YES;
+		} else if (cast) {
+			return YES;
+		}
+	}
+	return NO;
+}
+
+@end
+
+@implementation ORMQueryPlan (ORMQueryInterpreter)
+
+/* NO, and why, for a plan whose parameters are not given their values. */
+- (BOOL)hasNoParameters:(NSError **)error
+{
+	NSArray *names = [self parameterNames];
+	if ([names count] > 0 && error != NULL) {
+		*error = ORMInterpreterError([NSString stringWithFormat:@"The plan takes %@: bind them first (-planBinding:error:).",
+		                                                        [names componentsJoinedByString:@", "]]);
+	}
+	return [names count] == 0;
+}
+
+@end
+
+@implementation ORMPredicatePart (ORMQueryInterpreter)
+
+/* A format with its values written in, to read: strings quoted. */
+- (NSString *)displayText
+{
+	NSMutableString *text = [NSMutableString string];
+	NSArray *pieces = [self.format componentsSeparatedByString:@"%@"];
+	for (NSUInteger i = 0; i < [pieces count]; i++) {
+		[text appendString:[pieces objectAtIndex:i]];
+		if (i < [self.arguments count]) {
+			id value = [self.arguments objectAtIndex:i];
+			if ([value isKindOfClass:[NSString class]]) {
+				[text appendFormat:@"\"%@\"", value];
+			} else if ([value isKindOfClass:[NSArray class]]) {
+				NSMutableArray *items = [NSMutableArray array];
+				for (id item in value) {
+					[items addObject:[item isKindOfClass:[NSString class]] ? [NSString stringWithFormat:@"\"%@\"", item]
+					                                                       : [item description]];
+				}
+				[text appendFormat:@"{%@}", [items componentsJoinedByString:@", "]];
+			} else if (value == [NSNull null]) {
+				[text appendString:@"nil"];
+			} else {
+				[text appendString:[value description]];
+			}
+		}
+	}
+	return text;
 }
 
 @end

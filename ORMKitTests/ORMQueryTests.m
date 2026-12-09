@@ -1162,7 +1162,7 @@ static NSDictionary<NSString *, NSArray<NSString *> *> *ORMCompanyFacts;
 	                                   @"that is headed by Employee2."], @"%@", said);
 	ORMShape *shape = [[[_editor.model elementWithId:_diagram] shapeForSubject:factId] self];
 	XCTAssertNotNil(shape);
-	XCTAssertTrue([ORMReadingDisplayText(shape, [reports.readingOrders firstObject]) hasSuffix:@" *"]);
+	XCTAssertTrue([[shape displayTextOfReading:[reports.readingOrders firstObject]] hasSuffix:@" *"]);
 	/* The words follow the query. */
 	[[self queries] setProjected:YES ofNode:branch.identifier];
 	XCTAssertEqualObjects([[(ORMFactType *)[_editor.model elementWithId:factId] derivationRule] informalText], [self english:q]);
@@ -1173,14 +1173,14 @@ static NSDictionary<NSString *, NSArray<NSString *> *> *ORMCompanyFacts;
 	reports = [_editor.model elementWithId:factId];
 	XCTAssertTrue([reports derivationRule].isPartial);
 	XCTAssertTrue([reports derivationRule].isStored);
-	XCTAssertTrue([ORMReadingDisplayText(shape, [reports.readingOrders firstObject]) hasSuffix:@" ++"]);
+	XCTAssertTrue([[shape displayTextOfReading:[reports.readingOrders firstObject]] hasSuffix:@" ++"]);
 	/* Partly: some facts asserted, the rest derived when this holds. */
 	said = [self sentencesOf:factId];
 	XCTAssertTrue([said containsObject:@"++ Employee1 reports to Employee2 if Employee1 works for some Branch "
 	                                   @"that is headed by Employee2."], @"%@", said);
 	XCTAssertTrue([_editor.factTypeEditor setDerivationPartial:NO stored:YES of:factId reason:&reason], @"%@", reason);
 	reports = [_editor.model elementWithId:factId];
-	XCTAssertTrue([ORMReadingDisplayText(shape, [reports.readingOrders firstObject]) hasSuffix:@" **"]);
+	XCTAssertTrue([[shape displayTextOfReading:[reports.readingOrders firstObject]] hasSuffix:@" **"]);
 
 	/* One derivation a fact type. */
 	NSString *again = [[self queries] addQueryNamed:@"Again" from:employee reason:NULL];

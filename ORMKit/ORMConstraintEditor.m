@@ -414,6 +414,7 @@ ORMRolesShareFactType(NSArray<ORMRole *> *roles)
 		return NO;
 	}
 	[_editor modelChange:@"Set Frequency" with:^{
+		[_editor willChange:constraint];
 		constraint.minFrequency = min;
 		constraint.maxFrequency = max;
 		[_editor wrote:constraint];
@@ -435,6 +436,7 @@ ORMRolesShareFactType(NSArray<ORMRole *> *roles)
 		return NO;
 	}
 	[_editor modelChange:@"Set Ring Type" with:^{
+		[_editor willChange:constraint];
 		constraint.ringType = type;
 		[_editor wrote:constraint];
 	}];
@@ -451,36 +453,11 @@ ORMRolesShareFactType(NSArray<ORMRole *> *roles)
 		return YES;
 	}
 	[_editor modelChange:@"Set Modality" with:^{
+		[_editor willChange:constraint];
 		constraint.modality = modality;
 		[_editor wrote:constraint];
 	}];
 	return YES;
-}
-
-/* The entity type a uniqueness constraint can identify: the one that
- * plays every role opposite its roles in their binary fact types. */
-static ORMObjectType *
-ORMIdentifiedBy(ORMConstraint *constraint)
-{
-	ORMObjectType *identified = nil;
-	NSArray *roles = [constraint allRoles];
-	if ([roles count] == 0) {
-		return nil;
-	}
-	/* An objectified fact type's spanning (or n-1) constraint identifies
-	 * the objectified type. */
-	ORMFactType *fact = [[roles firstObject] factType];
-	if (constraint.isInternal && fact.objectifyingType != nil) {
-		return fact.objectifyingType;
-	}
-	for (ORMRole *role in roles) {
-		ORMRole *opposite = [role oppositeRole];
-		if (opposite == nil || opposite.player == nil || (identified != nil && opposite.player != identified)) {
-			return nil;
-		}
-		identified = opposite.player;
-	}
-	return identified.isEntity ? identified : nil;
 }
 
 - (BOOL)setPreferredIdentifier:(NSString *)constraintId reason:(NSString **)reason
@@ -489,7 +466,7 @@ ORMIdentifiedBy(ORMConstraint *constraint)
 	if (constraint == nil) {
 		return NO;
 	}
-	ORMObjectType *identified = ORMIdentifiedBy(constraint);
+	ORMObjectType *identified = [constraint identifiableObjectType];
 	if (identified == nil) {
 		if (reason != NULL) {
 			*reason = @"The constraint does not identify an entity type: its roles must be opposite roles one "
@@ -502,6 +479,8 @@ ORMIdentifiedBy(ORMConstraint *constraint)
 	}
 	ORMConstraint *was = identified.preferredIdentifier;
 	[_editor modelChange:@"Set Preferred Identifier" with:^{
+		[_editor willChange:identified];
+		[_editor willChange:was];
 		identified.preferredIdentifier = constraint;
 		[_editor wrote:identified];
 		/* No longer the identifier, it names nothing. */
@@ -510,7 +489,6 @@ ORMIdentifiedBy(ORMConstraint *constraint)
 	return YES;
 }
 
-/* An internal constraint over the roles: uniqueness or simple mandatory. */
 /* A new constraint over one sequence of the roles, without an id, as
  * NORMA keeps a constraint of one sequence. */
 - (ORMConstraint *)addConstraint:(ORMConstraintKind)kind named:(NSString *)prefix over:(NSArray<ORMRole *> *)roles
@@ -539,7 +517,7 @@ ORMIdentifiedBy(ORMConstraint *constraint)
 		/* One for a type in the model that needs one, the first it has; the
 		 * rest go, and all of one gone. */
 		BOOL held = [model holds:type];
-		NSArray *roleIds = held ? ORMImpliedMandatoryRolesOf(type) : nil;
+		NSArray *roleIds = held ? [type impliedMandatoryRoles] : nil;
 		ORMConstraint *current = roleIds != nil ? [type.impliedMandatories firstObject] : nil;
 		for (ORMConstraint *constraint in [type.impliedMandatories copy] ?: @[]) {
 			if (constraint != current) {

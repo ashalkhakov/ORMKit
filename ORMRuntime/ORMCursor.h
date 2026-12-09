@@ -8,6 +8,8 @@
  * batch of what it reads, and is asked for more. The backends build the
  * leaves and evaluate on their own objects; the rest is here. */
 
+@protocol ORMCursor;
+
 /* What a cursor gives: the objects read, as the backend has them, and what
  * was read for them by name (a bag's tuples by group, a join's objects),
  * which their conditions and rows are evaluated with. */
@@ -19,6 +21,9 @@
 - (ORMBatch *)batchWithObjects:(NSArray *)objects;
 /* These objects, one more answer. */
 - (ORMBatch *)batchAnswering:(NSString *)name with:(id)answer;
+/* The next batch of a cursor whose completion is called before it returns
+ * (a store's); nil, and why, when it fails or would answer later. */
++ (ORMBatch *)batchNowFrom:(id<ORMCursor>)cursor count:(NSUInteger)count error:(NSError **)error;
 @end
 
 @protocol ORMCursor <NSObject>
@@ -140,6 +145,3 @@ NSArray<NSArray *> *ORMOuterRows(NSArray<NSArray *> *rows, NSIndexSet *outer);
 - (NSString *)orderText;
 @end
 
-/* The next batch of a cursor whose completion is called before it returns
- * (a store's); nil, and why, when it fails or would answer later. */
-ORMBatch *ORMNextNow(id<ORMCursor> cursor, NSUInteger count, NSError **error);

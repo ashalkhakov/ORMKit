@@ -8,9 +8,6 @@
 
 /* NORMA's data type for a Core Data attribute type. */
 NSString *ORMDataTypeForAttributeType(NSString *type);
-/* A value constraint for an attribute's bounds or its enumeration
- * pattern: "{1..10}", "{'M', 'F'}"; "" for none, nil when it cannot say. */
-NSString *ORMValueConstraintForAttribute(ORMCDAttribute *attribute);
 
 /* A document's Core Data mappings, edited: their options, overrides and
  * baselines, each change through the editor, undone with the model. */
@@ -129,4 +126,10 @@ typedef NS_ENUM(NSInteger, ORMSyncAction) {
  * mapping, with what Core Data has and ORM does not kept from theirs. The
  * mapping's baseline becomes it. */
 - (ORMCDModel *)apply;
+@end
+
+@interface ORMCDAttribute (ORMCoreDataSync)
+/* A value constraint for an attribute's bounds or its enumeration
+ * pattern: "{1..10}", "{'M', 'F'}"; "" for none, nil when it cannot say. */
+- (NSString *)valueConstraintText;
 @end

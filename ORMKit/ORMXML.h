@@ -28,8 +28,6 @@ NSArray<NSString *> *ORMKitNamespaces(void);
  * them describing a model that is gone. */
 NSArray<NSString *> *ORMGeneratedNamespaces(void);
 
-/* The node is the element of that namespace and local name; local nil:
- * any element of the namespace. */
 /* The characters that are not alphanumerics, not whitespace, not letters:
  * made once. GNUstep's -invertedSet builds a whole Unicode bitmap each time,
  * which the normalizer, run after every edit, asked of each fact type. */
@@ -41,6 +39,8 @@ NSCharacterSet *ORMNonLetterCharacters(void);
  * for text scanned in C (ORMReadingText, ORMConstraintSentence). */
 BOOL ORMIsWhitespace(unichar c);
 
+/* The node is the element of that namespace and local name; local nil:
+ * any element of the namespace. */
 BOOL ORMIs(NSXMLNode *node, NSString *uri, NSString *local);
 NSArray<NSXMLElement *> *ORMChildren(NSXMLElement *element, NSString *uri, NSString *local);
 NSXMLElement *ORMChild(NSXMLElement *element, NSString *uri, NSString *local);
@@ -99,7 +99,7 @@ NSXMLElement *ORMElementWithId(NSXMLDocument *document, NSString *elementId);
 /* Every element with an id, by it. */
 NSDictionary<NSString *, NSXMLElement *> *ORMIndexIds(NSXMLDocument *document);
 /* A copy that writes as the original does -- Apple's copy drops the XML
- * declaration's standalone: what an editor's undo restores. */
+ * declaration's standalone. */
 NSXMLDocument *ORMCopyDocument(NSXMLDocument *document);
 
 /* NORMA measures diagrams in inches; ORMKit draws in points. */
@@ -118,27 +118,40 @@ NSData *ORMDataOfDocument(NSXMLDocument *document);
 /* nil with why when the data is not XML, or is nil. */
 NSXMLDocument *ORMParseDocument(NSData *data, NSString **reason);
 
-/* Undo by the XML elements a change touched (docs/MODEL.md): each, the
- * first time it changes, as it was (its name, attributes and the children
- * it held), to be put back. While a journal is kept, the helpers below
- * and ORMSetAttribute, ORMInsertChild, ORMEnsureChild, ORMSetChildText
- * and ORMPruneIfEmpty record what they change in a document; an element
- * not yet in a document is new, and needs nothing. */
-@interface ORMXMLJournal : NSObject
-/* A journal of the document's elements; others are not its business. */
+/* Where the nodes taken out of a document were (docs/MODEL.md): while
+ * open, ORMDetach notes each node's parent and the node after it, so that
+ * a node taken out can go back where it was, wherever its siblings are by
+ * then; and the namespaces declared on the root. */
+@interface ORMXMLPlaces : NSObject
 - (instancetype)initWithDocument:(NSXMLDocument *)document;
 @property (nonatomic, readonly, weak) NSXMLDocument *document;
-@property (nonatomic, readonly) BOOL isEmpty;
-- (void)willChange:(NSXMLElement *)element;
-/* Each element put back as it was; the journal that does the change again. */
-- (ORMXMLJournal *)restore;
+/* Whether the node is in the document. */
+- (BOOL)holds:(NSXMLNode *)node;
+/* The node back in the document where it was taken out, with what held
+ * it; NO where it was never in it, or cannot go back. */
+- (BOOL)putBack:(NSXMLNode *)node;
+/* The last child of the name (and the value of the key attribute, unless
+ * nil) taken out of the parent, back where it was; nil where none was. */
+- (NSXMLElement *)putBackChild:(NSString *)local uri:(NSString *)uri key:(NSString *)key value:(NSString *)value
+                            of:(NSXMLElement *)parent;
+/* The last container of the name taken out of the parent empty, back
+ * where it was (ORMEnsureChild's). */
+- (NSXMLElement *)putBackContainer:(NSString *)local uri:(NSString *)uri of:(NSXMLElement *)parent;
+/* Whether ORMEnsureChild, or a writer that said so, made the container
+ * while open. */
+- (BOOL)made:(NSXMLElement *)container;
+- (void)didMake:(NSXMLElement *)container;
+/* The namespaces declared while open that nothing in the document uses
+ * any more taken away. */
+- (void)dropUnusedDeclarations;
+- (void)open;
+- (void)close;
 @end
 
-/* Journals kept: a change is recorded in each, so that one opened inside
- * another (a group that may be refused) puts back its own part. */
-void ORMOpenJournal(ORMXMLJournal *journal);
-void ORMCloseJournal(ORMXMLJournal *journal);
-void ORMWillChange(NSXMLNode *node);
+/* What a writer makes again, where places are open: the child it took out
+ * of the parent, back where it was (-putBackChild:uri:key:value:of:); nil
+ * where none was. */
+NSXMLElement *ORMPutBackChild(NSXMLElement *parent, NSString *uri, NSString *local, NSString *key, NSString *value);
 void ORMAddChild(NSXMLElement *parent, NSXMLNode *child);
 void ORMInsertChildAt(NSXMLElement *parent, NSXMLNode *child, NSUInteger index);
 void ORMDetach(NSXMLNode *node);

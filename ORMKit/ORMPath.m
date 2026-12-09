@@ -12,9 +12,67 @@
 #pragma mark Implementations
 
 @implementation ORMPathedRole
+
+- (void)takeStateOf:(ORMElement *)element
+{
+	ORMPathedRole *other = (ORMPathedRole *)element;
+	[super takeStateOf:element];
+	_isNegated = other->_isNegated;
+	_role = ORMStateCopy(other->_role);
+	_purpose = other->_purpose;
+	_valueConstraint = ORMStateCopy(other->_valueConstraint);
+	_correlatedWith = ORMStateCopy(other->_correlatedWith);
+	_unifierId = ORMStateCopy(other->_unifierId);
+	_path = ORMStateCopy(other->_path);
+}
+
+- (BOOL)hasStateOf:(ORMElement *)element
+{
+	ORMPathedRole *other = (ORMPathedRole *)element;
+	return [super hasStateOf:element]
+		&& _isNegated == other->_isNegated
+		&& ORMSameState(_role, other->_role)
+		&& _purpose == other->_purpose
+		&& ORMSameState(_valueConstraint, other->_valueConstraint)
+		&& ORMSameState(_correlatedWith, other->_correlatedWith)
+		&& ORMSameState(_unifierId, other->_unifierId)
+		&& ORMSameState(_path, other->_path);
+}
 @end
 
 @implementation ORMRolePath
+
+- (void)takeStateOf:(ORMElement *)element
+{
+	ORMRolePath *other = (ORMRolePath *)element;
+	[super takeStateOf:element];
+	_rootIsNegated = other->_rootIsNegated;
+	_splitIsNegated = other->_splitIsNegated;
+	_rootObjectType = ORMStateCopy(other->_rootObjectType);
+	_rootId = ORMStateCopy(other->_rootId);
+	_rootValueConstraint = ORMStateCopy(other->_rootValueConstraint);
+	_rootUnifierId = ORMStateCopy(other->_rootUnifierId);
+	_pathedRoles = ORMStateCopy(other->_pathedRoles);
+	_subPaths = ORMStateCopy(other->_subPaths);
+	_split = other->_split;
+	_parent = ORMStateCopy(other->_parent);
+}
+
+- (BOOL)hasStateOf:(ORMElement *)element
+{
+	ORMRolePath *other = (ORMRolePath *)element;
+	return [super hasStateOf:element]
+		&& _rootIsNegated == other->_rootIsNegated
+		&& _splitIsNegated == other->_splitIsNegated
+		&& ORMSameState(_rootObjectType, other->_rootObjectType)
+		&& ORMSameState(_rootId, other->_rootId)
+		&& ORMSameState(_rootValueConstraint, other->_rootValueConstraint)
+		&& ORMSameState(_rootUnifierId, other->_rootUnifierId)
+		&& ORMSameState(_pathedRoles, other->_pathedRoles)
+		&& ORMSameState(_subPaths, other->_subPaths)
+		&& _split == other->_split
+		&& ORMSameState(_parent, other->_parent);
+}
 
 - (ORMRolePath *)leadPath
 {
@@ -44,15 +102,121 @@
 @end
 
 @implementation ORMCalculation
+
+- (void)takeStateOf:(ORMElement *)element
+{
+	ORMCalculation *other = (ORMCalculation *)element;
+	[super takeStateOf:element];
+	_isBoolean = other->_isBoolean;
+	_isAggregate = other->_isAggregate;
+	_functionName = ORMStateCopy(other->_functionName);
+	_inputs = ORMStateCopy(other->_inputs);
+	_parameterNames = ORMStateCopy(other->_parameterNames);
+	_aggregationContext = ORMStateCopy(other->_aggregationContext);
+}
+
+- (BOOL)hasStateOf:(ORMElement *)element
+{
+	ORMCalculation *other = (ORMCalculation *)element;
+	return [super hasStateOf:element]
+		&& _isBoolean == other->_isBoolean
+		&& _isAggregate == other->_isAggregate
+		&& ORMSameState(_functionName, other->_functionName)
+		&& ORMSameState(_inputs, other->_inputs)
+		&& ORMSameState(_parameterNames, other->_parameterNames)
+		&& ORMSameState(_aggregationContext, other->_aggregationContext);
+}
 @end
 
 @implementation ORMRolePathOwner
+
+- (void)takeStateOf:(ORMElement *)element
+{
+	ORMRolePathOwner *other = (ORMRolePathOwner *)element;
+	[super takeStateOf:element];
+	_paths = ORMStateCopy(other->_paths);
+	_calculations = ORMStateCopy(other->_calculations);
+	_conditions = ORMStateCopy(other->_conditions);
+	_projections = ORMStateCopy(other->_projections);
+	_projectionId = ORMStateCopy(other->_projectionId);
+	_projectionIds = ORMStateCopy(other->_projectionIds);
+}
+
+- (BOOL)hasStateOf:(ORMElement *)element
+{
+	ORMRolePathOwner *other = (ORMRolePathOwner *)element;
+	return [super hasStateOf:element]
+		&& ORMSameState(_paths, other->_paths)
+		&& ORMSameState(_calculations, other->_calculations)
+		&& ORMSameState(_conditions, other->_conditions)
+		&& ORMSameState(_projections, other->_projections)
+		&& ORMSameState(_projectionId, other->_projectionId)
+		&& ORMSameState(_projectionIds, other->_projectionIds);
+}
 @end
 
 @implementation ORMDerivationRule
+
+- (void)takeStateOf:(ORMElement *)element
+{
+	ORMDerivationRule *other = (ORMDerivationRule *)element;
+	[super takeStateOf:element];
+	_isPartial = other->_isPartial;
+	_isStored = other->_isStored;
+	_isSubtypeRule = other->_isSubtypeRule;
+	_hasRolePath = other->_hasRolePath;
+	_hasExpression = other->_hasExpression;
+	_informalText = ORMStateCopy(other->_informalText);
+	_pathId = ORMStateCopy(other->_pathId);
+	_pathName = ORMStateCopy(other->_pathName);
+	_noteId = ORMStateCopy(other->_noteId);
+}
+
+- (BOOL)hasStateOf:(ORMElement *)element
+{
+	ORMDerivationRule *other = (ORMDerivationRule *)element;
+	return [super hasStateOf:element]
+		&& _isPartial == other->_isPartial
+		&& _isStored == other->_isStored
+		&& _isSubtypeRule == other->_isSubtypeRule
+		&& _hasRolePath == other->_hasRolePath
+		&& _hasExpression == other->_hasExpression
+		&& ORMSameState(_informalText, other->_informalText)
+		&& ORMSameState(_pathId, other->_pathId)
+		&& ORMSameState(_pathName, other->_pathName)
+		&& ORMSameState(_noteId, other->_noteId);
+}
 @end
 
 @implementation ORMInstance
+
+- (void)takeStateOf:(ORMElement *)element
+{
+	ORMInstance *other = (ORMInstance *)element;
+	[super takeStateOf:element];
+	_objectType = ORMStateCopy(other->_objectType);
+	_value = ORMStateCopy(other->_value);
+	_elementName = ORMStateCopy(other->_elementName);
+	_invariantValue = ORMStateCopy(other->_invariantValue);
+	_identifyingRoleInstances = ORMStateCopy(other->_identifyingRoleInstances);
+	_supertypeInstanceId = ORMStateCopy(other->_supertypeInstanceId);
+	_objectifiedInstanceId = ORMStateCopy(other->_objectifiedInstanceId);
+	_unaryRoleIds = ORMStateCopy(other->_unaryRoleIds);
+}
+
+- (BOOL)hasStateOf:(ORMElement *)element
+{
+	ORMInstance *other = (ORMInstance *)element;
+	return [super hasStateOf:element]
+		&& ORMSameState(_objectType, other->_objectType)
+		&& ORMSameState(_value, other->_value)
+		&& ORMSameState(_elementName, other->_elementName)
+		&& ORMSameState(_invariantValue, other->_invariantValue)
+		&& ORMSameState(_identifyingRoleInstances, other->_identifyingRoleInstances)
+		&& ORMSameState(_supertypeInstanceId, other->_supertypeInstanceId)
+		&& ORMSameState(_objectifiedInstanceId, other->_objectifiedInstanceId)
+		&& ORMSameState(_unaryRoleIds, other->_unaryRoleIds);
+}
 
 - (NSDictionary<NSString *, ORMInstance *> *)identifyingInstancesByRole
 {
@@ -117,12 +281,67 @@
 	return [parts count] > 0 ? [parts componentsJoinedByString:@", "] : @"?";
 }
 
+
+/* The instance an instance is identified as: a subtype's with no
+ * identifier of its own is its supertype's. */
+- (ORMInstance *)identifiedInstance
+{
+	ORMInstance *instance = self;
+	while ([instance supertypeInstance] != nil && instance.objectType.preferredIdentifier == nil) {
+		instance = [instance supertypeInstance];
+	}
+	return instance;
+}
+
+/* The instance a subtype's instances come down to. */
+- (ORMInstance *)rootInstance
+{
+	ORMInstance *instance = self;
+	while ([instance supertypeInstance] != nil) {
+		instance = [instance supertypeInstance];
+	}
+	return instance;
+}
 @end
 
 @implementation ORMFactInstance
+
+- (void)takeStateOf:(ORMElement *)element
+{
+	ORMFactInstance *other = (ORMFactInstance *)element;
+	[super takeStateOf:element];
+	_isKeptOnPlayer = other->_isKeptOnPlayer;
+	_factType = ORMStateCopy(other->_factType);
+	_instancesByRole = ORMStateCopy(other->_instancesByRole);
+	_roleInstanceIds = ORMStateCopy(other->_roleInstanceIds);
+}
+
+- (BOOL)hasStateOf:(ORMElement *)element
+{
+	ORMFactInstance *other = (ORMFactInstance *)element;
+	return [super hasStateOf:element]
+		&& _isKeptOnPlayer == other->_isKeptOnPlayer
+		&& ORMSameState(_factType, other->_factType)
+		&& ORMSameState(_instancesByRole, other->_instancesByRole)
+		&& ORMSameState(_roleInstanceIds, other->_roleInstanceIds);
+}
 @end
 
 @implementation ORMCardinality
+
+- (void)takeStateOf:(ORMElement *)element
+{
+	ORMCardinality *other = (ORMCardinality *)element;
+	[super takeStateOf:element];
+	_ranges = ORMStateCopy(other->_ranges);
+}
+
+- (BOOL)hasStateOf:(ORMElement *)element
+{
+	ORMCardinality *other = (ORMCardinality *)element;
+	return [super hasStateOf:element]
+		&& ORMSameState(_ranges, other->_ranges);
+}
 @end
 
 #pragma mark Lookups
@@ -137,6 +356,24 @@
 @end
 
 @implementation ORMRoleInstance
+
+- (void)takeStateOf:(ORMElement *)element
+{
+	ORMRoleInstance *other = (ORMRoleInstance *)element;
+	[super takeStateOf:element];
+	_role = ORMStateCopy(other->_role);
+	_elementName = ORMStateCopy(other->_elementName);
+	_instanceId = ORMStateCopy(other->_instanceId);
+}
+
+- (BOOL)hasStateOf:(ORMElement *)element
+{
+	ORMRoleInstance *other = (ORMRoleInstance *)element;
+	return [super hasStateOf:element]
+		&& ORMSameState(_role, other->_role)
+		&& ORMSameState(_elementName, other->_elementName)
+		&& ORMSameState(_instanceId, other->_instanceId);
+}
 
 - (ORMInstance *)instance
 {
@@ -760,6 +997,7 @@
 {
 	if ([element isKindOfClass:[ORMRoleInstance class]]) {
 		ORMRole *role = [(ORMRoleInstance *)element role];
+		[self willChange:role];
 		role.roleInstances = [role.roleInstances ?: @[] arrayByAddingObject:element];
 	} else {
 		[[self populationListOf:element] addObject:element];
@@ -771,6 +1009,7 @@
 {
 	if ([element isKindOfClass:[ORMRoleInstance class]]) {
 		ORMRole *role = [(ORMRoleInstance *)element role];
+		[self willChange:role];
 		role.roleInstances = ORMWithout(role.roleInstances, element);
 	} else {
 		NSMutableArray *list = [self populationListOf:element];
@@ -805,6 +1044,7 @@
 	} else {
 		[rules removeObjectForKey:fact.identifier];
 	}
+	[self willChange:fact];
 	fact.isDerived = rule != nil && (rule.pathId != nil || rule.hasExpression);
 }
 
@@ -843,6 +1083,7 @@
 	}
 	[self registerElement:joinPath];
 	[[self.extras objectForKey:@"joinPaths"] setObject:joinPath forKey:sequence.identifier];
+	[self willChange:sequence];
 	sequence.hasJoinPath = YES;
 }
 

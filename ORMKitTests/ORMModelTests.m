@@ -1,5 +1,6 @@
 /* Copyright (c) 2026 the ORMKit contributors. LGPL 2.1. */
 #import "ORMTestSupport.h"
+#import <objc/runtime.h>
 
 /* The projection, checked against what NORMA itself derived and saved in
  * its files: the underscored attributes are NORMA's own reading of the
@@ -11,6 +12,91 @@ static NSString *
 ORMMultiplicityText(ORMMultiplicity multiplicity)
 {
 	return @[ @"Unspecified", @"ZeroToOne", @"ZeroToMany", @"ExactlyOne", @"OneToMany", @"Indeterminate" ][multiplicity];
+}
+
+/* An object instance variable set as ARC would: weak where its property
+ * is, else strong. */
+static void
+ORMSetObjectIvar(id object, Class owner, Ivar ivar, id value)
+{
+	BOOL weak = NO;
+	unsigned int count = 0;
+	objc_property_t *properties = class_copyPropertyList(owner, &count);
+	for (unsigned int i = 0; i < count; i++) {
+		const char *attributes = property_getAttributes(properties[i]);
+		NSString *text = [NSString stringWithUTF8String:attributes];
+		NSString *named = [NSString stringWithFormat:@",V%s", ivar_getName(ivar)];
+		if ([text hasSuffix:named] || [text rangeOfString:[named stringByAppendingString:@","]].location != NSNotFound) {
+			weak = [text rangeOfString:@",W"].location != NSNotFound;
+		}
+	}
+	free(properties);
+	void *slot = (char *)(__bridge void *)object + ivar_getOffset(ivar);
+	if (weak) {
+		*(__weak id *)slot = value;
+	} else {
+		*(__strong id *)slot = value;
+	}
+}
+
+/* Every class of element ORMKit has. */
+static NSArray<Class> *
+ORMElementClasses(void)
+{
+	NSMutableArray<Class> *classes = [NSMutableArray array];
+	int count = objc_getClassList(NULL, 0);
+	Class *all = (Class *)calloc((size_t)count, sizeof(Class));
+	count = objc_getClassList(all, count);
+	for (int i = 0; i < count; i++) {
+		for (Class c = all[i]; c != Nil; c = class_getSuperclass(c)) {
+			if (c == [ORMElement class]) {
+				[classes addObject:all[i]];
+				break;
+			}
+		}
+	}
+	free(all);
+	return classes;
+}
+
+/* A value of the ivar's class unlike any a new element holds: a
+ * collection with something in it, a string, a new object. */
+static id
+ORMUnlikeValue(Ivar ivar)
+{
+	NSString *type = [NSString stringWithUTF8String:ivar_getTypeEncoding(ivar)];
+	Class c = [NSObject class];
+	if ([type length] > 3) {
+		c = NSClassFromString([type substringWithRange:NSMakeRange(2, [type length] - 3)]) ?: c;
+	}
+	id marker = @"unlike";
+	if ([c isSubclassOfClass:[NSString class]]) {
+		return [[c alloc] initWithString:marker];
+	}
+	if ([c isSubclassOfClass:[NSArray class]] || [c isSubclassOfClass:[NSSet class]]
+	    || [c isSubclassOfClass:[NSOrderedSet class]]) {
+		return [[c alloc] initWithObjects:&marker count:1];
+	}
+	if ([c isSubclassOfClass:[NSDictionary class]]) {
+		return [[c alloc] initWithObjects:&marker forKeys:&marker count:1];
+	}
+	if ([c isSubclassOfClass:[NSMapTable class]]) {
+		NSMapTable *table = [NSMapTable strongToStrongObjectsMapTable];
+		[table setObject:marker forKey:marker];
+		return table;
+	}
+	if ([c isSubclassOfClass:[NSHashTable class]]) {
+		NSHashTable *table = [NSHashTable hashTableWithOptions:NSPointerFunctionsStrongMemory];
+		[table addObject:marker];
+		return table;
+	}
+	if ([c isSubclassOfClass:[NSNumber class]]) {
+		return @7;
+	}
+	if ([c isSubclassOfClass:[NSXMLElement class]]) {
+		return [[NSXMLElement alloc] initWithName:marker];
+	}
+	return [[c alloc] init];
 }
 
 @implementation ORMModelTests
@@ -165,6 +251,65 @@ ORMMultiplicityText(ORMMultiplicity multiplicity)
 	XCTAssertEqualObjects([[[editor.model elementWithId:gender] valueConstraint] displayText], @"{'M', 'F'}");
 	XCTAssertTrue([editor.objectTypeEditor setValueConstraint:@"(0..100]" of:gender reason:&reason], @"%@", reason);
 	XCTAssertEqualObjects([[[editor.model elementWithId:gender] valueConstraint] displayText], @"{(0..100]}");
+}
+
+
+- (void)testASnapshotHoldsEveryValueAndLinkOfAnElementButItsXML
+{
+	NSArray<Class> *classes = ORMElementClasses();
+	XCTAssertGreaterThan([classes count], (NSUInteger)20);
+	NSMutableArray *kept = [NSMutableArray array];
+	for (Class cls in classes) {
+		ORMElement *blank = [[cls alloc] init];
+		XCTAssertTrue([[blank snapshot] hasStateOf:blank], @"%@", cls);
+		for (Class c = cls; c != [NSObject class]; c = class_getSuperclass(c)) {
+			unsigned int count = 0;
+			Ivar *ivars = class_copyIvarList(c, &count);
+			for (unsigned int i = 0; i < count; i++) {
+				/* Where it is written is the writer's, not the model's. */
+				if (c == [ORMElement class] && strcmp(ivar_getName(ivars[i]), "_element") == 0) {
+					continue;
+				}
+				NSString *name = [NSString stringWithFormat:@"%@ %s", cls, ivar_getName(ivars[i])];
+				ORMElement *changed = [blank snapshot];
+				const char *type = ivar_getTypeEncoding(ivars[i]);
+				if (type[0] == '@') {
+					id value = ORMUnlikeValue(ivars[i]);
+					[kept addObject:value];
+					ORMSetObjectIvar(changed, c, ivars[i], value);
+				} else {
+					unsigned char *bytes = (unsigned char *)(__bridge void *)changed + ivar_getOffset(ivars[i]);
+					bytes[0] ^= 1;
+				}
+				XCTAssertFalse([changed hasStateOf:blank], @"-hasStateOf: misses %@", name);
+				ORMElement *snapshot = [changed snapshot];
+				XCTAssertTrue([snapshot hasStateOf:changed], @"-takeStateOf: misses %@", name);
+				[blank restoreSnapshot:changed];
+				XCTAssertTrue([blank hasStateOf:changed], @"-restoreSnapshot: misses %@", name);
+				[blank restoreSnapshot:[[cls alloc] init]];
+			}
+			free(ivars);
+		}
+	}
+}
+
+- (void)testASnapshotRestoresAModelElementAsItWas
+{
+	ORMModel *model = [self model:@"StockMate.orm"];
+	for (ORMElement *element in [(NSArray<ORMElement *> *)model.objectTypes arrayByAddingObjectsFromArray:model.factTypes]) {
+		ORMElement *before = [element snapshot];
+		XCTAssertTrue([before hasStateOf:element], @"%@", element.name);
+		XCTAssertTrue(before != element);
+	}
+	ORMObjectType *type = [model.objectTypes firstObject];
+	ORMElement *before = [type snapshot];
+	NSUInteger roles = [type.playedRoles count];
+	XCTAssertGreaterThan(roles, (NSUInteger)0);
+	[type setValue:@[] forKey:@"playedRoles"];
+	XCTAssertFalse([type hasStateOf:before]);
+	[type restoreSnapshot:before];
+	XCTAssertEqual([type.playedRoles count], roles);
+	XCTAssertTrue([type hasStateOf:before]);
 }
 
 @end

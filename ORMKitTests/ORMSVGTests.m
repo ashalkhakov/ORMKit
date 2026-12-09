@@ -40,7 +40,7 @@
 {
 	ORMModel *model = [ORMModel modelOfDocument:[self fixtureDocument:@"StockMate.orm"] reason:NULL];
 	ORMDiagram *diagram = [model.diagrams firstObject];
-	NSString *svg = ORMSVGOfDiagram(diagram, NO);
+	NSString *svg = [diagram SVGDark:NO];
 	NSXMLDocument *document = [self parse:svg];
 	NSXMLElement *root = [document rootElement];
 	XCTAssertEqualObjects([root localName], @"svg");
@@ -75,10 +75,10 @@
 	                                                     onDiagram:diagramId at:ORMAutomaticPlacement reason:&reason];
 	XCTAssertNotNil(person, @"%@", reason);
 	NSString *shadow = [NSString stringWithFormat:@"fill=\"%@\"", DKColorHex(ORMDiagramShadow(NO))];
-	NSString *svg = ORMSVGOfDiagram([editor.model.diagrams firstObject], NO);
+	NSString *svg = [[editor.model.diagrams firstObject] SVGDark:NO];
 	XCTAssertEqual([[svg componentsSeparatedByString:shadow] count], (NSUInteger)1, @"one shape: no shadow");
 	XCTAssertNotNil([editor.diagramEditor addShapeOfElement:person onDiagram:diagramId at:ORMAutomaticPlacement]);
-	svg = ORMSVGOfDiagram([editor.model.diagrams firstObject], NO);
+	svg = [[editor.model.diagrams firstObject] SVGDark:NO];
 	XCTAssertEqual([[svg componentsSeparatedByString:shadow] count] - 1, (NSUInteger)2, @"two shapes, each shaded");
 	[self parse:svg];
 }
@@ -86,7 +86,7 @@
 - (void)testDarkPaper
 {
 	ORMModel *model = [ORMModel modelOfDocument:[self fixtureDocument:@"StockMate.orm"] reason:NULL];
-	NSString *svg = ORMSVGOfDiagram([model.diagrams firstObject], YES);
+	NSString *svg = [[model.diagrams firstObject] SVGDark:YES];
 	XCTAssertTrue([svg rangeOfString:@"fill=\"#1f1f21\""].location != NSNotFound);
 }
 
@@ -97,7 +97,7 @@
 	for (NSString *name in [self allNormaFiles]) {
 		ORMModel *model = [ORMModel modelOfDocument:[self fixtureDocument:name] reason:NULL];
 		for (ORMDiagram *diagram in model.diagrams) {
-			NSXMLDocument *document = [self parse:ORMSVGOfDiagram(diagram, NO)];
+			NSXMLDocument *document = [self parse:[diagram SVGDark:NO]];
 			/* NORMA keeps empty diagrams too: the title and paper only. */
 			BOOL empty = [[diagram allShapes] count] == 0;
 			XCTAssertTrue((empty || [[[document rootElement] children] count] > 2), @"%@: %@", name, diagram.name);

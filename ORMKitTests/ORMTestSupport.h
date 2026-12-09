@@ -12,6 +12,12 @@
 @property (nonatomic, readonly, strong) NSXMLElement *element;
 @end
 
+/* Whether an element's values and links are another's: what the tests
+ * check its snapshot against. */
+@interface ORMElement (ORMStateComparison)
+- (BOOL)hasStateOf:(ORMElement *)element;
+@end
+
 /* What every ORMKit test shares: the fixtures, found beside this file, so
  * the tests run from a source tree on both platforms. */
 @interface ORMTestCase : XCTestCase

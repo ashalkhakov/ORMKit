@@ -7,6 +7,12 @@
 #endif
 #include <stdio.h>
 
+@interface ORMQueryPlan (ormtool)
+/* The rows the plan finds in the model's sample population, as a table;
+ * nil when it has none. */
+- (NSString *)rowsTextIn:(ORMModel *)model planner:(ORMQueryPlanner *)planner;
+@end
+
 /* ORMKit from the command line: what CI smoke-tests, and what scripts use.
  *
  *   ormtool verbalize [--html] model.orm     the model as FORML sentences
@@ -299,49 +305,6 @@ ORMSync(NSArray<NSString *> *given)
 	return 0;
 }
 
-/* The rows the plan finds in the model's sample population, as a table;
- * nil when it has none. */
-static NSString *
-ORMRowsText(ORMModel *model, ORMQueryPlanner *planner, ORMQueryPlan *plan)
-{
-	BOOL populated = NO;
-	for (ORMObjectType *type in model.objectTypes) {
-		populated = populated || [[type instances] count] > 0;
-	}
-	if (!populated || plan.entityName == nil) {
-		return nil;
-	}
-	ORMPopulationStore *store = [[ORMPopulationStore alloc] initWithModel:model coreData:planner.coreData];
-	NSError *error = nil;
-	NSManagedObjectContext *context = [store newContextWithError:&error];
-	ORMQueryResult *result = context != nil
-		? [[[ORMQueryInterpreter alloc] initWithModel:store.managedObjectModel] executePlan:plan inContext:context
-		                                                                              error:&error]
-		: nil;
-	if (result == nil) {
-		return [NSString stringWithFormat:@"\nno rows: %@\n", [error localizedDescription]];
-	}
-	NSMutableArray *lines = [NSMutableArray arrayWithObject:[result.columnTitles componentsJoinedByString:@" | "]];
-	for (NSArray *row in result.rows) {
-		NSMutableArray *cells = [NSMutableArray array];
-		for (id value in row) {
-			/* An object identified by several values: "BSc, UQ". */
-			id shown = value;
-			if ([value isKindOfClass:[NSArray class]]) {
-				NSMutableArray *parts = [NSMutableArray array];
-				for (id part in value) {
-					[parts addObject:part == [NSNull null] ? @"-" : [part description]];
-				}
-				shown = [parts componentsJoinedByString:@", "];
-			}
-			[cells addObject:shown == [NSNull null] ? @"-" : [shown description]];
-		}
-		[lines addObject:[cells componentsJoinedByString:@" | "]];
-	}
-	return [NSString stringWithFormat:@"\nsample population: %lu %@\n%@\n", (unsigned long)[result.rows count],
-	                                  [result.rows count] == 1 ? @"row" : @"rows", [lines componentsJoinedByString:@"\n"]];
-}
-
 int
 main(int argc, const char *argv[])
 {
@@ -558,7 +521,7 @@ main(int argc, const char *argv[])
 					initWithModel:[planner.coreData managedObjectModel]];
 				NSString *program = plan.entityName != nil ? [interpreter programForPlan:plan error:NULL] : nil;
 				ORMPrint([NSString stringWithFormat:@"\n%@\n\n%@\n", [plan text], program ?: @""]);
-				ORMPrint([ORMRowsText(model, planner, plan) ?: @"" stringByAppendingString:@"\n"]);
+				ORMPrint([[plan rowsTextIn:model planner:planner] ?: @"" stringByAppendingString:@"\n"]);
 			}
 			if (!found) {
 				fprintf(stderr, "ormtool: %s\n", [args count] > 2 ? "no query of that name" : "the model has no queries");
@@ -823,7 +786,7 @@ main(int argc, const char *argv[])
 				return 1;
 			}
 			if (!toDirectory) {
-				NSString *svg = ORMSVGOfDiagram([diagrams firstObject], dark);
+				NSString *svg = [[diagrams firstObject] SVGDark:dark];
 				if (out == nil || [out isEqualToString:@"-"]) {
 					ORMPrint(svg);
 					return 0;
@@ -846,7 +809,7 @@ main(int argc, const char *argv[])
 				[used addObject:[stem lowercaseString]];
 				NSString *name = [stem stringByAppendingString:@".svg"];
 				NSString *path = [out stringByAppendingPathComponent:name];
-				if (![ORMSVGOfDiagram(diagram, dark) writeToFile:path atomically:YES encoding:NSUTF8StringEncoding
+				if (![[diagram SVGDark:dark] writeToFile:path atomically:YES encoding:NSUTF8StringEncoding
 				                                           error:NULL]) {
 					fprintf(stderr, "ormtool: cannot write %s\n", [path UTF8String]);
 					return 1;
@@ -858,3 +821,49 @@ main(int argc, const char *argv[])
 		return ORMUsage();
 	}
 }
+
+@implementation ORMQueryPlan (ormtool)
+
+/* The rows the plan finds in the model's sample population, as a table;
+ * nil when it has none. */
+- (NSString *)rowsTextIn:(ORMModel *)model planner:(ORMQueryPlanner *)planner
+{
+	BOOL populated = NO;
+	for (ORMObjectType *type in model.objectTypes) {
+		populated = populated || [[type instances] count] > 0;
+	}
+	if (!populated || self.entityName == nil) {
+		return nil;
+	}
+	ORMPopulationStore *store = [[ORMPopulationStore alloc] initWithModel:model coreData:planner.coreData];
+	NSError *error = nil;
+	NSManagedObjectContext *context = [store newContextWithError:&error];
+	ORMQueryResult *result = context != nil
+		? [[[ORMQueryInterpreter alloc] initWithModel:store.managedObjectModel] executePlan:self inContext:context
+		                                                                              error:&error]
+		: nil;
+	if (result == nil) {
+		return [NSString stringWithFormat:@"\nno rows: %@\n", [error localizedDescription]];
+	}
+	NSMutableArray *lines = [NSMutableArray arrayWithObject:[result.columnTitles componentsJoinedByString:@" | "]];
+	for (NSArray *row in result.rows) {
+		NSMutableArray *cells = [NSMutableArray array];
+		for (id value in row) {
+			/* An object identified by several values: "BSc, UQ". */
+			id shown = value;
+			if ([value isKindOfClass:[NSArray class]]) {
+				NSMutableArray *parts = [NSMutableArray array];
+				for (id part in value) {
+					[parts addObject:part == [NSNull null] ? @"-" : [part description]];
+				}
+				shown = [parts componentsJoinedByString:@", "];
+			}
+			[cells addObject:shown == [NSNull null] ? @"-" : [shown description]];
+		}
+		[lines addObject:[cells componentsJoinedByString:@" | "]];
+	}
+	return [NSString stringWithFormat:@"\nsample population: %lu %@\n%@\n", (unsigned long)[result.rows count],
+	                                  [result.rows count] == 1 ? @"row" : @"rows", [lines componentsJoinedByString:@"\n"]];
+}
+
+@end

@@ -10,6 +10,15 @@
 #import "ORMCDModel.h"
 #import <CoreData/CoreData.h>
 
+@interface ORMForm (ORMFlowWalk)
+/* Whether the form's owned object of the group is wanted: needed (a
+ * customer's contact), or anything of it entered. */
+- (BOOL)wantsOwnedOf:(NSString *)group values:(NSDictionary *)values;
+
+/* Whether the object is of the subtype, as the form's kind says. */
+- (BOOL)isOfSubtype:(NSString *)subtype values:(NSDictionary *)values inContext:(NSManagedObjectContext *)context;
+@end
+
 static NSString * const ORMFlowWalkErrorDomain = @"ORMFlowWalk";
 
 static NSError *
@@ -124,12 +133,6 @@ ORMFlowWalkText(id value)
 	return ways;
 }
 
-static NSString *
-ORMFlowWalkName(ORMFlowScreen *screen)
-{
-	return screen.name ?: screen.identifier ?: @"?";
-}
-
 #pragma mark Opening
 
 - (BOOL)beginAt:(NSString *)entryName error:(NSError **)error
@@ -167,41 +170,6 @@ ORMFlowWalkName(ORMFlowScreen *screen)
 	return YES;
 }
 
-/* Whether the form's owned object of the group is wanted: needed (a
- * customer's contact), or anything of it entered. */
-static BOOL
-ORMFlowWalkWanted(ORMForm *form, NSString *group, NSDictionary *values)
-{
-	for (NSDictionary *each in [form groups]) {
-		if ([[each objectForKey:@"name"] isEqualToString:group] && [[each objectForKey:@"needed"] boolValue]) {
-			return YES;
-		}
-	}
-	NSString *within = [group stringByAppendingString:@"/"];
-	for (ORMFormElement *element in form.elements) {
-		if (element.written && ([element.group isEqualToString:group] || [element.group hasPrefix:within])
-		    && [[[values objectForKey:element.name] description] length] > 0) {
-			return YES;
-		}
-	}
-	return NO;
-}
-
-/* Whether the object is of the subtype, as the form's kind says. */
-static BOOL
-ORMFlowWalkIsKind(ORMForm *form, NSString *subtype, NSDictionary *values, NSManagedObjectContext *context)
-{
-	for (ORMFormElement *element in form.elements) {
-		if ([element.kind isEqualToString:@"subtype"]) {
-			NSDictionary *entities = [[[context persistentStoreCoordinator] managedObjectModel] entitiesByName];
-			NSEntityDescription *chosen = [entities objectForKey:[[values objectForKey:element.name] description] ?: @""];
-			NSEntityDescription *part = [entities objectForKey:subtype];
-			return chosen != nil && part != nil && [chosen isKindOfEntity:part];
-		}
-	}
-	return YES;
-}
-
 /* A screen as it opens: a list's rows read, a form's session opened with
  * what it is given (its given nodes' values, by id). */
 - (ORMFlowWalkFrame *)open:(ORMFlowScreen *)screen given:(NSDictionary<NSString *, NSString *> *)given error:(NSError **)error
@@ -211,7 +179,7 @@ ORMFlowWalkIsKind(ORMForm *form, NSString *subtype, NSDictionary *values, NSMana
 	ORMQuery *query = [_flow queryOf:screen inModel:_model];
 	if (query == nil) {
 		if (error != NULL) {
-			*error = ORMFlowWalkError([NSString stringWithFormat:@"%@ shows nothing the model has.", ORMFlowWalkName(screen)]);
+			*error = ORMFlowWalkError([NSString stringWithFormat:@"%@ shows nothing the model has.", [screen displayName]]);
 		}
 		return nil;
 	}
@@ -224,7 +192,7 @@ ORMFlowWalkIsKind(ORMForm *form, NSString *subtype, NSDictionary *values, NSMana
 		}];
 		if (result == nil) {
 			if (error != NULL) {
-				*error = ORMFlowWalkError([NSString stringWithFormat:@"%@ cannot be listed: %@", ORMFlowWalkName(screen),
+				*error = ORMFlowWalkError([NSString stringWithFormat:@"%@ cannot be listed: %@", [screen displayName],
 				                                                    failed.localizedDescription ?: [plan.notes componentsJoinedByString:@" "]]);
 			}
 			return nil;
@@ -257,7 +225,7 @@ ORMFlowWalkIsKind(ORMForm *form, NSString *subtype, NSDictionary *values, NSMana
 	ORMForm *form = document != nil ? [ORMForm formWithPropertyList:[document tablePropertyList] error:error] : nil;
 	if (form == nil) {
 		if (error != NULL && reason != nil) {
-			*error = ORMFlowWalkError([NSString stringWithFormat:@"%@ is no form to open: %@", ORMFlowWalkName(screen), reason]);
+			*error = ORMFlowWalkError([NSString stringWithFormat:@"%@ is no form to open: %@", [screen displayName], reason]);
 		}
 		return nil;
 	}
@@ -286,8 +254,8 @@ ORMFlowWalkIsKind(ORMForm *form, NSString *subtype, NSDictionary *values, NSMana
 		NSMutableArray *missing = [NSMutableArray array];
 		for (NSString *name in [[required allKeys] sortedArrayUsingSelector:@selector(compare:)]) {
 			ORMFormElement *element = [form elementNamed:name];
-			if (element == nil || (element.group != nil && !ORMFlowWalkWanted(form, element.group, values))
-			    || (element.subtype != nil && !ORMFlowWalkIsKind(form, element.subtype, values, context))) {
+			if (element == nil || (element.group != nil && ![form wantsOwnedOf:element.group values:values])
+			    || (element.subtype != nil && ![form isOfSubtype:element.subtype values:values inContext:context])) {
 				continue;
 			}
 			if ([[[values objectForKey:name] description] length] == 0) {
@@ -406,7 +374,7 @@ ORMFlowWalkIsKind(ORMForm *form, NSString *subtype, NSDictionary *values, NSMana
 /* A screen as the log says it: a list's rows, a form's given values. */
 - (NSString *)said:(ORMFlowWalkFrame *)frame
 {
-	NSString *name = ORMFlowWalkName(frame.screen);
+	NSString *name = [frame.screen displayName];
 	if (frame.session == nil) {
 		NSMutableArray *labels = [NSMutableArray array];
 		for (NSUInteger i = 0; i < [frame.rows count]; i++) {
@@ -483,7 +451,7 @@ ORMFlowWalkIsKind(ORMForm *form, NSString *subtype, NSDictionary *values, NSMana
 	BOOL rowChosen = [transition.on isEqualToString:ORMFlowOnRowChosen];
 	if (rowChosen && row >= [frame.rows count]) {
 		if (error != NULL) {
-			*error = ORMFlowWalkError([NSString stringWithFormat:@"%@ has no row %lu to choose.", ORMFlowWalkName(frame.screen),
+			*error = ORMFlowWalkError([NSString stringWithFormat:@"%@ has no row %lu to choose.", [frame.screen displayName],
 			                                                    (unsigned long)row + 1]);
 		}
 		return NO;
@@ -496,7 +464,7 @@ ORMFlowWalkIsKind(ORMForm *form, NSString *subtype, NSDictionary *values, NSMana
 	} else if (transition.control != nil) {
 		how = [NSString stringWithFormat:@"%@ %@", how, transition.control];
 	}
-	NSString *from = ORMFlowWalkName(frame.screen);
+	NSString *from = [frame.screen displayName];
 	if ([transition.kind isEqualToString:ORMFlowKindBack] || [transition.kind isEqualToString:ORMFlowKindClose]) {
 		BOOL close = [transition.kind isEqualToString:ORMFlowKindClose];
 		[_frames removeLastObject];
@@ -513,7 +481,7 @@ ORMFlowWalkIsKind(ORMForm *form, NSString *subtype, NSDictionary *values, NSMana
 			}
 		}
 		[_log addObject:[NSString stringWithFormat:@"%@ —%@→ %@: %@%@", from, how, close ? @"closed" : @"back",
-		                                           under != nil ? ORMFlowWalkName(under.screen) : @"out of the flow",
+		                                           under != nil ? [under.screen displayName] : @"out of the flow",
 		                                           [returned count] > 0 ? [@", given " stringByAppendingString:[returned componentsJoinedByString:@", "]] : @""]];
 		return YES;
 	}
@@ -523,7 +491,7 @@ ORMFlowWalkIsKind(ORMForm *form, NSString *subtype, NSDictionary *values, NSMana
 		if (to == nil && error != NULL) {
 			*error = ORMFlowWalkError([NSString stringWithFormat:@"%@ goes to %@, no screen of the flow.", from, transition.toScreen ?: @"nothing"]);
 		}
-		[_log addObject:[NSString stringWithFormat:@"%@ —%@→ %@ cannot open: %@", from, how, to != nil ? ORMFlowWalkName(to) : @"?",
+		[_log addObject:[NSString stringWithFormat:@"%@ —%@→ %@ cannot open: %@", from, how, to != nil ? [to displayName] : @"?",
 		                                           error != NULL ? (*error).localizedDescription : @"?"]];
 		return NO;
 	}
@@ -558,14 +526,14 @@ ORMFlowWalkIsKind(ORMForm *form, NSString *subtype, NSDictionary *values, NSMana
 	ORMFlowWalkFrame *frame = [self frame];
 	if (frame.session == nil) {
 		if (error != NULL) {
-			*error = ORMFlowWalkError([NSString stringWithFormat:@"%@ is a list: nothing is submitted.", ORMFlowWalkName(frame.screen)]);
+			*error = ORMFlowWalkError([NSString stringWithFormat:@"%@ is a list: nothing is submitted.", [frame.screen displayName]]);
 		}
 		return NO;
 	}
 	frame.submitted = YES;
 	NSError *failed = nil;
 	BOOL saved = [frame.session save:&failed];
-	NSString *name = ORMFlowWalkName(frame.screen);
+	NSString *name = [frame.screen displayName];
 	if (saved) {
 		[_log addObject:[NSString stringWithFormat:@"%@ saved: %@", name, frame.session.savedKey ?: @"?"]];
 	} else if ([frame.session.errors count] > 0) {
@@ -625,7 +593,7 @@ ORMFlowWalkIsKind(ORMForm *form, NSString *subtype, NSDictionary *values, NSMana
 		}
 		[taken addObject:[NSValue valueWithNonretainedObject:next]];
 		if (![self take:next row:0 error:NULL] && [next.on isEqualToString:ORMFlowOnRowChosen]) {
-			[_log addObject:[NSString stringWithFormat:@"%@ has no row to choose.", ORMFlowWalkName(frame.screen)]];
+			[_log addObject:[NSString stringWithFormat:@"%@ has no row to choose.", [frame.screen displayName]]];
 		}
 	}
 	return [[_log componentsJoinedByString:@"\n"] stringByAppendingString:@"\n"];
@@ -649,6 +617,43 @@ ORMFlowWalkIsKind(ORMForm *form, NSString *subtype, NSDictionary *values, NSMana
 			[session setValue:[choices firstObject] forElement:name];
 		}
 	}
+}
+
+@end
+
+@implementation ORMForm (ORMFlowWalk)
+
+/* Whether the form's owned object of the group is wanted: needed (a
+ * customer's contact), or anything of it entered. */
+- (BOOL)wantsOwnedOf:(NSString *)group values:(NSDictionary *)values
+{
+	for (NSDictionary *each in [self groups]) {
+		if ([[each objectForKey:@"name"] isEqualToString:group] && [[each objectForKey:@"needed"] boolValue]) {
+			return YES;
+		}
+	}
+	NSString *within = [group stringByAppendingString:@"/"];
+	for (ORMFormElement *element in self.elements) {
+		if (element.written && ([element.group isEqualToString:group] || [element.group hasPrefix:within])
+		    && [[[values objectForKey:element.name] description] length] > 0) {
+			return YES;
+		}
+	}
+	return NO;
+}
+
+/* Whether the object is of the subtype, as the form's kind says. */
+- (BOOL)isOfSubtype:(NSString *)subtype values:(NSDictionary *)values inContext:(NSManagedObjectContext *)context
+{
+	for (ORMFormElement *element in self.elements) {
+		if ([element.kind isEqualToString:@"subtype"]) {
+			NSDictionary *entities = [[[context persistentStoreCoordinator] managedObjectModel] entitiesByName];
+			NSEntityDescription *chosen = [entities objectForKey:[[values objectForKey:element.name] description] ?: @""];
+			NSEntityDescription *part = [entities objectForKey:subtype];
+			return chosen != nil && part != nil && [chosen isKindOfEntity:part];
+		}
+	}
+	return YES;
 }
 
 @end

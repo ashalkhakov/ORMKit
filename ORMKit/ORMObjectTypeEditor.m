@@ -220,6 +220,8 @@ ORMDefaultDataTypeForMode(NSString *mode, ORMReferenceModeKind kind)
 		&& kind == ORMReferenceModePopular && [oldValue.playedRoles count] == 1;
 	if (removing || renaming) {
 		[_editor modelChange:removing ? @"Remove Reference Mode" : @"Set Reference Mode" with:^{
+			[_editor willChange:oldValue];
+			[_editor willChange:entity];
 			if (renaming) {
 				oldValue.name = [self valueTypeNameFor:entity.name mode:trimmed kind:ORMReferenceModePopular];
 				[_editor wrote:oldValue];
@@ -267,6 +269,7 @@ ORMDefaultDataTypeForMode(NSString *mode, ORMReferenceModeKind kind)
 		return NO;
 	}
 	[_editor modelChange:@"Set Data Type" with:^{
+		[_editor willChange:type];
 		type.dataType = [self dataTypeNamed:typeName];
 		type.dataTypeScale = MAX(scale, (NSInteger)0);
 		type.dataTypeLength = MAX(length, (NSInteger)0);
@@ -299,6 +302,7 @@ ORMDefaultDataTypeForMode(NSString *mode, ORMReferenceModeKind kind)
 		return YES;
 	}
 	[_editor modelChange:@"Set Pattern" with:^{
+		[_editor willChange:type];
 		type.valuePattern = kept;
 		[_editor wrote:type];
 	}];
@@ -322,6 +326,7 @@ ORMDefaultDataTypeForMode(NSString *mode, ORMReferenceModeKind kind)
 		return YES;
 	}
 	[_editor modelChange:flag ? @"Make Reference Data" : @"Make Not Reference Data" with:^{
+		[_editor willChange:type];
 		type.isReferenceData = flag;
 		[_editor wrote:type];
 	}];
@@ -343,6 +348,7 @@ ORMDefaultDataTypeForMode(NSString *mode, ORMReferenceModeKind kind)
 		return YES;
 	}
 	[_editor modelChange:@"Set Derivation" with:^{
+		[_editor willChange:type];
 		if (words == nil) {
 			[_editor.model setDerivationRule:nil ofSubtype:type];
 		} else {
@@ -384,6 +390,8 @@ ORMDefaultDataTypeForMode(NSString *mode, ORMReferenceModeKind kind)
 		return YES;
 	}
 	[_editor modelChange:@"Set Derivation" with:^{
+		[_editor willChange:type];
+		[_editor willChange:rule];
 		rule.isPartial = partial;
 		rule.isStored = stored;
 		[_editor wrote:type];
@@ -406,6 +414,7 @@ ORMDefaultDataTypeForMode(NSString *mode, ORMReferenceModeKind kind)
 		return YES;
 	}
 	[_editor modelChange:action with:^{
+		[_editor willChange:type];
 		[type setValue:@(flag) forKey:key];
 		[_editor wrote:type];
 	}];
@@ -446,6 +455,7 @@ ORMDefaultDataTypeForMode(NSString *mode, ORMReferenceModeKind kind)
 		return NO;
 	}
 	[_editor modelChange:value ? @"Make Value Type" : @"Make Entity Type" with:^{
+		[_editor willChange:type];
 		if (value) {
 			type.kind = ORMValueType;
 			type.dataType = [self dataTypeNamed:@"UnspecifiedDataType"];
@@ -498,6 +508,8 @@ ORMDefaultDataTypeForMode(NSString *mode, ORMReferenceModeKind kind)
 	BOOL isRole = [owner isKindOfClass:[ORMRole class]];
 	ORMValueConstraint *values = isRole ? [(ORMRole *)owner valueConstraint] : [(ORMObjectType *)owner ownValueConstraint];
 	ORMModel *model = _editor.model;
+	[_editor willChange:owner];
+	[_editor willChange:values];
 	if (parsed == nil) {
 		[model removeElement:values];
 		values = nil;

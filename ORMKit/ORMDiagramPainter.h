@@ -30,9 +30,6 @@ DKColor ORMDiagramError(void);
  * another: NORMA's shading of an element shown more than once. */
 DKColor ORMDiagramShadow(BOOL dark);
 
-/* The diagram's font: NORMA's base font, 7 points when it says none (nil
- * name: the surface's own sans serif). */
-DKFont *ORMDiagramFont(ORMDiagram *diagram, BOOL bold);
 
 /* What the canvas has picked out, for the drawing to show: the selected
  * shapes (DiagramKit's selection, by shape id), and what ORM2 adds. */
@@ -44,37 +41,56 @@ DKFont *ORMDiagramFont(ORMDiagram *diagram, BOOL bold);
 @property (nonatomic, copy) NSString *hoverElement;
 @end
 
-/* The role boxes of a fact type shape, in display order, as rectangles. */
-NSArray<NSValue *> *ORMRoleBoxes(ORMShape *factTypeShape);
-/* One role's box; NSZeroRect when the shape does not show it. */
-NSRect ORMRoleBox(ORMShape *factTypeShape, ORMRole *role);
-/* The strip the boxes make. */
-NSRect ORMRoleStrip(ORMShape *factTypeShape);
+@interface ORMDiagram (ORMDrawing)
+/* The diagram's font: NORMA's base font, 7 points when it says none (nil
+ * name: the surface's own sans serif). */
+- (DKFont *)fontBold:(BOOL)bold;
+
 /* The shape on the diagram for the object type nearest the point: an
  * object type may be shown more than once. */
-ORMShape *ORMShapeOfObjectType(ORMDiagram *diagram, ORMObjectType *type, NSPoint near);
+- (ORMShape *)shapeOfObjectType:(ORMObjectType *)type near:(NSPoint)near;
+
 /* Where a role's line meets its fact type and its player; NO when the
  * diagram does not show both. */
-BOOL ORMRoleLine(ORMDiagram *diagram, ORMShape *factTypeShape, ORMRole *role, NSPoint *atRole, NSPoint *atPlayer);
-/* The point an external constraint's dashed line goes to for a role. */
-NSPoint ORMRoleAttachment(ORMShape *factTypeShape, ORMRole *role, NSPoint from);
-/* The text a reading shape shows: "was born in", or "◀ is birthplace of"
- * when it reads against the boxes, or "… gave … to …". */
-/* With NORMA's mark of a derived fact type after it: * derived, + partly
- * derived, doubled when stored. */
-NSString *ORMReadingDisplayText(ORMShape *factTypeShape, ORMReadingOrder *order);
-
-/* The bounds an object type shape needs for its name and reference mode in
- * the diagram's font, as the surface measures it. */
-NSSize ORMObjectTypeSizeOn(id<DKSurface> surface, ORMObjectType *type, ORMDiagram *diagram);
-/* The size a reading shape needs. */
-NSSize ORMReadingSizeOn(id<DKSurface> surface, NSString *text, ORMDiagram *diagram);
+- (BOOL)lineFrom:(ORMShape *)factTypeShape role:(ORMRole *)role atRole:(NSPoint *)atRole atPlayer:(NSPoint *)atPlayer;
 
 /* Draws the diagram onto the surface. */
-void ORMPaintDiagram(ORMDiagram *diagram, id<DKSurface> surface, ORMDrawingState *state);
+- (void)paintOn:(id<DKSurface>)surface state:(ORMDrawingState *)state;
+
 /* The rectangle the diagram's drawing covers: shapes, lines and labels. */
-NSRect ORMPaintedBounds(ORMDiagram *diagram, id<DKSurface> surface);
+- (NSRect)paintedBoundsOn:(id<DKSurface>)surface;
 
 /* The diagram as an SVG document (DiagramKit's DKSVGSurface), light or
  * dark, on its paper and with its name for a title. */
-NSString *ORMSVGOfDiagram(ORMDiagram *diagram, BOOL dark);
+- (NSString *)SVGDark:(BOOL)dark;
+
+/* The size a reading shape needs for the text in the diagram's font, as
+ * the surface measures it. */
+- (NSSize)sizeOfReading:(NSString *)text on:(id<DKSurface>)surface;
+@end
+
+@interface ORMShape (ORMDrawing)
+/* The strip the role boxes make. */
+- (NSRect)roleStrip;
+
+/* The role boxes of a fact type shape, in display order, as rectangles. */
+- (NSArray<NSValue *> *)roleBoxes;
+
+/* One role's box; NSZeroRect when the shape does not show it. */
+- (NSRect)boxOfRole:(ORMRole *)role;
+
+/* The point an external constraint's dashed line goes to for a role. */
+- (NSPoint)attachmentOfRole:(ORMRole *)role from:(NSPoint)from;
+
+/* The text a reading shape shows: "was born in", or "◀ is birthplace of"
+ * when it reads against the boxes, or "… gave … to …"; with NORMA's mark
+ * of a derived fact type after it: * derived, + partly derived, doubled
+ * when stored. */
+- (NSString *)displayTextOfReading:(ORMReadingOrder *)order;
+@end
+
+@interface ORMObjectType (ORMDrawing)
+/* The bounds its shape needs for its name and reference mode in the
+ * diagram's font, as the surface measures it. */
+- (NSSize)shapeSizeOn:(id<DKSurface>)surface diagram:(ORMDiagram *)diagram;
+@end

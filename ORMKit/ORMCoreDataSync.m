@@ -3,6 +3,19 @@
 #import "ORMEditorPriv.h"
 #import "ORMModelPriv.h"
 
+@interface ORMCDEntity (ORMCoreDataSync)
+- (ORMCDProperty *)propertyMatching:(ORMCDProperty *)like;
+
+/* The sources a list of property names stands for, on an entity: a
+ * property's own, or that of the property it matches in the entity it is
+ * compared with (an adopted model's properties have none). */
+- (NSArray *)sourcesOf:(NSArray *)names comparedWith:(ORMCDEntity *)compared;
+@end
+
+@interface ORMCDModel (ORMCoreDataSync)
+- (ORMCDEntity *)entityMatching:(ORMCDEntity *)like;
+@end
+
 #define CD ORMCoreDataNamespace
 
 #pragma mark Mappings in the document
@@ -65,6 +78,7 @@
 		return YES;
 	}
 	[_editor modelChange:@"Set Model Path" with:^{
+		[_editor willChange:mapping];
 		mapping.path = path;
 		[_editor wrote:mapping];
 	}];
@@ -79,6 +93,7 @@
 		return;
 	}
 	[_editor modelChange:@"Set Validation Code Path" with:^{
+		[_editor willChange:mapping];
 		mapping.validationPath = value;
 		[_editor wrote:mapping];
 	}];
@@ -91,6 +106,7 @@
 		return;
 	}
 	[_editor modelChange:@"Set Mapping Scope" with:^{
+		[_editor willChange:mapping];
 		mapping.scope = scope;
 		mapping.scopeIds = scope == ORMScopeModel ? @[] : ids ?: @[];
 		[_editor wrote:mapping];
@@ -104,6 +120,7 @@
 		return;
 	}
 	[_editor modelChange:@"Set Identifier Mapping" with:^{
+		[_editor willChange:mapping];
 		mapping.materializesIdentifiers = flag;
 		[_editor wrote:mapping];
 	}];
@@ -116,6 +133,7 @@
 		return;
 	}
 	[_editor modelChange:@"Set OData Mapping" with:^{
+		[_editor willChange:mapping];
 		mapping.servesOData = flag;
 		[_editor wrote:mapping];
 	}];
@@ -128,6 +146,7 @@
 		return;
 	}
 	[_editor modelChange:@"Set Subtype Mapping" with:^{
+		[_editor willChange:mapping];
 		mapping.flattensSubtypesSet = @(flag);
 		[_editor wrote:mapping];
 	}];
@@ -140,6 +159,7 @@
 		return;
 	}
 	[_editor modelChange:@"Set Value Set Mapping" with:^{
+		[_editor willChange:mapping];
 		mapping.valueSetsAsEntities = flag;
 		[_editor wrote:mapping];
 	}];
@@ -154,6 +174,7 @@
 		return;
 	}
 	[_editor modelChange:@"Rename in Core Data" with:^{
+		[_editor willChange:mapping];
 		NSMutableArray *overrides = [NSMutableArray array];
 		BOOL renamed = NO;
 		for (NSArray *override in mapping.overrides) {
@@ -179,6 +200,7 @@
 		return;
 	}
 	[_editor modelChange:@"Set Sync Direction" with:^{
+		[_editor willChange:mapping];
 		mapping.syncDirection = direction;
 		[_editor wrote:mapping];
 	}];
@@ -192,6 +214,7 @@
 		return;
 	}
 	[_editor modelChange:@"Set Sync Conflicts" with:^{
+		[_editor willChange:mapping];
 		mapping.syncConflicts = value;
 		[_editor wrote:mapping];
 	}];
@@ -213,6 +236,7 @@
 		return;
 	}
 	[_editor modelChange:@"Set Sync Direction" with:^{
+		[_editor willChange:mapping];
 		NSMutableArray *syncs = [NSMutableArray array];
 		BOOL set = NO;
 		for (NSArray *sync in mapping.syncs) {
@@ -241,6 +265,7 @@
 	/* The style's own defaults then hold: what was set for another is
 	 * cleared. */
 	[_editor modelChange:@"Set Mapping Style" with:^{
+		[_editor willChange:mapping];
 		mapping.flattensSubtypesSet = nil;
 		mapping.absorbsIdentifierTypesSet = nil;
 		mapping.style = style;
@@ -255,6 +280,7 @@
 		return;
 	}
 	[_editor modelChange:@"Set Identifier Type Mapping" with:^{
+		[_editor willChange:mapping];
 		mapping.absorbsIdentifierTypesSet = @(flag);
 		[_editor wrote:mapping];
 	}];
@@ -275,6 +301,7 @@
 		return;
 	}
 	[_editor modelChange:@"Map as Transformable" with:^{
+		[_editor willChange:mapping];
 		ORMMappingOption *changed = [self optionFor:objectTypeId of:mapping];
 		changed.how = ORMMapTransformable;
 		changed.className = classValue;
@@ -305,6 +332,7 @@
 		return;
 	}
 	[_editor modelChange:@"Set Object Type Mapping" with:^{
+		[_editor willChange:mapping];
 		if (how == ORMMapAutomatically) {
 			/* With what it kept for another mapping. */
 			mapping.options = ORMWithout(mapping.options, option);
@@ -343,6 +371,7 @@
 	member.heldRoleIds = @[];
 	member.requiredRoleIds = @[];
 	[_editor modelChange:@"Add Joined Entity" with:^{
+		[_editor willChange:mapping];
 		ORMMappingOption *option = [self optionFor:objectTypeId of:mapping];
 		option.how = ORMMapJoined;
 		option.members = [option.members arrayByAddingObject:member];
@@ -370,6 +399,7 @@
 		return;
 	}
 	[_editor modelChange:@"Remove Joined Entity" with:^{
+		[_editor willChange:mapping];
 		ORMMappingOption *option = [self optionOfMember:member in:mapping];
 		option.members = ORMWithout(option.members, member);
 		[_editor wrote:mapping];
@@ -384,6 +414,7 @@
 		return;
 	}
 	[_editor modelChange:outer ? @"Make Joined Entity Outer" : @"Make Joined Entity Inner" with:^{
+		[_editor willChange:mapping];
 		member.isOuter = outer;
 		[_editor wrote:mapping];
 	}];
@@ -397,6 +428,7 @@
 		return;
 	}
 	[_editor modelChange:@"Set Joined Entity's Values Optional" with:^{
+		[_editor willChange:mapping];
 		member.correlationIsOptional = optional;
 		[_editor wrote:mapping];
 	}];
@@ -420,6 +452,7 @@
 		return;
 	}
 	[_editor modelChange:held ? @"Keep in Joined Entity" : @"Keep in Hub" with:^{
+		[_editor willChange:mapping];
 		for (ORMMappingMember *other in members) {
 			NSMutableArray *rest = [other.heldRoleIds mutableCopy];
 			[rest removeObject:roleId];
@@ -444,6 +477,7 @@
 		return;
 	}
 	[_editor modelChange:required ? @"Require in Joined Entity" : @"Make Optional in Joined Entity" with:^{
+		[_editor willChange:mapping];
 		NSMutableArray *ids = [member.requiredRoleIds mutableCopy];
 		if (required) {
 			[ids addObject:roleId];
@@ -462,6 +496,7 @@
 		return;
 	}
 	[_editor modelChange:excluded ? @"Exclude from Core Data" : @"Include in Core Data" with:^{
+		[_editor willChange:mapping];
 		NSMutableArray *ids = [mapping.excluded mutableCopy];
 		if (excluded) {
 			[ids addObject:sourceId];
@@ -480,6 +515,7 @@
 		return;
 	}
 	[_editor modelChange:@"Keep in Core Data" with:^{
+		[_editor willChange:mapping];
 		NSMutableArray *paths = [mapping.kept mutableCopy];
 		if (kept) {
 			[paths addObject:path];
@@ -505,6 +541,7 @@
 		return;
 	}
 	[_editor modelChange:@"Synchronize Core Data" with:^{
+		[_editor willChange:mapping];
 		mapping.baselineXML = contents;
 		[_editor wrote:mapping];
 	}];
@@ -556,33 +593,6 @@ ORMDataTypeForAttributeType(NSString *type)
 	return [types objectForKey:type] ?: @"UnspecifiedDataType";
 }
 
-NSString *
-ORMValueConstraintForAttribute(ORMCDAttribute *attribute)
-{
-	if ([attribute.regularExpression length] > 0) {
-		NSString *pattern = attribute.regularExpression;
-		if (![pattern hasPrefix:@"^(?:"] || ![pattern hasSuffix:@")$"]) {
-			return nil;
-		}
-		NSString *inner = [pattern substringWithRange:NSMakeRange(4, [pattern length] - 6)];
-		NSMutableArray *values = [NSMutableArray array];
-		for (NSString *alternative in [inner componentsSeparatedByString:@"|"]) {
-			NSString *plain = [alternative stringByReplacingOccurrencesOfString:@"\\" withString:@""];
-			[values addObject:[NSString stringWithFormat:@"'%@'", [plain stringByReplacingOccurrencesOfString:@"'"
-			                                                                                      withString:@"''"]]];
-		}
-		return [NSString stringWithFormat:@"{%@}", [values componentsJoinedByString:@", "]];
-	}
-	if ([attribute.attributeType isEqualToString:@"String"]) {
-		/* A string's bounds are its length, a data type's business. */
-		return nil;
-	}
-	if ([attribute.minValue length] == 0 && [attribute.maxValue length] == 0) {
-		return @"";
-	}
-	return [NSString stringWithFormat:@"{%@..%@}", attribute.minValue ?: @"", attribute.maxValue ?: @""];
-}
-
 @implementation ORMCoreDataSync
 {
 	ORMEditor *_editor;
@@ -619,44 +629,6 @@ ORMValueConstraintForAttribute(ORMCDAttribute *attribute)
 }
 
 #pragma mark Matching
-
-static ORMCDEntity *
-ORMMatchEntity(ORMCDModel *model, ORMCDEntity *like)
-{
-	if (like == nil) {
-		return nil;
-	}
-	if (like.source != nil) {
-		ORMCDEntity *traced = [model entityWithSource:like.source];
-		if (traced != nil) {
-			return traced;
-		}
-	}
-	ORMCDEntity *named = [model entityNamed:like.name];
-	/* By name only when the name is not another element's. */
-	return named.source == nil || like.source == nil || [named.source isEqualToString:like.source] ? named : nil;
-}
-
-static ORMCDProperty *
-ORMMatchProperty(ORMCDEntity *entity, ORMCDProperty *like)
-{
-	if (entity == nil || like == nil) {
-		return nil;
-	}
-	if (like.source != nil) {
-		for (ORMCDProperty *property in [entity properties]) {
-			if ([property.source isEqualToString:like.source]) {
-				return property;
-			}
-		}
-	}
-	ORMCDProperty *named = [entity propertyNamed:like.name];
-	if (named != nil && [named class] == [like class]
-	    && (named.source == nil || like.source == nil || [named.source isEqualToString:like.source])) {
-		return named;
-	}
-	return nil;
-}
 
 /* The ORM roles a property's source names: the far role, and the near
  * one -- the role of the entity's own object type. */
@@ -707,8 +679,8 @@ ORMMatchProperty(ORMCDEntity *entity, ORMCDProperty *like)
 - (void)findChanges
 {
 	for (ORMCDEntity *theirs in _theirs.entities) {
-		ORMCDEntity *base = ORMMatchEntity(_base, theirs);
-		ORMCDEntity *ours = ORMMatchEntity(_ours, theirs);
+		ORMCDEntity *base = [_base entityMatching:theirs];
+		ORMCDEntity *ours = [_ours entityMatching:theirs];
 		/* Never written by the mapping, but the ORM model maps to it
 		 * already: adopting a model made elsewhere. */
 		ORMCDEntity *before = base ?: ours;
@@ -724,7 +696,7 @@ ORMMatchProperty(ORMCDEntity *entity, ORMCDProperty *like)
 		[self compareEntity:theirs before:before ours:ours];
 	}
 	for (ORMCDEntity *base in _base.entities) {
-		if (ORMMatchEntity(_theirs, base) == nil && ORMMatchEntity(_ours, base) != nil) {
+		if ([_theirs entityMatching:base] == nil && [_ours entityMatching:base] != nil) {
 			[self deletedEntity:base];
 		}
 	}
@@ -784,8 +756,8 @@ ORMMatchProperty(ORMCDEntity *entity, ORMCDProperty *like)
 - (void)compareEntity:(ORMCDEntity *)theirs before:(ORMCDEntity *)before ours:(ORMCDEntity *)ours
 {
 	for (ORMCDProperty *property in [theirs properties]) {
-		ORMCDProperty *was = ORMMatchProperty(before, property);
-		ORMCDProperty *now = ORMMatchProperty(ours, property);
+		ORMCDProperty *was = [before propertyMatching:property];
+		ORMCDProperty *now = [ours propertyMatching:property];
 		NSString *path = [NSString stringWithFormat:@"%@.%@", theirs.name, property.name];
 		if (was == nil) {
 			was = now;
@@ -799,7 +771,7 @@ ORMMatchProperty(ORMCDEntity *entity, ORMCDProperty *like)
 		[self compareProperty:property was:was ours:now entity:theirs];
 	}
 	for (ORMCDProperty *property in [before properties]) {
-		if (ORMMatchProperty(theirs, property) == nil && ORMMatchProperty(ours, property) != nil) {
+		if ([theirs propertyMatching:property] == nil && [ours propertyMatching:property] != nil) {
 			[self deletedProperty:property of:before];
 		}
 	}
@@ -898,7 +870,7 @@ ORMMatchProperty(ORMCDEntity *entity, ORMCDProperty *like)
  * nil when they say more than one can (a pattern of any other shape). */
 - (NSString *)valueConstraintFor:(ORMCDAttribute *)attribute
 {
-	return ORMValueConstraintForAttribute(attribute);
+	return [attribute valueConstraintText];
 }
 
 - (void)deletedProperty:(ORMCDProperty *)property of:(ORMCDEntity *)entity
@@ -924,30 +896,15 @@ ORMMatchProperty(ORMCDEntity *entity, ORMCDProperty *like)
 	};
 }
 
-/* The sources a list of property names stands for, on an entity: a
- * property's own, or that of the property it matches in the entity it is
- * compared with (an adopted model's properties have none). */
-static NSArray *
-ORMSourcesOf(ORMCDEntity *entity, NSArray *names, ORMCDEntity *compared)
-{
-	NSMutableArray *sources = [NSMutableArray array];
-	for (NSString *name in names) {
-		ORMCDProperty *property = [entity propertyNamed:name];
-		NSString *source = property.source ?: ORMMatchProperty(compared, property).source;
-		[sources addObject:source ?: [@"?" stringByAppendingString:name]];
-	}
-	return sources;
-}
-
 - (void)compareUniqueness:(ORMCDEntity *)theirs before:(ORMCDEntity *)before
 {
 	NSMutableSet *was = [NSMutableSet set];
 	for (NSArray *names in before.uniquenessConstraints) {
-		[was addObject:[NSSet setWithArray:ORMSourcesOf(before, names, nil)]];
+		[was addObject:[NSSet setWithArray:[before sourcesOf:names comparedWith:nil]]];
 	}
 	NSMutableSet *now = [NSMutableSet set];
 	for (NSArray *names in theirs.uniquenessConstraints) {
-		[now addObject:[NSSet setWithArray:ORMSourcesOf(theirs, names, before)]];
+		[now addObject:[NSSet setWithArray:[theirs sourcesOf:names comparedWith:before]]];
 	}
 	ORMEditor *editor = _editor;
 	for (NSSet *sources in now) {
@@ -1213,8 +1170,8 @@ ORMSourcesOf(ORMCDEntity *entity, NSArray *names, ORMCDEntity *compared)
 		return result;
 	}
 	for (ORMCDEntity *entity in result.entities) {
-		ORMCDEntity *theirs = ORMMatchEntity(_theirs, entity);
-		ORMCDEntity *base = ORMMatchEntity(_base, entity);
+		ORMCDEntity *theirs = [_theirs entityMatching:entity];
+		ORMCDEntity *base = [_base entityMatching:entity];
 		if (theirs == nil) {
 			continue;
 		}
@@ -1234,8 +1191,8 @@ ORMSourcesOf(ORMCDEntity *entity, NSArray *names, ORMCDEntity *compared)
 			[result.positions setObject:position forKey:entity.name];
 		}
 		for (ORMCDProperty *property in [entity properties]) {
-			ORMCDProperty *theirProperty = ORMMatchProperty(theirs, property);
-			ORMCDProperty *baseProperty = ORMMatchProperty(base, property);
+			ORMCDProperty *theirProperty = [theirs propertyMatching:property];
+			ORMCDProperty *baseProperty = [base propertyMatching:property];
 			if (theirProperty == nil) {
 				continue;
 			}
@@ -1264,7 +1221,7 @@ ORMSourcesOf(ORMCDEntity *entity, NSArray *names, ORMCDEntity *compared)
 		/* Their own properties, kept. */
 		for (ORMCDProperty *property in [theirs properties]) {
 			NSString *path = [NSString stringWithFormat:@"%@.%@", theirs.name, property.name];
-			if (ORMMatchProperty(entity, property) == nil && [kept containsObject:path]
+			if ([entity propertyMatching:property] == nil && [kept containsObject:path]
 			    && [entity propertyNamed:property.name] == nil) {
 				if ([property isKindOfClass:[ORMCDAttribute class]]) {
 					[entity.attributes addObject:[property copy]];
@@ -1275,7 +1232,7 @@ ORMSourcesOf(ORMCDEntity *entity, NSArray *names, ORMCDEntity *compared)
 		}
 	}
 	for (ORMCDEntity *theirs in _theirs.entities) {
-		if (ORMMatchEntity(result, theirs) == nil && [kept containsObject:theirs.name]) {
+		if ([result entityMatching:theirs] == nil && [kept containsObject:theirs.name]) {
 			[result.entities addObject:[theirs copy]];
 			NSValue *position = [_theirs.positions objectForKey:theirs.name];
 			if (position != nil) {
@@ -1329,6 +1286,94 @@ ORMSourcesOf(ORMCDEntity *entity, NSArray *names, ORMCDEntity *compared)
 		[_mappings setBaseline:result ofMapping:mappingId];
 	}];
 	return result;
+}
+
+@end
+
+@implementation ORMCDAttribute (ORMCoreDataSync)
+
+- (NSString *)valueConstraintText
+{
+	if ([self.regularExpression length] > 0) {
+		NSString *pattern = self.regularExpression;
+		if (![pattern hasPrefix:@"^(?:"] || ![pattern hasSuffix:@")$"]) {
+			return nil;
+		}
+		NSString *inner = [pattern substringWithRange:NSMakeRange(4, [pattern length] - 6)];
+		NSMutableArray *values = [NSMutableArray array];
+		for (NSString *alternative in [inner componentsSeparatedByString:@"|"]) {
+			NSString *plain = [alternative stringByReplacingOccurrencesOfString:@"\\" withString:@""];
+			[values addObject:[NSString stringWithFormat:@"'%@'", [plain stringByReplacingOccurrencesOfString:@"'"
+			                                                                                      withString:@"''"]]];
+		}
+		return [NSString stringWithFormat:@"{%@}", [values componentsJoinedByString:@", "]];
+	}
+	if ([self.attributeType isEqualToString:@"String"]) {
+		/* A string's bounds are its length, a data type's business. */
+		return nil;
+	}
+	if ([self.minValue length] == 0 && [self.maxValue length] == 0) {
+		return @"";
+	}
+	return [NSString stringWithFormat:@"{%@..%@}", self.minValue ?: @"", self.maxValue ?: @""];
+}
+
+@end
+
+@implementation ORMCDModel (ORMCoreDataSync)
+
+- (ORMCDEntity *)entityMatching:(ORMCDEntity *)like
+{
+	if (like == nil) {
+		return nil;
+	}
+	if (like.source != nil) {
+		ORMCDEntity *traced = [self entityWithSource:like.source];
+		if (traced != nil) {
+			return traced;
+		}
+	}
+	ORMCDEntity *named = [self entityNamed:like.name];
+	/* By name only when the name is not another element's. */
+	return named.source == nil || like.source == nil || [named.source isEqualToString:like.source] ? named : nil;
+}
+
+@end
+
+@implementation ORMCDEntity (ORMCoreDataSync)
+
+- (ORMCDProperty *)propertyMatching:(ORMCDProperty *)like
+{
+	if (like == nil) {
+		return nil;
+	}
+	if (like.source != nil) {
+		for (ORMCDProperty *property in [self properties]) {
+			if ([property.source isEqualToString:like.source]) {
+				return property;
+			}
+		}
+	}
+	ORMCDProperty *named = [self propertyNamed:like.name];
+	if (named != nil && [named class] == [like class]
+	    && (named.source == nil || like.source == nil || [named.source isEqualToString:like.source])) {
+		return named;
+	}
+	return nil;
+}
+
+/* The sources a list of property names stands for, on an entity: a
+ * property's own, or that of the property it matches in the entity it is
+ * compared with (an adopted model's properties have none). */
+- (NSArray *)sourcesOf:(NSArray *)names comparedWith:(ORMCDEntity *)compared
+{
+	NSMutableArray *sources = [NSMutableArray array];
+	for (NSString *name in names) {
+		ORMCDProperty *property = [self propertyNamed:name];
+		NSString *source = property.source ?: [compared propertyMatching:property].source;
+		[sources addObject:source ?: [@"?" stringByAppendingString:name]];
+	}
+	return sources;
 }
 
 @end

@@ -166,6 +166,8 @@
 			return NO;
 		}
 		[_editor modelChange:@"Delete Reading" with:^{
+			[_editor willChange:fact];
+			[_editor willChange:order];
 			ORMModel *model = _editor.model;
 			order.readings = ORMWithout(order.readings, reading);
 			[model removeElement:reading];
@@ -184,6 +186,7 @@
 		return YES;
 	}
 	[_editor modelChange:@"Edit Reading" with:^{
+		[_editor willChange:reading];
 		reading.text = text;
 		[_editor wrote:reading];
 	}];
@@ -211,6 +214,8 @@
 	}
 	ORMObjectType *was = role.player;
 	[_editor modelChange:@"Connect Role" with:^{
+		[_editor willChange:role];
+		[_editor willChange:was];
 		role.player = player;
 		[_editor wrote:role];
 		/* It no longer plays the role. */
@@ -236,11 +241,13 @@
 		return YES;
 	}
 	[_editor modelChange:@"Set Derivation" with:^{
+		[_editor willChange:fact];
 		if ([text length] == 0) {
 			/* Words only, the rule goes with them. */
 			if (!rule.hasRolePath) {
 				[_editor.model setDerivationRule:nil ofFactType:fact];
 			} else {
+				[_editor willChange:rule];
 				rule.informalText = nil;
 			}
 		} else {
@@ -269,6 +276,8 @@
 		return YES;
 	}
 	[_editor modelChange:@"Set Derivation" with:^{
+		[_editor willChange:fact];
+		[_editor willChange:rule];
 		rule.isPartial = partial;
 		rule.isStored = stored;
 		[_editor wrote:fact];
@@ -292,6 +301,7 @@
 		return YES;
 	}
 	[_editor modelChange:flag ? @"Make Reference Data" : @"Make Not Reference Data" with:^{
+		[_editor willChange:fact];
 		fact.isReferenceData = flag;
 		[_editor wrote:fact];
 	}];
@@ -303,6 +313,7 @@
 - (ORMDerivationRule *)ruleOf:(ORMFactType *)fact
 {
 	ORMDerivationRule *rule = [_editor.model.derivationRules objectForKey:fact.identifier];
+	[_editor willChange:rule];
 	if (rule == nil) {
 		rule = [[ORMDerivationRule alloc] initWithModel:_editor.model];
 		rule.identifier = nil;
@@ -469,6 +480,7 @@
 - (ORMReading *)addReading:(NSString *)text to:(ORMFactType *)fact roles:(NSArray<ORMRole *> *)roles
 {
 	ORMModel *model = _editor.model;
+	[_editor willChange:fact];
 	ORMReadingOrder *order = nil;
 	for (ORMReadingOrder *existing in fact.readingOrders) {
 		if ([existing.roles isEqualToArray:roles]) {
@@ -488,6 +500,7 @@
 	reading.readingOrder = order;
 	reading.text = text;
 	[model registerElement:reading];
+	[_editor willChange:order];
 	order.readings = [order.readings arrayByAddingObject:reading];
 	[_editor wrote:fact];
 	return reading;

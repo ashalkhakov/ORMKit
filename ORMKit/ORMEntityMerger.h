@@ -28,6 +28,12 @@
 /* The model's candidates, each pair once. */
 - (NSArray<ORMMergeCandidate *> *)candidates;
 
+/* The ways two entity types may be made one, each @[ kept, its value's
+ * role, absorbed, its value's role ]: the candidates of the pair, then
+ * each pair of their one-to-one values of one data type; none for one
+ * that is no entity type, or both the same. */
+- (NSArray<NSArray *> *)mergesOf:(ORMObjectType *)first and:(ORMObjectType *)second;
+
 /* The absorbed type made one with the kept one, as one change, the
  * absorbed type's value role (in its one-to-one fact type) being the kept
  * one's:

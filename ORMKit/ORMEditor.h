@@ -8,14 +8,15 @@
  * session over one document.
  *
  * It keeps one model, read from the document when opened: each operation
- * changes the model's objects, keeps NORMA's rules (implied mandatory
- * constraints, the names NORMA derives), and has ORMNormaWriter write
- * what it changed into the document, with what NORMA keeps denormalized
+ * changes the model's objects and keeps NORMA's rules (implied mandatory
+ * constraints, the names NORMA derives). The document is written when it
+ * is asked for (-document, -documentForSaving): ORMNormaWriter writes
+ * what the changes since touched, with what NORMA keeps denormalized
  * beside the model (each object type's PlayedRoles, each fact type's
  * InternalConstraints, the _IsMandatory, _Multiplicity, _Name and
  * _ReferenceMode attributes, each reading's ExpandedData). Each operation
- * is one undoable step: undo puts back the elements of the document it
- * touched, and reads the model again.
+ * is one undoable step: undo puts back the model's objects it touched, as
+ * they were (docs/MODEL.md).
  *
  * Elements are named by id. An operation that cannot be done returns nil
  * or NO and says why in `reason`, in words for the status line. */
@@ -34,20 +35,25 @@ extern const double ORMRoleBoxHeight;
 extern const NSPoint ORMAutomaticPlacement;
 BOOL ORMIsAutomaticPlacement(NSPoint point);
 
+/* Posted after every change, undo and redo too; object = the editor. */
+extern NSString *const ORMEditorDidChangeNotification;
+
 @interface ORMEditor : NSObject
 
 /* A new, empty model as NORMA would start one, with one diagram. */
 + (NSXMLDocument *)newDocumentNamed:(NSString *)name;
 
-/* For tests (docs/MODEL.md): after every change, undo and redo, the model
- * is compared with one read afresh from the document, the document with
- * NORMA's data as worked out from the XML, and undone or done again with
- * its bytes before; an exception raised where they differ. */
+/* For tests (docs/MODEL.md): after every change, undo and redo, the
+ * document is written, and the model compared with one read afresh from
+ * it, the document with NORMA's data as worked out from the XML, and
+ * undone or done again with its bytes before; every element a change
+ * changed was recorded before it changed; an exception raised where not. */
 @property (class, nonatomic) BOOL checksAgreement;
 
 /* undoManager may be nil: no undo. */
 - (instancetype)initWithDocument:(NSXMLDocument *)document undoManager:(NSUndoManager *)undoManager;
 
+/* The document, with the changes made so far written. */
 @property (nonatomic, readonly, strong) NSXMLDocument *document;
 /* The model, as the changes made so far left it. */
 @property (nonatomic, readonly, strong) ORMModel *model;
@@ -55,6 +61,10 @@ BOOL ORMIsAutomaticPlacement(NSPoint point);
 @property (nonatomic, copy) void (^changed)(void);
 /* Whether the document differs from what was read. */
 @property (nonatomic, readonly) BOOL hasChanges;
+/* The model's state as a number: a new one after every change, the one it
+ * had again after an undo or redo; a document is edited while it differs
+ * from the one it had when saved. */
+@property (nonatomic, readonly) NSUInteger version;
 
 /* The document to write: what NORMA generates from the model (its
  * relational bridges, its model error list) dropped when the model has

@@ -5,6 +5,11 @@
 #import "ORMDeriver.h"
 #import "ORMQuery.h"
 
+@interface ORMObjectType (ORMPopulationEditor)
+/* A number or a moment: NORMA writes its culture-invariant form beside it. */
+- (BOOL)hasInvariantForm;
+@end
+
 /* What a sample population adds: the order it was made in, each a kind and
  * what it names. */
 typedef NS_ENUM(NSInteger, ORMSampleKind) {
@@ -169,14 +174,6 @@ ORMKeyOf(NSString *typeId, NSDictionary<NSString *, NSString *> *byRole)
 	return self;
 }
 
-/* A number or a moment: NORMA writes its culture-invariant form beside it. */
-static BOOL
-ORMHasInvariantForm(ORMObjectType *type)
-{
-	ORMDataTypeFamily family = type.dataType.family;
-	return family == ORMDataTypeNumeric || family == ORMDataTypeTemporal;
-}
-
 - (BOOL)refuse:(NSString *)why reason:(NSString **)reason
 {
 	if (reason != NULL) {
@@ -185,8 +182,6 @@ ORMHasInvariantForm(ORMObjectType *type)
 	return NO;
 }
 
-/* What each id names: the population's own instances first, by kind and
- * type, then the model's. */
 /* What the model has, by what makes it the one it is: a value by its
  * type and text, an entity by the instances identifying it, a subtype's
  * by its supertype's; with facts, a fact by its players. A sample
@@ -454,7 +449,7 @@ ORMResolved(NSDictionary<NSString *, NSString *> *renamed, NSString *identifier)
 				}
 				ORMInstance *instance = [self newInstance:@"ValueTypeInstance" of:type identifier:item.identifier];
 				instance.value = item.text;
-				if (ORMHasInvariantForm([types objectForKey:item.identifier])) {
+				if ([[types objectForKey:item.identifier] hasInvariantForm]) {
 					instance.invariantValue = item.text;
 				}
 				[self addInstance:instance];
@@ -936,14 +931,18 @@ ORMWrapPart(NSString *name, BOOL composite)
 		return nil;
 	}
 	__block NSString *created = nil;
+	__block NSString *why = nil;
 	/* Refused part way (a role of an incomplete fact still unnamed), the
 	 * fact stays as it was. */
 	[_editor group:@"Edit Fact" trying:^BOOL {
-		if ([self removeFact:factInstanceId reason:reason]) {
-			created = [self addFactOf:factTypeId players:kept named:@{ roleId: text } reason:reason];
+		if ([self removeFact:factInstanceId reason:&why]) {
+			created = [self addFactOf:factTypeId players:kept named:@{ roleId: text } reason:&why];
 		}
 		return created != nil;
 	}];
+	if (reason != NULL && why != nil) {
+		*reason = why;
+	}
 	return created;
 }
 
@@ -1051,6 +1050,7 @@ ORMWrapPart(NSString *name, BOOL composite)
 			}
 		}
 		[_editor modelChange:@"Rename Value" with:^{
+			[_editor willChange:instance];
 			instance.value = text;
 			if (instance.invariantValue != nil) {
 				instance.invariantValue = text;
@@ -1110,14 +1110,15 @@ ORMWrapPart(NSString *name, BOOL composite)
 			[roleInstances setObject:roleInstance forKey:roleInstance.role.identifier];
 		}
 	}
-	return [_editor group:@"Rename Instance" trying:^BOOL {
+	__block NSString *why = nil;
+	BOOL done = [_editor group:@"Rename Instance" trying:^BOOL {
 		/* The new parts first: they may be found, or made, under other ids. */
 		NSMutableDictionary *parts = [NSMutableDictionary dictionary];
 		for (NSString *roleId in named) {
 			NSString *had = [self modelIdOf:[named objectForKey:roleId] in:population];
 			[parts setObject:had ?: [named objectForKey:roleId] forKey:roleId];
 		}
-		if (![population isEmpty] && ![self addPopulationNow:population reason:reason]) {
+		if (![population isEmpty] && ![self addPopulationNow:population reason:&why]) {
 			return NO;
 		}
 		[self->_editor modelChange:@"Rename Instance" with:^{
@@ -1125,6 +1126,7 @@ ORMWrapPart(NSString *name, BOOL composite)
 			for (NSString *roleId in roleInstances) {
 				ORMRoleInstance *roleInstance = [roleInstances objectForKey:roleId];
 				[old addObject:roleInstance.instanceId ?: @""];
+				[self->_editor willChange:roleInstance];
 				roleInstance.instanceId = [parts objectForKey:roleId];
 				[self->_editor wrote:roleInstance];
 			}
@@ -1140,6 +1142,10 @@ ORMWrapPart(NSString *name, BOOL composite)
 		}];
 		return YES;
 	}];
+	if (reason != NULL && why != nil) {
+		*reason = why;
+	}
+	return done;
 }
 
 - (BOOL)renameInstanceNow:(NSString *)instanceId to:(NSString *)text reason:(NSString **)reason
@@ -1243,24 +1249,30 @@ ORMWrapPart(NSString *name, BOOL composite)
  * with it: one change. */
 - (BOOL)addPopulation:(ORMSamplePopulation *)population reason:(NSString **)reason
 {
-	return [self edit:@"Add Sample Population" reason:reason with:^BOOL {
-		return [self addPopulationNow:population reason:reason];
+	return [self edit:@"Add Sample Population" reason:reason with:^BOOL(NSString **why) {
+		return [self addPopulationNow:population reason:why];
 	}];
 }
 
 /* An edit of the population, then its stored derived facts brought up to
  * date: one change, undone as one, refused as one. An edit inside another
  * is that one's. */
-- (BOOL)edit:(NSString *)name reason:(NSString **)reason with:(BOOL (^)(void))edit
+- (BOOL)edit:(NSString *)name reason:(NSString **)reason with:(BOOL (^)(NSString **why))edit
 {
+	__block NSString *why = nil;
+	BOOL done;
 	if (_editing > 0 || ![self hasStoredDerivations]) {
-		return edit();
+		done = edit(&why);
+	} else {
+		_editing++;
+		done = [_editor group:name trying:^BOOL {
+			return edit(&why) && [self bringStoredDerivationsUpToDate:&why];
+		}];
+		_editing--;
 	}
-	_editing++;
-	BOOL done = [_editor group:name trying:^BOOL {
-		return edit() && [self bringStoredDerivationsUpToDate:reason];
-	}];
-	_editing--;
+	if (reason != NULL && why != nil) {
+		*reason = why;
+	}
 	return done;
 }
 
@@ -1376,8 +1388,8 @@ ORMWrapPart(NSString *name, BOOL composite)
                  reason:(NSString **)reason
 {
 	__block NSString *made = nil;
-	BOOL done = [self edit:@"Add Fact" reason:reason with:^BOOL {
-		made = [self addFactNowOf:factTypeId named:textsByRole reason:reason];
+	BOOL done = [self edit:@"Add Fact" reason:reason with:^BOOL(NSString **why) {
+		made = [self addFactNowOf:factTypeId named:textsByRole reason:why];
 		return made != nil;
 	}];
 	return done ? made : nil;
@@ -1385,8 +1397,8 @@ ORMWrapPart(NSString *name, BOOL composite)
 
 - (BOOL)removeFact:(NSString *)factInstanceId reason:(NSString **)reason
 {
-	return [self edit:@"Remove Fact" reason:reason with:^BOOL {
-		return [self removeFactNow:factInstanceId reason:reason];
+	return [self edit:@"Remove Fact" reason:reason with:^BOOL(NSString **why) {
+		return [self removeFactNow:factInstanceId reason:why];
 	}];
 }
 
@@ -1394,8 +1406,8 @@ ORMWrapPart(NSString *name, BOOL composite)
                  reason:(NSString **)reason
 {
 	__block NSString *made = nil;
-	BOOL done = [self edit:@"Edit Fact" reason:reason with:^BOOL {
-		made = [self setPlayerNow:text ofRole:roleId inFact:factInstanceId reason:reason];
+	BOOL done = [self edit:@"Edit Fact" reason:reason with:^BOOL(NSString **why) {
+		made = [self setPlayerNow:text ofRole:roleId inFact:factInstanceId reason:why];
 		return made != nil;
 	}];
 	return done ? made : nil;
@@ -1404,8 +1416,8 @@ ORMWrapPart(NSString *name, BOOL composite)
 - (NSString *)addInstanceOf:(NSString *)objectTypeId named:(NSString *)text reason:(NSString **)reason
 {
 	__block NSString *made = nil;
-	BOOL done = [self edit:@"Add Instance" reason:reason with:^BOOL {
-		made = [self addInstanceNowOf:objectTypeId named:text reason:reason];
+	BOOL done = [self edit:@"Add Instance" reason:reason with:^BOOL(NSString **why) {
+		made = [self addInstanceNowOf:objectTypeId named:text reason:why];
 		return made != nil;
 	}];
 	return done ? made : nil;
@@ -1417,8 +1429,8 @@ ORMWrapPart(NSString *name, BOOL composite)
                      reason:(NSString **)reason
 {
 	__block NSString *made = nil;
-	BOOL done = [self edit:@"Add Instance" reason:reason with:^BOOL {
-		made = [self addInstanceNowOf:objectTypeId named:text objectifying:textsByRole reason:reason];
+	BOOL done = [self edit:@"Add Instance" reason:reason with:^BOOL(NSString **why) {
+		made = [self addInstanceNowOf:objectTypeId named:text objectifying:textsByRole reason:why];
 		return made != nil;
 	}];
 	return done ? made : nil;
@@ -1426,15 +1438,15 @@ ORMWrapPart(NSString *name, BOOL composite)
 
 - (BOOL)renameInstance:(NSString *)instanceId to:(NSString *)text reason:(NSString **)reason
 {
-	return [self edit:@"Rename Instance" reason:reason with:^BOOL {
-		return [self renameInstanceNow:instanceId to:text reason:reason];
+	return [self edit:@"Rename Instance" reason:reason with:^BOOL(NSString **why) {
+		return [self renameInstanceNow:instanceId to:text reason:why];
 	}];
 }
 
 - (BOOL)renameInstance:(NSString *)instanceId role:(NSString *)roleId to:(NSString *)text reason:(NSString **)reason
 {
-	return [self edit:@"Rename Instance" reason:reason with:^BOOL {
-		return [self renameInstanceNow:instanceId role:roleId to:text reason:reason];
+	return [self edit:@"Rename Instance" reason:reason with:^BOOL(NSString **why) {
+		return [self renameInstanceNow:instanceId role:roleId to:text reason:why];
 	}];
 }
 
@@ -1443,8 +1455,8 @@ ORMWrapPart(NSString *name, BOOL composite)
                      reason:(NSString **)reason
 {
 	__block NSString *made = nil;
-	BOOL done = [self edit:@"Add Instance" reason:reason with:^BOOL {
-		made = [self addInstanceNowOf:objectTypeId namedByRole:textsByRole reason:reason];
+	BOOL done = [self edit:@"Add Instance" reason:reason with:^BOOL(NSString **why) {
+		made = [self addInstanceNowOf:objectTypeId namedByRole:textsByRole reason:why];
 		return made != nil;
 	}];
 	return done ? made : nil;
@@ -1452,8 +1464,8 @@ ORMWrapPart(NSString *name, BOOL composite)
 
 - (BOOL)removeInstance:(NSString *)instanceId reason:(NSString **)reason
 {
-	return [self edit:@"Remove Instance" reason:reason with:^BOOL {
-		return [self removeInstanceNow:instanceId reason:reason];
+	return [self edit:@"Remove Instance" reason:reason with:^BOOL(NSString **why) {
+		return [self removeInstanceNow:instanceId reason:why];
 	}];
 }
 
@@ -1483,6 +1495,17 @@ ORMWrapPart(NSString *name, BOOL composite)
 			[self removeFromPopulation:element];
 		}
 	}];
+}
+
+@end
+
+@implementation ORMObjectType (ORMPopulationEditor)
+
+/* A number or a moment: NORMA writes its culture-invariant form beside it. */
+- (BOOL)hasInvariantForm
+{
+	ORMDataTypeFamily family = self.dataType.family;
+	return family == ORMDataTypeNumeric || family == ORMDataTypeTemporal;
 }
 
 @end

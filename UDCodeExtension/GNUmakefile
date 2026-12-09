@@ -17,6 +17,7 @@ ORM2_STANDARD_INSTALL = no
 include ../ORMDesignerKit/files.make
 ORM2_OBJC_FILES = \
   ORM2Extension.m \
+  ORM2Document.m \
   ORM2EditorViewController.m \
   ORM2FlowEditorViewController.m \
   ORM2TextDiff.m \

@@ -53,6 +53,7 @@ extern NSString * const ORMFlowKindClose;
 @property (nonatomic, copy) NSString *queryId;
 /* Its frame on the flow's canvas. */
 @property (nonatomic) double x, y, width, height;
+- (NSString *)displayName;
 @end
 
 @interface ORMFlowGive : NSObject

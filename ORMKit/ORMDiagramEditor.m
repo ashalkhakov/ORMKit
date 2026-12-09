@@ -5,6 +5,31 @@
 #import <math.h>
 #import <stdlib.h>
 
+@interface ORMShape (ORMDiagramEditor)
+/* A shape's node in a layout: a fact type keeps room for its reading below
+ * it. */
+- (NSSize)layoutSize;
+@end
+
+@interface ORMDiagram (ORMDiagramEditor)
+/* The diagram's top-level shapes' frames: what a new shape keeps clear of. */
+- (NSArray<NSValue *> *)topShapeFrames;
+@end
+
+@interface ORMObjectType (ORMDiagramEditor)
+/* The element an object type is shown as on the diagram: itself, or the
+ * fact type it objectifies; nil when neither is shown. */
+- (NSString *)shownNodeOn:(ORMDiagram *)diagram;
+
+/* Where the object type is drawn on the diagram: its own shape, or the
+ * fact type it objectifies, whose outline its roles are drawn to. */
+- (ORMShape *)playerShapeOn:(ORMDiagram *)diagram;
+
+/* The centre of the player's shape nearest the point, on the diagram: its
+ * own, or its objectified fact type's; NO when none is shown. */
+- (BOOL)nearestCentreOn:(ORMDiagram *)diagram to:(NSPoint)from centre:(NSPoint *)centre;
+@end
+
 const NSPoint ORMAutomaticPlacement = { NAN, NAN };
 
 BOOL
@@ -82,23 +107,6 @@ ORMGroupJoinApart(NSMutableDictionary<NSString *, NSString *> *parents, NSMutabl
 		[anchored setObject:other forKey:ra];
 	}
 	return YES;
-}
-
-/* The element an object type is shown as on the diagram: itself, or the
- * fact type it objectifies; nil when neither is shown. */
-static NSString *
-ORMShownNode(ORMObjectType *type, ORMDiagram *diagram)
-{
-	if (type == nil) {
-		return nil;
-	}
-	if ([diagram shapeForSubject:type.identifier] != nil) {
-		return type.identifier;
-	}
-	if (type.nestedFactType != nil && [diagram shapeForSubject:type.nestedFactType.identifier] != nil) {
-		return type.nestedFactType.identifier;
-	}
-	return nil;
 }
 
 /* The centre of the shapes. */
@@ -198,7 +206,7 @@ static const double ORMRoleNameRise = 0.17 * 72.0;
 		return;
 	}
 	if (shown == nil) {
-		NSRect box = ORMRoleBox(factShape, role);
+		NSRect box = [factShape boxOfRole:role];
 		NSRect bounds = NSMakeRect(NSMinX(box) + 0.25 * NSWidth(box), NSMinY(box) - ORMRoleNameRise, ORMRoleNameSize,
 		                           ORMRoleNameSize);
 		[self addShape:ORMShapeRoleName of:role bounds:bounds parent:factShape on:factShape.diagram];
@@ -222,18 +230,6 @@ static const double ORMRoleNameRise = 0.17 * 72.0;
 	return [diagram isKindOfClass:[ORMDiagram class]] ? diagram : nil;
 }
 
-/* Where the object type is drawn on the diagram: its own shape, or the
- * fact type it objectifies, whose outline its roles are drawn to. */
-static ORMShape *
-ORMPlayerShape(ORMObjectType *type, ORMDiagram *diagram)
-{
-	ORMShape *shape = [diagram shapeForSubject:type.identifier];
-	if (shape == nil && type.nestedFactType != nil) {
-		shape = [diagram shapeForSubject:type.nestedFactType.identifier];
-	}
-	return shape;
-}
-
 /* The shapes on the diagram the element is linked to: a fact type's
  * players, an object type's fact types, a constraint's fact types. An
  * objectified fact type is linked as its objectifying type is too. */
@@ -243,7 +239,7 @@ ORMPlayerShape(ORMObjectType *type, ORMDiagram *diagram)
 	NSMutableArray *subjects = [NSMutableArray array];
 	if ([element isKindOfClass:[ORMFactType class]]) {
 		for (ORMRole *role in [(ORMFactType *)element visibleRoles]) {
-			ORMShape *player = role.player != nil ? ORMPlayerShape(role.player, diagram) : nil;
+			ORMShape *player = role.player != nil ? [role.player playerShapeOn:diagram] : nil;
 			if (player != nil) {
 				[linked addObject:player];
 			}
@@ -274,17 +270,6 @@ ORMPlayerShape(ORMObjectType *type, ORMDiagram *diagram)
 		}
 	}
 	return linked;
-}
-
-/* The diagram's top-level shapes' frames: what a new shape keeps clear of. */
-static NSArray<NSValue *> *
-ORMShapeFrames(ORMDiagram *diagram)
-{
-	NSMutableArray *frames = [NSMutableArray array];
-	for (ORMShape *shape in diagram.shapes) {
-		[frames addObject:[NSValue valueWithRect:shape.bounds]];
-	}
-	return frames;
 }
 
 - (NSPoint)placeFor:(NSString *)elementId onDiagram:(NSString *)diagramId
@@ -432,7 +417,7 @@ ORMShapeFrames(ORMDiagram *diagram)
 		NSPoint near = existing != nil ? NSMakePoint(NSMaxX(existing.bounds) + ORMSpacing + size.width / 2, NSMidY(existing.bounds))
 		                               : [self placeFor:elementId onDiagram:diagramId];
 		/* Clear of the others by 4 points, spiralling out. */
-		origin = DKFreeSpotNear(size, near, ORMShapeFrames(diagram), 4).origin;
+		origin = DKFreeSpotNear(size, near, [diagram topShapeFrames], 4).origin;
 	}
 	NSRect bounds = NSMakeRect(origin.x, origin.y, size.width, size.height);
 	__block NSString *created = nil;
@@ -469,7 +454,7 @@ ORMShapeFrames(ORMDiagram *diagram)
 	ORMFactType *fact = [_editor.model elementWithId:factTypeId];
 	[_editor group:@"Add Fact Type" with:^{
 		for (ORMRole *role in [fact visibleRoles]) {
-			if (role.player != nil && ORMPlayerShape(role.player, [self diagramWithId:diagramId]) == nil) {
+			if (role.player != nil && [role.player playerShapeOn:[self diagramWithId:diagramId]] == nil) {
 				[self placeElement:role.player.identifier onDiagram:diagramId at:ORMAutomaticPlacement];
 			}
 		}
@@ -676,6 +661,7 @@ ORMShapeFrames(ORMDiagram *diagram)
 	NSSize delta = NSMakeSize(NSMinX(bounds) - NSMinX(shape.bounds), NSMinY(bounds) - NSMinY(shape.bounds));
 	NSArray *carried = [self movedShapes:@[ shapeId ]];
 	[_editor modelChange:@"Resize" with:^{
+		[_editor willChange:shape];
 		for (ORMShape *child in carried) {
 			if (child != shape) {
 				child.bounds = NSOffsetRect(child.bounds, delta.width, delta.height);
@@ -707,6 +693,7 @@ ORMShapeFrames(ORMDiagram *diagram)
 		return NO;
 	}
 	[_editor modelChange:@"Reorder Roles" with:^{
+		[_editor willChange:shape];
 		NSMutableArray *roles = [NSMutableArray array];
 		for (NSString *roleId in roleIds) {
 			[roles addObject:[_editor.model elementWithId:roleId]];
@@ -732,6 +719,7 @@ ORMShapeFrames(ORMDiagram *diagram)
 		                    NSWidth(bounds));
 	}
 	[_editor modelChange:@"Rotate Fact Type" with:^{
+		[_editor willChange:shape];
 		shape.orientation = orientation;
 		shape.bounds = bounds;
 		[_editor wrote:shape];
@@ -739,29 +727,6 @@ ORMShapeFrames(ORMDiagram *diagram)
 }
 
 #pragma mark Orienting fact types
-
-/* The centre of the player's shape nearest the point, on the diagram: its
- * own, or its objectified fact type's; NO when none is shown. */
-static BOOL
-ORMNearestPlayerCentre(ORMObjectType *player, ORMDiagram *diagram, NSPoint from, NSPoint *centre)
-{
-	NSMutableArray *candidates = [[diagram shapesForSubject:player.identifier] mutableCopy];
-	if (player.nestedFactType != nil) {
-		[candidates addObjectsFromArray:[diagram shapesForSubject:player.nestedFactType.identifier]];
-	}
-	double distance = DBL_MAX;
-	for (ORMShape *candidate in candidates) {
-		if (candidate.parent != nil) {
-			continue;
-		}
-		double d = hypot(NSMidX(candidate.bounds) - from.x, NSMidY(candidate.bounds) - from.y);
-		if (d < distance) {
-			distance = d;
-			*centre = NSMakePoint(NSMidX(candidate.bounds), NSMidY(candidate.bounds));
-		}
-	}
-	return distance < DBL_MAX;
-}
 
 /* Roles by where their players are along one axis, as a sort sees them. */
 static NSInteger
@@ -794,7 +759,7 @@ ORMCompareAlong(NSArray *a, NSArray *b, void *context)
 		ORMRole *role = [roles objectAtIndex:i];
 		NSPoint at;
 		if (role.player == nil || role.player.isImplicitBooleanValue
-		    || !ORMNearestPlayerCentre(role.player, shape.diagram, centre, &at)) {
+		    || ![role.player nearestCentreOn:shape.diagram to:centre centre:&at]) {
 			continue;
 		}
 		[placed addObject:@[ role, [NSValue valueWithPoint:at], @(i) ]];
@@ -828,6 +793,7 @@ ORMCompareAlong(NSArray *a, NSArray *b, void *context)
 	if (orientation == shape.orientation && [order isEqualToArray:roles]) {
 		return NO;
 	}
+	[_editor willChange:shape];
 	if ((shape.orientation != ORMFactTypeHorizontal) != vertical) {
 		NSRect bounds = shape.bounds;
 		shape.bounds = NSMakeRect(round(centre.x - NSHeight(bounds) / 2), round(centre.y - NSWidth(bounds) / 2), NSHeight(bounds),
@@ -838,14 +804,14 @@ ORMCompareAlong(NSArray *a, NSArray *b, void *context)
 	[_editor wrote:shape];
 	/* The reading under it, or beside it; each role name over its box, or
 	 * before it. */
-	NSRect strip = ORMRoleStrip(shape);
+	NSRect strip = [shape roleStrip];
 	for (ORMShape *child in shape.relativeShapes) {
 		NSRect bounds = child.bounds;
 		if (child.kind == ORMShapeReading) {
 			bounds.origin = vertical ? NSMakePoint(NSMaxX(strip) + ORMReadingGap, NSMidY(strip) - NSHeight(bounds) / 2)
 			                         : NSMakePoint(NSMinX(strip), NSMaxY(strip) + ORMReadingGap);
 		} else if (child.kind == ORMShapeRoleName && [child.subject isKindOfClass:[ORMRole class]]) {
-			NSRect box = ORMRoleBox(shape, child.subject);
+			NSRect box = [shape boxOfRole:child.subject];
 			if (NSIsEmptyRect(box)) {
 				continue;
 			}
@@ -901,19 +867,6 @@ ORMCompareAlong(NSArray *a, NSArray *b, void *context)
 	return changed;
 }
 
-/* A shape's node in a layout: a fact type keeps room for its reading below
- * it. */
-static NSSize
-ORMLayoutSize(ORMShape *shape)
-{
-	NSSize size = shape.bounds.size;
-	if (shape.kind == ORMShapeFactType) {
-		size.width = MAX(size.width, 0.9 * 72);
-		size.height += 0.25 * 72;
-	}
-	return size;
-}
-
 /* Lays the diagram out from scratch, force-directed: each fact type pulls
  * toward its players and each constraint and note toward what it is
  * about, everything pushes everything else away, and a last pass moves
@@ -931,7 +884,7 @@ ORMLayoutSize(ORMShape *shape)
 	DKForceLayout *layout = [[DKForceLayout alloc] init];
 	layout.margin = 0.5 * 72;
 	for (ORMShape *shape in shapes) {
-		[layout addNode:shape.identifier size:ORMLayoutSize(shape) fixedAt:nil];
+		[layout addNode:shape.identifier size:[shape layoutSize] fixedAt:nil];
 	}
 	for (ORMShape *shape in shapes) {
 		for (ORMShape *linked in [self linkedShapesOf:shape.subject on:diagram]) {
@@ -1068,7 +1021,7 @@ ORMLayoutSize(ORMShape *shape)
 		NSMutableArray *linked = [NSMutableArray array];
 		NSString *first = nil;
 		for (ORMRole *role in [fact visibleRoles]) {
-			NSString *node = ORMShownNode(role.player, diagram);
+			NSString *node = [role.player shownNodeOn:diagram];
 			if (node == nil || [node isEqualToString:element]) {
 				continue;
 			}
@@ -1106,7 +1059,7 @@ ORMLayoutSize(ORMShape *shape)
 		ORMObjectType *type = [_editor.model elementWithId:element];
 		if ([type isKindOfClass:[ORMObjectType class]]) {
 			for (ORMObjectType *supertype in type.supertypes) {
-				NSString *node = ORMShownNode(supertype, diagram);
+				NSString *node = [supertype shownNodeOn:diagram];
 				if (node != nil && ![hubs containsObject:node]) {
 					ORMGroupJoinApart(parents, anchored, element, node);
 				}
@@ -1196,7 +1149,7 @@ ORMLayoutSize(ORMShape *shape)
 			[types addObjectsFromArray:[(ORMObjectType *)subject subtypes]];
 		}
 		for (id type in types) {
-			NSString *node = type != [NSNull null] ? ORMShownNode(type, diagram) : nil;
+			NSString *node = type != [NSNull null] ? [type shownNodeOn:diagram] : nil;
 			/* An objectified fact type stays where it is. */
 			if (node != nil && [node isEqualToString:[type identifier]] && ![members containsObject:node]) {
 				[used addObject:node];
@@ -1233,7 +1186,7 @@ ORMLayoutSize(ORMShape *shape)
 		if (shape.kind == ORMShapeFactType) {
 			rest = 0.85 * 72;
 			for (ORMRole *role in [shape.factType visibleRoles]) {
-				NSString *node = ORMShownNode(role.player, diagram);
+				NSString *node = [role.player shownNodeOn:diagram];
 				if (node != nil) {
 					[ends addObject:node];
 				}
@@ -1243,7 +1196,7 @@ ORMLayoutSize(ORMShape *shape)
 			/* Up and down: a hub's copy is pulled to its subtype too. */
 			NSArray *related = [shape.objectType.supertypes arrayByAddingObjectsFromArray:shape.objectType.subtypes];
 			for (ORMObjectType *other in related) {
-				NSString *node = ORMShownNode(other, diagram);
+				NSString *node = [other shownNodeOn:diagram];
 				if (node != nil) {
 					[ends addObject:node];
 				}
@@ -1275,7 +1228,7 @@ ORMLayoutSize(ORMShape *shape)
 		DKForceLayout *layout = [[DKForceLayout alloc] init];
 		for (ORMShape *shape in shapes) {
 			if ([sprung containsObject:shape.identifier]) {
-				[layout addNode:shape.identifier size:ORMLayoutSize(shape) fixedAt:nil];
+				[layout addNode:shape.identifier size:[shape layoutSize] fixedAt:nil];
 			}
 		}
 		for (NSArray *spring in springs) {
@@ -1303,7 +1256,7 @@ ORMLayoutSize(ORMShape *shape)
 	double rowHeight = 0;
 	for (NSUInteger k = 0; k < [alone count]; k++) {
 		ORMShape *shape = [alone objectAtIndex:k];
-		NSSize size = ORMLayoutSize(shape);
+		NSSize size = [shape layoutSize];
 		if (k > 0 && k % across == 0) {
 			x = left;
 			y += rowHeight + ORMGroupGap / 2;
@@ -1432,6 +1385,86 @@ ORMLayoutSize(ORMShape *shape)
 		}
 		[self orientShapesOn:diagram];
 	}];
+}
+
+@end
+
+@implementation ORMObjectType (ORMDiagramEditor)
+
+/* The element an object type is shown as on the diagram: itself, or the
+ * fact type it objectifies; nil when neither is shown. */
+- (NSString *)shownNodeOn:(ORMDiagram *)diagram
+{
+	if ([diagram shapeForSubject:self.identifier] != nil) {
+		return self.identifier;
+	}
+	if (self.nestedFactType != nil && [diagram shapeForSubject:self.nestedFactType.identifier] != nil) {
+		return self.nestedFactType.identifier;
+	}
+	return nil;
+}
+
+/* Where the object type is drawn on the diagram: its own shape, or the
+ * fact type it objectifies, whose outline its roles are drawn to. */
+- (ORMShape *)playerShapeOn:(ORMDiagram *)diagram
+{
+	ORMShape *shape = [diagram shapeForSubject:self.identifier];
+	if (shape == nil && self.nestedFactType != nil) {
+		shape = [diagram shapeForSubject:self.nestedFactType.identifier];
+	}
+	return shape;
+}
+
+/* The centre of the player's shape nearest the point, on the diagram: its
+ * own, or its objectified fact type's; NO when none is shown. */
+- (BOOL)nearestCentreOn:(ORMDiagram *)diagram to:(NSPoint)from centre:(NSPoint *)centre
+{
+	NSMutableArray *candidates = [[diagram shapesForSubject:self.identifier] mutableCopy];
+	if (self.nestedFactType != nil) {
+		[candidates addObjectsFromArray:[diagram shapesForSubject:self.nestedFactType.identifier]];
+	}
+	double distance = DBL_MAX;
+	for (ORMShape *candidate in candidates) {
+		if (candidate.parent != nil) {
+			continue;
+		}
+		double d = hypot(NSMidX(candidate.bounds) - from.x, NSMidY(candidate.bounds) - from.y);
+		if (d < distance) {
+			distance = d;
+			*centre = NSMakePoint(NSMidX(candidate.bounds), NSMidY(candidate.bounds));
+		}
+	}
+	return distance < DBL_MAX;
+}
+
+@end
+
+@implementation ORMDiagram (ORMDiagramEditor)
+
+/* The diagram's top-level shapes' frames: what a new shape keeps clear of. */
+- (NSArray<NSValue *> *)topShapeFrames
+{
+	NSMutableArray *frames = [NSMutableArray array];
+	for (ORMShape *shape in self.shapes) {
+		[frames addObject:[NSValue valueWithRect:shape.bounds]];
+	}
+	return frames;
+}
+
+@end
+
+@implementation ORMShape (ORMDiagramEditor)
+
+/* A shape's node in a layout: a fact type keeps room for its reading below
+ * it. */
+- (NSSize)layoutSize
+{
+	NSSize size = self.bounds.size;
+	if (self.kind == ORMShapeFactType) {
+		size.width = MAX(size.width, 0.9 * 72);
+		size.height += 0.25 * 72;
+	}
+	return size;
 }
 
 @end

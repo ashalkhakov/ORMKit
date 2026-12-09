@@ -153,25 +153,43 @@ ORMAttribute(NSXMLElement *element, NSString *name)
 	return [[element attributeForName:name] stringValue];
 }
 
+static void ORMWillRemoveAttribute(NSXMLElement *element, NSString *name);
+static NSUInteger ORMPlaceOfAttribute(NSXMLElement *element, NSString *name);
+
 void
 ORMSetAttribute(NSXMLElement *element, NSString *name, NSString *value)
 {
 	NSXMLNode *attribute = [element attributeForName:name];
 	if (value == nil) {
 		if (attribute != nil) {
-			ORMWillChange(element);
+			ORMWillRemoveAttribute(element, name);
 			[element removeAttributeForName:name];
 		}
 		return;
 	}
 	if (attribute != nil) {
 		if (![[attribute stringValue] isEqualToString:value]) {
-			ORMWillChange(element);
 			[attribute setStringValue:value];
 		}
-	} else {
-		ORMWillChange(element);
-		[element addAttribute:[NSXMLNode attributeWithName:name stringValue:value]];
+		return;
+	}
+	NSXMLNode *added = [NSXMLNode attributeWithName:name stringValue:value];
+	NSUInteger index = ORMPlaceOfAttribute(element, name);
+	if (index == NSNotFound) {
+		[element addAttribute:added];
+		return;
+	}
+	/* Back where it was taken from. */
+	NSMutableArray *attributes = [NSMutableArray array];
+	for (NSXMLNode *each in [element attributes]) {
+		[attributes addObject:[each copy]];
+	}
+	[attributes insertObject:added atIndex:index];
+	for (NSXMLNode *each in [[element attributes] copy]) {
+		[element removeAttributeForName:[each name]];
+	}
+	for (NSXMLNode *each in attributes) {
+		[element addAttribute:each];
 	}
 }
 
@@ -212,6 +230,10 @@ ORMUsualPrefix(NSString *uri)
 
 /* The prefix the root gives the namespace; with declare, the usual one,
  * declared there, when it gives none. */
+static void ORMDeclared(NSXMLDocument *document, NSString *prefix);
+static void ORMMade(NSXMLElement *container);
+static NSXMLElement *ORMPutBackContainer(NSXMLElement *parent, NSString *uri, NSString *local);
+
 static NSString *
 ORMPrefix(NSXMLDocument *document, NSString *uri, BOOL declare)
 {
@@ -225,8 +247,8 @@ ORMPrefix(NSXMLDocument *document, NSString *uri, BOOL declare)
 		return nil;
 	}
 	NSString *prefix = ORMUsualPrefix(uri);
-	ORMWillChange(root);
 	[root addNamespace:[NSXMLNode namespaceWithName:prefix stringValue:uri]];
+	ORMDeclared(document, prefix);
 	return prefix;
 }
 
@@ -320,7 +342,6 @@ ORMInsertChild(NSXMLElement *parent, NSXMLElement *child)
 			}
 		}
 	}
-	ORMWillChange(parent);
 	[parent insertChild:child atIndex:index];
 }
 
@@ -331,8 +352,15 @@ ORMEnsureChild(NSXMLDocument *document, NSXMLElement *parent, NSString *uri, NSS
 	if (child != nil) {
 		return child;
 	}
+	/* One taken out when it was left empty, back: what was in it comes
+	 * back to it. */
+	child = ORMPutBackContainer(parent, uri, local);
+	if (child != nil) {
+		return child;
+	}
 	child = ORMNewElement(document, uri, local);
 	ORMInsertChild(parent, child);
+	ORMMade(child);
 	return child;
 }
 
@@ -472,8 +500,8 @@ ORMCopyDocument(NSXMLDocument *document)
 #else
 	/* gnustep-base's -[NSXMLDocument copyWithZone:] gives the copy a URI
 	 * without its terminating NUL, and copying that copy reads past it
-	 * (AddressSanitizer: heap-buffer-overflow in xmlCopyDoc). Undo copies
-	 * copies, so the root is copied into a new document instead. */
+	 * (AddressSanitizer: heap-buffer-overflow in xmlCopyDoc), so the root
+	 * is copied into a new document instead. */
 	NSXMLDocument *copy = [[NSXMLDocument alloc] initWithRootElement:[[document rootElement] copy]];
 	[copy setVersion:[document version] ?: @"1.0"];
 	[copy setCharacterEncoding:[document characterEncoding] ?: @"utf-8"];
@@ -863,144 +891,342 @@ ORMCopyLayout(NSXMLDocument *from, NSXMLDocument *to)
 	}
 }
 
-#pragma mark The journal
+#pragma mark Places
 
-/* An element as it was: its name, its attributes as name and value, the
- * children it held. */
-@interface ORMXMLJournalEntry : NSObject
-@property (nonatomic, strong) NSXMLElement *element;
-@property (nonatomic, copy) NSString *name;
-@property (nonatomic, copy) NSArray<NSArray<NSString *> *> *attributes;
-@property (nonatomic, copy) NSArray<NSArray<NSString *> *> *namespaces;
-@property (nonatomic, copy) NSArray<NSXMLNode *> *children;
+/* Where a node was: its parent, and the nodes before and after it there
+ * that say something (an element or a comment, not the whitespace between
+ * them), or were there and were taken out too. */
+@interface ORMXMLPlace : NSObject
+@property (nonatomic, strong) NSXMLElement *parent;
+@property (nonatomic, strong) NSXMLNode *previous;
+@property (nonatomic, strong) NSXMLNode *next;
 @end
 
-@implementation ORMXMLJournalEntry
+@implementation ORMXMLPlace
 @end
 
-static NSMutableArray<ORMXMLJournal *> *ORMOpenJournals;
+static NSMutableArray<ORMXMLPlaces *> *ORMOpenPlaces;
 
-@implementation ORMXMLJournal
+@implementation ORMXMLPlaces
 {
-	NSMutableArray<ORMXMLJournalEntry *> *_entries;
-	NSMutableSet<NSValue *> *_recorded;
+	NSMapTable<NSXMLNode *, ORMXMLPlace *> *_places;
+	/* The nodes taken out of each parent and not back, in the order taken. */
+	NSMapTable<NSXMLElement *, NSMutableArray<NSXMLNode *> *> *_taken;
+	/* The namespaces declared on the root while open, by prefix. */
+	NSMutableSet<NSString *> *_declared;
+	/* The containers made while open. */
+	NSHashTable<NSXMLElement *> *_made;
+	/* Each attribute taken away: the name of the one after it, "" for
+	 * none, by name, by element. */
+	NSMapTable<NSXMLElement *, NSMutableDictionary<NSString *, NSString *> *> *_attributes;
 }
 
 - (instancetype)initWithDocument:(NSXMLDocument *)document
 {
 	if ((self = [super init])) {
 		_document = document;
-		_entries = [NSMutableArray array];
-		_recorded = [NSMutableSet set];
+		_places = [NSMapTable mapTableWithKeyOptions:NSPointerFunctionsStrongMemory | NSPointerFunctionsObjectPointerPersonality
+		                                valueOptions:NSPointerFunctionsStrongMemory];
+		_taken = [NSMapTable mapTableWithKeyOptions:NSPointerFunctionsStrongMemory | NSPointerFunctionsObjectPointerPersonality
+		                               valueOptions:NSPointerFunctionsStrongMemory];
+		_declared = [NSMutableSet set];
+		_made = [NSHashTable hashTableWithOptions:NSPointerFunctionsWeakMemory | NSPointerFunctionsObjectPointerPersonality];
+		_attributes = [NSMapTable mapTableWithKeyOptions:NSPointerFunctionsStrongMemory | NSPointerFunctionsObjectPointerPersonality
+		                                    valueOptions:NSPointerFunctionsStrongMemory];
 	}
 	return self;
 }
 
-- (BOOL)isEmpty
+- (void)open
 {
-	return [_entries count] == 0;
+	if (ORMOpenPlaces == nil) {
+		ORMOpenPlaces = [NSMutableArray array];
+	}
+	[ORMOpenPlaces addObject:self];
 }
 
-- (void)willChange:(NSXMLElement *)element
+- (void)close
 {
-	NSValue *key = [NSValue valueWithNonretainedObject:element];
-	if (element == nil || [_recorded containsObject:key]) {
+	[ORMOpenPlaces removeObjectIdenticalTo:self];
+}
+
+- (BOOL)holds:(NSXMLNode *)node
+{
+	NSXMLDocument *document = _document;
+	NSXMLElement *root = [document rootElement];
+	for (NSXMLNode *each = node; each != nil; each = [each parent]) {
+		if (each == root || each == document) {
+			return YES;
+		}
+	}
+	return NO;
+}
+
+static BOOL
+ORMSays(NSXMLNode *node)
+{
+	return [node kind] != NSXMLTextKind
+		|| [[[node stringValue] stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]] length] > 0;
+}
+
+/* The nodes taken out of the parent that are out still. */
+- (NSMutableArray<NSXMLNode *> *)takenOutOf:(NSXMLElement *)parent
+{
+	NSMutableArray *taken = [_taken objectForKey:parent];
+	for (NSXMLNode *node in [taken copy]) {
+		if ([node parent] != nil) {
+			[taken removeObjectIdenticalTo:node];
+		}
+	}
+	return taken;
+}
+
+- (void)willDetach:(NSXMLNode *)node
+{
+	if ([node parent] == nil || ![self holds:node]) {
 		return;
 	}
-	[_recorded addObject:key];
-	ORMXMLJournalEntry *entry = [[ORMXMLJournalEntry alloc] init];
-	entry.element = element;
-	entry.name = [element name];
-	NSMutableArray *attributes = [NSMutableArray array];
-	for (NSXMLNode *attribute in [element attributes]) {
-		[attributes addObject:@[ [attribute name] ?: @"", [attribute stringValue] ?: @"" ]];
+	ORMXMLPlace *place = [[ORMXMLPlace alloc] init];
+	place.parent = (NSXMLElement *)[node parent];
+	for (NSXMLNode *each = [node previousSibling]; each != nil && place.previous == nil; each = [each previousSibling]) {
+		place.previous = ORMSays(each) ? each : nil;
 	}
-	entry.attributes = attributes;
-	NSMutableArray *namespaces = [NSMutableArray array];
-	for (NSXMLNode *namespace in [element namespaces]) {
-		[namespaces addObject:@[ [namespace name] ?: @"", [namespace stringValue] ?: @"" ]];
+	for (NSXMLNode *each = [node nextSibling]; each != nil && place.next == nil; each = [each nextSibling]) {
+		place.next = ORMSays(each) ? each : nil;
 	}
-	entry.namespaces = namespaces;
-	entry.children = [[element children] copy] ?: @[];
-
-	[_entries addObject:entry];
+	/* One taken out beside it before is nearer than what is there. */
+	NSMutableArray *taken = [self takenOutOf:place.parent];
+	for (NSXMLNode *other in taken) {
+		ORMXMLPlace *was = [_places objectForKey:other];
+		if (was.next == node) {
+			place.previous = other;
+		}
+		if (was.previous == node) {
+			place.next = other;
+		}
+	}
+	[_places setObject:place forKey:node];
+	if (taken == nil) {
+		taken = [NSMutableArray array];
+		[_taken setObject:taken forKey:place.parent];
+	}
+	[taken removeObjectIdenticalTo:node];
+	[taken addObject:node];
 }
 
-- (ORMXMLJournal *)restore
+static BOOL
+ORMUses(NSXMLElement *element, NSString *uri)
 {
-	ORMXMLJournal *redo = [[ORMXMLJournal alloc] initWithDocument:_document];
-	for (ORMXMLJournalEntry *entry in _entries) {
-		[redo willChange:entry.element];
-	}
-	for (ORMXMLJournalEntry *entry in [_entries reverseObjectEnumerator]) {
-		NSXMLElement *element = entry.element;
-		if (![[element name] isEqualToString:entry.name]) {
-			[element setName:entry.name];
-		}
-		for (NSXMLNode *attribute in [[element attributes] copy]) {
-			[element removeAttributeForName:[attribute name]];
-		}
-		for (NSArray *pair in entry.attributes) {
-			[element addAttribute:[NSXMLNode attributeWithName:[pair firstObject] stringValue:[pair lastObject]]];
+	for (NSXMLNode *child in [element children]) {
+		if ([child kind] == NSXMLElementKind
+		    && ([[child URI] isEqualToString:uri] || ORMUses((NSXMLElement *)child, uri))) {
+			return YES;
 		}
 	}
-	/* Every child let go of first: one may go back to another parent. */
-	for (ORMXMLJournalEntry *entry in _entries) {
-		for (NSXMLNode *child in [[entry.element children] copy]) {
-			[child detach];
+	return NO;
+}
+
+- (void)dropUnusedDeclarations
+{
+	NSXMLElement *root = [_document rootElement];
+	for (NSString *prefix in [_declared copy]) {
+		NSString *uri = [[root namespaceForPrefix:prefix] stringValue];
+		if (uri == nil || !ORMUses(root, uri)) {
+			[root removeNamespaceForPrefix:prefix];
+			[_declared removeObject:prefix];
 		}
 	}
-	for (ORMXMLJournalEntry *entry in _entries) {
-		for (NSXMLNode *child in entry.children) {
-			if ([child parent] != nil) {
+}
+
+- (void)willRemoveAttribute:(NSString *)name of:(NSXMLElement *)element
+{
+	NSArray *names = [[element attributes] valueForKey:@"name"];
+	NSUInteger index = [names indexOfObject:name];
+	if (index == NSNotFound) {
+		return;
+	}
+	NSMutableDictionary *removed = [_attributes objectForKey:element];
+	if (removed == nil) {
+		removed = [NSMutableDictionary dictionary];
+		[_attributes setObject:removed forKey:element];
+	}
+	[removed setObject:index + 1 < [names count] ? [names objectAtIndex:index + 1] : @"" forKey:name];
+}
+
+- (NSUInteger)placeOfAttribute:(NSString *)name in:(NSXMLElement *)element
+{
+	NSDictionary *removed = [_attributes objectForKey:element];
+	NSArray *names = [[element attributes] valueForKey:@"name"];
+	NSString *next = [removed objectForKey:name];
+	for (NSUInteger steps = 0; [next length] > 0 && steps <= [removed count]; steps++) {
+		NSUInteger index = [names indexOfObject:next];
+		if (index != NSNotFound) {
+			return index;
+		}
+		next = [removed objectForKey:next];
+	}
+	return NSNotFound;
+}
+
+- (NSXMLElement *)putBackChild:(NSString *)local uri:(NSString *)uri key:(NSString *)key value:(NSString *)value
+                            of:(NSXMLElement *)parent
+{
+	NSXMLElement *found = nil;
+	for (NSXMLNode *node in [self takenOutOf:parent]) {
+		if ([node kind] == NSXMLElementKind && [[node localName] isEqualToString:local] && [[node URI] isEqualToString:uri]
+		    && (key == nil || [ORMAttribute((NSXMLElement *)node, key) isEqualToString:value])) {
+			found = (NSXMLElement *)node;
+		}
+	}
+	return found != nil && [self putBack:found] ? found : nil;
+}
+
+- (NSXMLElement *)putBackContainer:(NSString *)local uri:(NSString *)uri of:(NSXMLElement *)parent
+{
+	NSXMLElement *found = nil;
+	for (NSXMLNode *node in [self takenOutOf:parent]) {
+		if ([node kind] == NSXMLElementKind && [[node localName] isEqualToString:local] && [[node URI] isEqualToString:uri]
+		    && !ORMHasElementChildren((NSXMLElement *)node)) {
+			found = (NSXMLElement *)node;
+		}
+	}
+	return found != nil && [self putBack:found] ? found : nil;
+}
+
+- (void)didMake:(NSXMLElement *)container
+{
+	[_made addObject:container];
+}
+
+- (BOOL)made:(NSXMLElement *)container
+{
+	return [_made containsObject:container];
+}
+
+- (void)didDeclare:(NSString *)prefix
+{
+	[_declared addObject:prefix];
+}
+
+- (BOOL)putBack:(NSXMLNode *)node
+{
+	if (node == nil) {
+		return NO;
+	}
+	if ([self holds:node]) {
+		return YES;
+	}
+	/* What was taken out with it goes back with it. */
+	NSXMLNode *top = node;
+	while ([top parent] != nil) {
+		top = [top parent];
+	}
+	ORMXMLPlace *place = [_places objectForKey:top];
+	if (place == nil || ![self putBack:place.parent]) {
+		return NO;
+	}
+	NSXMLElement *parent = place.parent;
+	/* A container made again since (NORMA writes none empty): what the
+	 * old one held goes into it. */
+	if ([top kind] == NSXMLElementKind && ORMAttribute((NSXMLElement *)top, @"id") == nil
+	    && ORMAttribute((NSXMLElement *)top, @"ref") == nil) {
+		NSXMLElement *again = ORMChild(parent, [top URI], [top localName]);
+		if (again != nil) {
+			for (NSXMLNode *child in [[top children] copy]) {
 				[child detach];
+				[again addChild:child];
 			}
-			[entry.element addChild:child];
+			[_places removeObjectForKey:top];
+			return [self holds:node];
 		}
 	}
-	/* Namespaces declared since (a namespace first used) go, once what
-	 * used them is gone. */
-	for (ORMXMLJournalEntry *entry in _entries) {
-		NSMutableSet *declared = [NSMutableSet set];
-		for (NSArray *pair in entry.namespaces) {
-			[declared addObject:[pair firstObject]];
+	/* After the nearest node that was before it and is there still; else
+	 * before the nearest that was after it; else last. */
+	NSUInteger index = NSNotFound;
+	NSXMLNode *previous = place.previous;
+	for (NSUInteger steps = 0; previous != nil && [previous parent] != parent && steps <= [_places count]; steps++) {
+		previous = [[_places objectForKey:previous] previous];
+	}
+	if (previous != nil && [previous parent] == parent) {
+		index = [[parent children] indexOfObjectIdenticalTo:previous] + 1;
+	} else {
+		NSXMLNode *next = place.next;
+		for (NSUInteger steps = 0; next != nil && [next parent] != parent && steps <= [_places count]; steps++) {
+			next = [[_places objectForKey:next] next];
 		}
-		for (NSXMLNode *namespace in [[entry.element namespaces] copy]) {
-			if (![declared containsObject:[namespace name] ?: @""]) {
-				[entry.element removeNamespaceForPrefix:[namespace name]];
-			}
+		if (next != nil && [next parent] == parent) {
+			index = [[parent children] indexOfObjectIdenticalTo:next];
 		}
 	}
-	return redo;
+	if (index != NSNotFound) {
+		[parent insertChild:top atIndex:index];
+	} else {
+		[parent addChild:top];
+	}
+	[[_taken objectForKey:parent] removeObjectIdenticalTo:top];
+	return [self holds:node];
 }
 
 @end
 
-void
-ORMOpenJournal(ORMXMLJournal *journal)
+static void
+ORMWillRemoveAttribute(NSXMLElement *element, NSString *name)
 {
-	if (ORMOpenJournals == nil) {
-		ORMOpenJournals = [NSMutableArray array];
+	for (ORMXMLPlaces *places in ORMOpenPlaces) {
+		[places willRemoveAttribute:name of:element];
 	}
-	[ORMOpenJournals addObject:journal];
 }
 
-void
-ORMCloseJournal(ORMXMLJournal *journal)
+static NSUInteger
+ORMPlaceOfAttribute(NSXMLElement *element, NSString *name)
 {
-	[ORMOpenJournals removeObjectIdenticalTo:journal];
+	for (ORMXMLPlaces *places in ORMOpenPlaces) {
+		NSUInteger index = [places placeOfAttribute:name in:element];
+		if (index != NSNotFound) {
+			return index;
+		}
+	}
+	return NSNotFound;
 }
 
-void
-ORMWillChange(NSXMLNode *node)
+NSXMLElement *
+ORMPutBackChild(NSXMLElement *parent, NSString *uri, NSString *local, NSString *key, NSString *value)
 {
-	if ([ORMOpenJournals count] == 0 || [node kind] != NSXMLElementKind) {
-		return;
+	for (ORMXMLPlaces *places in ORMOpenPlaces) {
+		NSXMLElement *back = [places putBackChild:local uri:uri key:key value:value of:parent];
+		if (back != nil) {
+			return back;
+		}
 	}
-	NSXMLDocument *document = [node rootDocument];
-	for (ORMXMLJournal *journal in ORMOpenJournals) {
-		if (document != nil && journal.document == document) {
-			[journal willChange:(NSXMLElement *)node];
+	return nil;
+}
+
+static NSXMLElement *
+ORMPutBackContainer(NSXMLElement *parent, NSString *uri, NSString *local)
+{
+	for (ORMXMLPlaces *places in ORMOpenPlaces) {
+		NSXMLElement *back = [places putBackContainer:local uri:uri of:parent];
+		if (back != nil) {
+			return back;
+		}
+	}
+	return nil;
+}
+
+static void
+ORMMade(NSXMLElement *container)
+{
+	for (ORMXMLPlaces *places in ORMOpenPlaces) {
+		[places didMake:container];
+	}
+}
+
+static void
+ORMDeclared(NSXMLDocument *document, NSString *prefix)
+{
+	for (ORMXMLPlaces *places in ORMOpenPlaces) {
+		if (places.document == document) {
+			[places didDeclare:prefix];
 		}
 	}
 }
@@ -1008,14 +1234,12 @@ ORMWillChange(NSXMLNode *node)
 void
 ORMAddChild(NSXMLElement *parent, NSXMLNode *child)
 {
-	ORMWillChange(parent);
 	[parent addChild:child];
 }
 
 void
 ORMInsertChildAt(NSXMLElement *parent, NSXMLNode *child, NSUInteger index)
 {
-	ORMWillChange(parent);
 	[parent insertChild:child atIndex:index];
 }
 
@@ -1025,21 +1249,21 @@ ORMDetach(NSXMLNode *node)
 	if (node == nil) {
 		return;
 	}
-	ORMWillChange([node parent]);
+	for (ORMXMLPlaces *places in ORMOpenPlaces) {
+		[places willDetach:node];
+	}
 	[node detach];
 }
 
 void
 ORMSetText(NSXMLElement *element, NSString *text)
 {
-	ORMWillChange(element);
 	[element setStringValue:text];
 }
 
 void
 ORMRename(NSXMLElement *element, NSString *name)
 {
-	ORMWillChange(element);
 	[element setName:name];
 }
 

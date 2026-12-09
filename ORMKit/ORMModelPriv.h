@@ -3,8 +3,9 @@
 #import "ORMPath.h"
 #import "ORMCoreDataMapping.h"
 #import "ORMNormaWriter.h"
+#import "ORMQuery.h"
 
-@class ORMStoredQuery, ORMQueryPart;
+@class ORMStoredQuery, ORMQueryPart, ORMModelJournal, ORMXMLPlaces;
 
 /* What the reader, the editors and the writer set: the public classes are
  * read-only. */
@@ -20,11 +21,24 @@
 /* A new element, made by an editor: a new id, no XML element until the
  * writer makes it. */
 - (instancetype)initWithModel:(ORMModel *)model;
-/* Read again in place: every value as a new element's, then the element's. */
-- (void)resetWithElement:(NSXMLElement *)element model:(ORMModel *)model;
-/* Each class's values back to a new element's; a subclass calls super. */
-- (void)reset;
+/* Each class's values and links taken from another of its class; a
+ * subclass calls super. */
+- (void)takeStateOf:(ORMElement *)element;
+/* Whether its values and links are another's of its class. */
+- (BOOL)hasStateOf:(ORMElement *)element;
+/* Whether its model holds it: by its id, or one without an id by what
+ * holds it. */
+- (BOOL)isInModel;
+/* What it holds, written inside its XML element: a fact type's roles and
+ * reading orders, an order's readings, a constraint's role sequences, an
+ * object type's value constraint, a value constraint's ranges. */
+- (NSArray<ORMElement *> *)heldParts;
 @end
+
+/* A value as a state keeps it: a mutable collection copied, mutable. */
+id ORMStateCopy(id value);
+/* Whether two values a state keeps are the same: the same object, or equal. */
+BOOL ORMSameState(id one, id other);
 
 @interface ORMObjectType ()
 @property (nonatomic, readwrite) ORMObjectTypeKind kind;
@@ -196,12 +210,8 @@
 /* Every element by id, and a way for the diagram to add its
  * shapes. */
 - (void)registerElement:(ORMElement *)element;
-/* The element read from xml: when the model is read again, the one read
- * before for its id, if of the class, reset; else a new one. */
+/* The element read from xml. */
 - (id)element:(Class)elementClass for:(NSXMLElement *)xml;
-/* The document read again into the same model: an element whose id is
- * still there is the same object, with its values read anew. */
-- (void)readDocumentAgain:(NSXMLDocument *)document;
 /* Whether the element is in the model: the links to it are kept up. */
 - (BOOL)holds:(ORMElement *)element;
 /* "InternalUniquenessConstraint8": the prefix and a number above every
@@ -233,6 +243,57 @@
 @property (nonatomic, strong) NSHashTable<ORMObjectType *> *relinkedTypes;
 /* Whether a reading of the file has NORMA's <orm:ExpandedData>. */
 @property (nonatomic) BOOL readingsHaveExpandedData;
+/* Its lists, index and extras as they are now: what -restoreSnapshot:
+ * puts back. Its elements' own values are theirs (-[ORMElement snapshot]). */
+- (ORMModel *)snapshot;
+- (void)restoreSnapshot:(ORMModel *)snapshot;
+- (BOOL)hasStateOf:(ORMModel *)other;
+/* An element about to change: recorded in each journal open on the model,
+ * as it is now, the first time. Whoever changes an element of the model
+ * says so first. */
+- (void)willChange:(ORMElement *)element;
+- (void)openJournal:(ORMModelJournal *)journal;
+- (void)closeJournal:(ORMModelJournal *)journal;
+/* Every element it holds: those it lists and indexes, their shapes, roles,
+ * readings and role sequences, and the rules, paths and populations kept
+ * beside them. */
+- (NSArray<ORMElement *> *)allElements;
+/* An element a change made, changed or took away: the document is written
+ * when asked for, not while editing (-writtenDocument). */
+- (void)needsWriting:(ORMElement *)element;
+/* An element whose change may change what NORMA keeps beside the
+ * elements it is linked to, now or before (a step undone). */
+- (void)touched:(ORMElement *)element;
+/* The elements that need writing, in the order they came, and those
+ * touched; none after. */
+- (NSArray<ORMElement *> *)takeUnwritten;
+- (NSArray<ORMElement *> *)takeTouched;
+/* Where the nodes the writer took out of the document were, to put back an
+ * element's when the element is back. */
+@property (nonatomic, readonly) ORMXMLPlaces *places;
+/* Whether readings get NORMA's <orm:ExpandedData> when written. */
+@property (nonatomic) BOOL writesExpandedData;
+@end
+
+/* What a change to the model's objects changes, recorded before it does:
+ * each element as it was the first time it was about to change, and the
+ * model's lists, index and extras as they were when the journal opened.
+ * Restored, it puts them back and gives the journal that does the change
+ * again. A journal open inside another records as well as that one. */
+@interface ORMModelJournal : NSObject
+- (instancetype)initWithModel:(ORMModel *)model;
+@property (nonatomic, readonly, weak) ORMModel *model;
+- (void)open;
+- (void)close;
+- (void)record:(ORMElement *)element;
+- (BOOL)hasRecorded:(ORMElement *)element;
+/* Every element it recorded. */
+- (NSArray<ORMElement *> *)recordedElements;
+/* The element as it was recorded; nil when it was not. */
+- (ORMElement *)snapshotOf:(ORMElement *)element;
+/* Whether nothing it recorded, nor the model's own state, is changed. */
+@property (nonatomic, readonly) BOOL isEmpty;
+- (ORMModelJournal *)restore;
 @end
 
 @interface ORMModel (ORMPathReading)
@@ -245,7 +306,7 @@
 
 /* What a mapping's element has, as it has it (ORMCoreDataMapping.m): its
  * public values are worked out from these. */
-@interface ORMMappingMember : NSObject
+@interface ORMMappingMember : NSObject <NSCopying>
 @property (nonatomic, copy) NSString *identifier;
 @property (nonatomic, copy) NSString *name;
 /* By and Via as written, nil where not. */
@@ -260,7 +321,7 @@
 /* An object type's <ObjectTypeMapping>: a joined type's members, and a
  * transformable's class and transformer, stay when it is mapped
  * otherwise. */
-@interface ORMMappingOption : NSObject
+@interface ORMMappingOption : NSObject <NSCopying>
 @property (nonatomic, copy) NSString *objectTypeId;
 @property (nonatomic) ORMObjectTypeMapping how;
 @property (nonatomic, copy) NSString *className;
@@ -351,6 +412,8 @@
 - (void)detach;
 /* The part and those below it, depth first. */
 - (NSArray<ORMQueryPart *> *)tree;
+/* Whether the other says the same, part for part. */
+- (BOOL)isEqualToPart:(ORMQueryPart *)other;
 @end
 
 /* A query as the document keeps it: its name (nil where it has none),
@@ -368,6 +431,14 @@
 
 @interface ORMModel (ORMQueryReading)
 - (void)readQueries;
+/* The query the document keeps by the id; nil for none. */
+- (ORMStoredQuery *)storedQueryWithId:(NSString *)identifier;
+/* A node (or a step) of any of its queries, by its id; nil for none. */
+- (ORMQueryPart *)storedQueryPartWithId:(NSString *)identifier step:(BOOL)isStep;
+/* The query a part is in; nil for one in none. */
+- (ORMStoredQuery *)storedQueryOfPart:(ORMQueryPart *)part;
+/* The derivation query of the fact type or subtype of the id; nil for none. */
+- (ORMStoredQuery *)storedDerivationOf:(NSString *)identifier;
 @end
 
 @interface ORMNormaWriter (ORMDerivations)
@@ -386,9 +457,6 @@
 - (void)writeCoreDataMapping:(ORMCoreDataMapping *)mapping;
 @end
 
-/* Where two models read differ, the first place found, in words; nil when
- * they agree element for element (docs/MODEL.md, the agreement check). */
-NSString *ORMModelDisagreement(ORMModel *model, ORMModel *other);
 
 /* The array without the object (the same object, not an equal one);
  * the array itself where it is not there. */
@@ -544,3 +612,19 @@ NSXMLElement *ORMModelElementOfDocument(NSXMLDocument *document);
 - (void)setDerivationRule:(ORMDerivationRule *)rule ofSubtype:(ORMObjectType *)type;
 @end
 
+@interface ORMModel (ORMComparing)
+/* Where two models read differ, the first place found, in words; nil when
+ * they agree element for element (docs/MODEL.md, the agreement check). */
+- (NSString *)disagreementWith:(ORMModel *)other;
+@end
+
+@interface ORMQuery (ORMStoredQueries)
+/* What the stored query says, its object types, fact types and roles
+ * looked up in the model. */
++ (ORMQuery *)queryOf:(ORMStoredQuery *)stored model:(ORMModel *)model;
+/* The stored query with each step through a derived fact type that is not
+ * stored put as its derivation's path (-expandedInModel:notes:): a copy, the
+ * query itself where there is none, nil (and why in notes) where a step
+ * cannot be. */
++ (ORMStoredQuery *)expansionOf:(ORMStoredQuery *)stored model:(ORMModel *)model notes:(NSMutableArray<NSString *> *)notes;
+@end

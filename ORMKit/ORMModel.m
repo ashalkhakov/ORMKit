@@ -4,6 +4,10 @@
 #import "ORMReadingText.h"
 #import <objc/runtime.h>
 
+@interface ORMElement (ORMModel)
+- (NSString *)elementDisagreementWith:(ORMElement *)b;
+@end
+
 #define CORE ORMCoreNamespace
 
 NSXMLElement *
@@ -58,7 +62,94 @@ ORMContains(NSArray *list, id object)
 - (void)parse;
 @end
 
+id
+ORMStateCopy(id value)
+{
+	if ([value isKindOfClass:[NSMutableArray class]] || [value isKindOfClass:[NSMutableDictionary class]]
+	    || [value isKindOfClass:[NSMutableSet class]] || [value isKindOfClass:[NSMutableOrderedSet class]]) {
+		return [value mutableCopy];
+	}
+	if ([value isKindOfClass:[NSMapTable class]] || [value isKindOfClass:[NSHashTable class]]) {
+		return [value copy];
+	}
+	return value;
+}
+
+BOOL
+ORMSameState(id one, id other)
+{
+	return one == other || [one isEqual:other];
+}
+
+/* A value as a state keeps it, the mutable collections in it copied too. */
+static id
+ORMDeepStateCopy(id value)
+{
+	if ([value isKindOfClass:[NSMutableDictionary class]]) {
+		NSMutableDictionary *copy = [NSMutableDictionary dictionaryWithCapacity:[value count]];
+		for (id key in value) {
+			[copy setObject:ORMDeepStateCopy([value objectForKey:key]) forKey:key];
+		}
+		return copy;
+	}
+	if ([value isKindOfClass:[NSMutableArray class]]) {
+		NSMutableArray *copy = [NSMutableArray arrayWithCapacity:[value count]];
+		for (id item in value) {
+			[copy addObject:ORMDeepStateCopy(item)];
+		}
+		return copy;
+	}
+	return ORMStateCopy(value);
+}
+
 @implementation ORMElement
+
+- (void)takeStateOf:(ORMElement *)element
+{
+	ORMElement *other = (ORMElement *)element;
+	_identifier = ORMStateCopy(other->_identifier);
+	_model = ORMStateCopy(other->_model);
+	_name = ORMStateCopy(other->_name);
+	_definitionText = ORMStateCopy(other->_definitionText);
+	_noteText = ORMStateCopy(other->_noteText);
+}
+
+- (BOOL)hasStateOf:(ORMElement *)element
+{
+	ORMElement *other = (ORMElement *)element;
+	return ORMSameState(_identifier, other->_identifier)
+		&& ORMSameState(_model, other->_model)
+		&& ORMSameState(_name, other->_name)
+		&& ORMSameState(_definitionText, other->_definitionText)
+		&& ORMSameState(_noteText, other->_noteText);
+}
+
+- (NSArray<ORMElement *> *)dependents
+{
+	return @[];
+}
+
+- (BOOL)isInModel
+{
+	return [self.model holds:self];
+}
+
+- (NSArray<ORMElement *> *)heldParts
+{
+	return @[];
+}
+
+- (ORMElement *)snapshot
+{
+	ORMElement *snapshot = [[[self class] alloc] init];
+	[snapshot takeStateOf:self];
+	return snapshot;
+}
+
+- (void)restoreSnapshot:(ORMElement *)snapshot
+{
+	[self takeStateOf:snapshot];
+}
 
 - (instancetype)initWithElement:(NSXMLElement *)element model:(ORMModel *)model
 {
@@ -83,23 +174,9 @@ ORMContains(NSArray *list, id object)
 
 - (void)setName:(NSString *)name
 {
+	[_model willChange:self];
 	_name = [name copy];
 	[_model noteName:_name];
-}
-
-- (void)reset
-{
-	_definitionText = nil;
-	_noteText = nil;
-}
-
-- (void)resetWithElement:(NSXMLElement *)element model:(ORMModel *)model
-{
-	[self reset];
-	_element = element;
-	_model = model;
-	_identifier = [ORMAttribute(element, @"id") copy];
-	_name = [(ORMAttribute(element, @"Name") ?: ORMAttribute(element, @"_Name")) copy] ?: @"";
 }
 
 - (NSString *)description
@@ -122,32 +199,85 @@ ORMLongerFirst(NSString *a, NSString *b, void *context)
 
 @implementation ORMObjectType
 
-- (void)reset
+- (NSArray<ORMElement *> *)heldParts
 {
-	[super reset];
-	_kind = ORMEntityType;
-	_defaultValue = nil;
-	_isIndependent = _isExternal = _isPersonal = _isImplied = _isImplicitBooleanValue = NO;
-	_playedRoles = nil;
-	_preferredIdentifier = nil;
-	_nestedFactType = nil;
-	_dataType = nil;
-	_dataTypeLength = _dataTypeScale = 0;
-	_ownValueConstraint = nil;
-	_valuePattern = nil;
-	_isReferenceData = NO;
-	_savedReferenceMode = nil;
-	_objectificationId = nil;
+	return _ownValueConstraint != nil ? @[_ownValueConstraint] : @[];
+}
+
+- (void)takeStateOf:(ORMElement *)element
+{
+	ORMObjectType *other = (ORMObjectType *)element;
+	[super takeStateOf:element];
+	_isIndependent = other->_isIndependent;
+	_isExternal = other->_isExternal;
+	_isPersonal = other->_isPersonal;
+	_isImplied = other->_isImplied;
+	_isImplicitBooleanValue = other->_isImplicitBooleanValue;
+	_isReferenceData = other->_isReferenceData;
+	_kind = other->_kind;
+	_defaultValue = ORMStateCopy(other->_defaultValue);
+	_playedRoles = ORMStateCopy(other->_playedRoles);
+	_preferredIdentifier = ORMStateCopy(other->_preferredIdentifier);
+	_nestedFactType = ORMStateCopy(other->_nestedFactType);
+	_dataType = ORMStateCopy(other->_dataType);
+	_dataTypeLength = other->_dataTypeLength;
+	_dataTypeScale = other->_dataTypeScale;
+	_valuePattern = ORMStateCopy(other->_valuePattern);
+	_impliedMandatories = ORMStateCopy(other->_impliedMandatories);
+	_ownValueConstraint = ORMStateCopy(other->_ownValueConstraint);
+	_savedReferenceMode = ORMStateCopy(other->_savedReferenceMode);
+	_objectificationId = ORMStateCopy(other->_objectificationId);
+}
+
+- (BOOL)hasStateOf:(ORMElement *)element
+{
+	ORMObjectType *other = (ORMObjectType *)element;
+	return [super hasStateOf:element]
+		&& _isIndependent == other->_isIndependent
+		&& _isExternal == other->_isExternal
+		&& _isPersonal == other->_isPersonal
+		&& _isImplied == other->_isImplied
+		&& _isImplicitBooleanValue == other->_isImplicitBooleanValue
+		&& _isReferenceData == other->_isReferenceData
+		&& _kind == other->_kind
+		&& ORMSameState(_defaultValue, other->_defaultValue)
+		&& ORMSameState(_playedRoles, other->_playedRoles)
+		&& ORMSameState(_preferredIdentifier, other->_preferredIdentifier)
+		&& ORMSameState(_nestedFactType, other->_nestedFactType)
+		&& ORMSameState(_dataType, other->_dataType)
+		&& _dataTypeLength == other->_dataTypeLength
+		&& _dataTypeScale == other->_dataTypeScale
+		&& ORMSameState(_valuePattern, other->_valuePattern)
+		&& ORMSameState(_impliedMandatories, other->_impliedMandatories)
+		&& ORMSameState(_ownValueConstraint, other->_ownValueConstraint)
+		&& ORMSameState(_savedReferenceMode, other->_savedReferenceMode)
+		&& ORMSameState(_objectificationId, other->_objectificationId);
+}
+
+- (NSArray<ORMElement *> *)dependents
+{
+	NSMutableArray *dependents = [NSMutableArray array];
+	for (ORMRole *role in self.playedRoles) {
+		[dependents addObject:role.factType];
+	}
+	[dependents addObjectsFromArray:self.nestedFactType.linkFactTypes ?: @[]];
+	ORMObjectType *value = self.referenceModeValueType;
+	if (value != nil && [value.playedRoles count] == 1) {
+		[dependents addObject:value];
+	}
+	return dependents;
 }
 
 - (void)setNestedFactType:(ORMFactType *)fact
 {
 	ORMFactType *was = _nestedFactType;
+	[self.model willChange:self];
 	_nestedFactType = fact;
 	if ([self.model holds:self]) {
 		if (was.objectifyingType == self) {
 			[self.model relinkObjectifying:was];
 		}
+		[self.model willChange:fact];
 		fact.objectifyingType = self;
 	}
 }
@@ -155,12 +285,14 @@ ORMLongerFirst(NSString *a, NSString *b, void *context)
 - (void)setPreferredIdentifier:(ORMConstraint *)identifier
 {
 	ORMConstraint *was = _preferredIdentifier;
+	[self.model willChange:self];
 	_preferredIdentifier = identifier;
 	if ([self.model holds:self]) {
 		if (was.preferredIdentifierFor == self) {
 			[self.model relinkIdentified:was];
 		}
 		if (identifier.kind == ORMUniquenessConstraint) {
+			[self.model willChange:identifier];
 			identifier.preferredIdentifierFor = self;
 		}
 	}
@@ -168,6 +300,8 @@ ORMLongerFirst(NSString *a, NSString *b, void *context)
 
 - (void)setOwnValueConstraint:(ORMValueConstraint *)values
 {
+	[self.model willChange:self];
+	[self.model willChange:values];
 	_ownValueConstraint = values;
 	values.owner = self;
 }
@@ -380,21 +514,65 @@ ORMByPlace(id a, id b, void *list)
 
 @implementation ORMFactType
 
-- (void)reset
+- (NSArray<ORMElement *> *)heldParts
 {
-	[super reset];
-	_kind = ORMFactTypeOrdinary;
-	_roles = nil;
-	_readingOrders = nil;
-	_objectifyingType = nil;
-	_impliedByFactType = nil;
-	_linkFactTypes = nil;
-	_isDerived = NO;
-	_preferredIdentificationPath = nil;
-	_saysProvidesPreferredIdentifier = NO;
-	_explicitName = nil;
-	_isReferenceData = NO;
-	_savedDerivedName = nil;
+	return [(_roles ?: @[]) arrayByAddingObjectsFromArray:_readingOrders ?: @[]];
+}
+
+- (void)takeStateOf:(ORMElement *)element
+{
+	ORMFactType *other = (ORMFactType *)element;
+	[super takeStateOf:element];
+	_isDerived = other->_isDerived;
+	_isReferenceData = other->_isReferenceData;
+	_saysProvidesPreferredIdentifier = other->_saysProvidesPreferredIdentifier;
+	_kind = other->_kind;
+	_roles = ORMStateCopy(other->_roles);
+	_readingOrders = ORMStateCopy(other->_readingOrders);
+	_objectifyingType = ORMStateCopy(other->_objectifyingType);
+	_impliedByFactType = ORMStateCopy(other->_impliedByFactType);
+	_linkFactTypes = ORMStateCopy(other->_linkFactTypes);
+	_explicitName = ORMStateCopy(other->_explicitName);
+	_preferredIdentificationPath = ORMStateCopy(other->_preferredIdentificationPath);
+	_lastUnaryReading = ORMStateCopy(other->_lastUnaryReading);
+	_savedDerivedName = ORMStateCopy(other->_savedDerivedName);
+}
+
+- (BOOL)hasStateOf:(ORMElement *)element
+{
+	ORMFactType *other = (ORMFactType *)element;
+	return [super hasStateOf:element]
+		&& _isDerived == other->_isDerived
+		&& _isReferenceData == other->_isReferenceData
+		&& _saysProvidesPreferredIdentifier == other->_saysProvidesPreferredIdentifier
+		&& _kind == other->_kind
+		&& ORMSameState(_roles, other->_roles)
+		&& ORMSameState(_readingOrders, other->_readingOrders)
+		&& ORMSameState(_objectifyingType, other->_objectifyingType)
+		&& ORMSameState(_impliedByFactType, other->_impliedByFactType)
+		&& ORMSameState(_linkFactTypes, other->_linkFactTypes)
+		&& ORMSameState(_explicitName, other->_explicitName)
+		&& ORMSameState(_preferredIdentificationPath, other->_preferredIdentificationPath)
+		&& ORMSameState(_lastUnaryReading, other->_lastUnaryReading)
+		&& ORMSameState(_savedDerivedName, other->_savedDerivedName);
+}
+
+- (NSArray<ORMElement *> *)dependents
+{
+	NSMutableArray *dependents = [NSMutableArray array];
+	for (ORMRole *role in self.roles) {
+		[dependents addObject:role];
+		if (role.player.isImplicitBooleanValue) {
+			[dependents addObject:role.player];
+		}
+		for (ORMRole *proxy in role.proxies) {
+			[dependents addObject:proxy.factType];
+		}
+	}
+	if (self.objectifyingType != nil) {
+		[dependents addObject:self.objectifyingType];
+	}
+	return dependents;
 }
 
 - (void)setRoles:(NSArray<ORMRole *> *)roles
@@ -406,6 +584,7 @@ ORMByPlace(id a, id b, void *list)
 		}
 	}
 	NSArray *was = _roles;
+	[self.model willChange:self];
 	_roles = [roles copy];
 	for (ORMRole *role in held ? _roles : @[]) {
 		if (!ORMContains(was, role)) {
@@ -417,6 +596,9 @@ ORMByPlace(id a, id b, void *list)
 - (void)setImpliedByFactType:(ORMFactType *)fact
 {
 	BOOL held = [self.model holds:self];
+	[self.model willChange:self];
+	[self.model willChange:_impliedByFactType];
+	[self.model willChange:fact];
 	if (held && _impliedByFactType != nil) {
 		_impliedByFactType.linkFactTypes = ORMWithout(_impliedByFactType.linkFactTypes, self);
 		if ([_impliedByFactType.linkFactTypes count] == 0) {
@@ -702,21 +884,39 @@ ORMCapitalizedWords(NSString *text)
 
 @implementation ORMRole
 
-@synthesize player = _player;
-
-- (void)reset
+- (void)takeStateOf:(ORMElement *)element
 {
-	[super reset];
-	_factType = nil;
-	_player = nil;
-	_index = 0;
-	_valueConstraint = nil;
-	_isSubtypeMetaRole = _isSupertypeMetaRole = NO;
-	_proxiedRole = nil;
-	_proxies = nil;
-	_constraints = nil;
-	_roleInstances = nil;
+	ORMRole *other = (ORMRole *)element;
+	[super takeStateOf:element];
+	_isSubtypeMetaRole = other->_isSubtypeMetaRole;
+	_isSupertypeMetaRole = other->_isSupertypeMetaRole;
+	_player = ORMStateCopy(other->_player);
+	_factType = ORMStateCopy(other->_factType);
+	_index = other->_index;
+	_valueConstraint = ORMStateCopy(other->_valueConstraint);
+	_proxiedRole = ORMStateCopy(other->_proxiedRole);
+	_proxies = ORMStateCopy(other->_proxies);
+	_constraints = ORMStateCopy(other->_constraints);
+	_roleInstances = ORMStateCopy(other->_roleInstances);
 }
+
+- (BOOL)hasStateOf:(ORMElement *)element
+{
+	ORMRole *other = (ORMRole *)element;
+	return [super hasStateOf:element]
+		&& _isSubtypeMetaRole == other->_isSubtypeMetaRole
+		&& _isSupertypeMetaRole == other->_isSupertypeMetaRole
+		&& ORMSameState(_player, other->_player)
+		&& ORMSameState(_factType, other->_factType)
+		&& _index == other->_index
+		&& ORMSameState(_valueConstraint, other->_valueConstraint)
+		&& ORMSameState(_proxiedRole, other->_proxiedRole)
+		&& ORMSameState(_proxies, other->_proxies)
+		&& ORMSameState(_constraints, other->_constraints)
+		&& ORMSameState(_roleInstances, other->_roleInstances);
+}
+
+@synthesize player = _player;
 
 /* A proxy is played by what plays the role it stands for, unless it
  * says otherwise. */
@@ -737,6 +937,7 @@ ORMCapitalizedWords(NSString *text)
 	for (ORMRole *role in moved) {
 		[model unlinkRole:role];
 	}
+	[model willChange:self];
 	_player = player;
 	for (ORMRole *role in moved) {
 		[model linkRole:role];
@@ -750,6 +951,7 @@ ORMCapitalizedWords(NSString *text)
 	if (held) {
 		[model unlinkRole:self];
 	}
+	[model willChange:self];
 	_proxiedRole = role;
 	if (held) {
 		[model linkRole:self];
@@ -758,6 +960,8 @@ ORMCapitalizedWords(NSString *text)
 
 - (void)setValueConstraint:(ORMValueConstraint *)values
 {
+	[self.model willChange:self];
+	[self.model willChange:values];
 	_valueConstraint = values;
 	values.owner = self;
 }
@@ -849,20 +1053,38 @@ ORMCapitalizedWords(NSString *text)
 
 @implementation ORMReadingOrder
 
-- (void)reset
+- (NSArray<ORMElement *> *)heldParts
 {
-	[super reset];
-	_factType = nil;
-	_roles = nil;
-	_unresolvedRoleIds = nil;
-	_readings = nil;
+	return _readings ?: @[];
+}
+
+- (void)takeStateOf:(ORMElement *)element
+{
+	ORMReadingOrder *other = (ORMReadingOrder *)element;
+	[super takeStateOf:element];
+	_factType = ORMStateCopy(other->_factType);
+	_roles = ORMStateCopy(other->_roles);
+	_unresolvedRoleIds = ORMStateCopy(other->_unresolvedRoleIds);
+	_readings = ORMStateCopy(other->_readings);
+}
+
+- (BOOL)hasStateOf:(ORMElement *)element
+{
+	ORMReadingOrder *other = (ORMReadingOrder *)element;
+	return [super hasStateOf:element]
+		&& ORMSameState(_factType, other->_factType)
+		&& ORMSameState(_roles, other->_roles)
+		&& ORMSameState(_unresolvedRoleIds, other->_unresolvedRoleIds)
+		&& ORMSameState(_readings, other->_readings);
 }
 
 /* Its readings parsed again for so many roles. */
 - (void)setRoles:(NSArray<ORMRole *> *)roles
 {
+	[self.model willChange:self];
 	_roles = [roles copy];
 	for (ORMReading *reading in _readings) {
+		[self.model willChange:reading];
 		[reading parse];
 	}
 }
@@ -871,23 +1093,42 @@ ORMCapitalizedWords(NSString *text)
 
 @implementation ORMReading
 
-- (void)reset
+- (void)takeStateOf:(ORMElement *)element
 {
-	[super reset];
-	_words = nil;
-	_parsedText = nil;
-	_readingOrder = nil;
-	_text = nil;
+	ORMReading *other = (ORMReading *)element;
+	[super takeStateOf:element];
+	_readingOrder = ORMStateCopy(other->_readingOrder);
+	_text = ORMStateCopy(other->_text);
+	_words = ORMStateCopy(other->_words);
+	_parsedText = ORMStateCopy(other->_parsedText);
+}
+
+- (BOOL)hasStateOf:(ORMElement *)element
+{
+	ORMReading *other = (ORMReading *)element;
+	return [super hasStateOf:element]
+		&& ORMSameState(_readingOrder, other->_readingOrder)
+		&& ORMSameState(_text, other->_text)
+		&& ORMSameState(_words, other->_words)
+		&& ORMSameState(_parsedText, other->_parsedText);
+}
+
+- (NSArray<ORMElement *> *)dependents
+{
+	ORMReadingOrder *order = self.readingOrder;
+	return [order.readings count] == 1 ? @[ order ] : @[];
 }
 
 - (void)setText:(NSString *)text
 {
+	[self.model willChange:self];
 	_text = [text copy];
 	[self parse];
 }
 
 - (void)setReadingOrder:(ORMReadingOrder *)order
 {
+	[self.model willChange:self];
 	_readingOrder = order;
 	[self parse];
 }
@@ -926,13 +1167,34 @@ ORMCapitalizedWords(NSString *text)
 
 @implementation ORMRoleSequence
 
-- (void)reset
+- (BOOL)isInModel
 {
-	[super reset];
-	_roles = nil;
-	_roleUseIds = nil;
-	_unresolvedRoleIds = nil;
-	_hasJoinPath = NO;
+	if (self.identifier != nil) {
+		return [super isInModel];
+	}
+	return [self.model holds:_constraint] && ORMContains(_constraint.roleSequences, self);
+}
+
+- (void)takeStateOf:(ORMElement *)element
+{
+	ORMRoleSequence *other = (ORMRoleSequence *)element;
+	[super takeStateOf:element];
+	_hasJoinPath = other->_hasJoinPath;
+	_roles = ORMStateCopy(other->_roles);
+	_roleUseIds = ORMStateCopy(other->_roleUseIds);
+	_unresolvedRoleIds = ORMStateCopy(other->_unresolvedRoleIds);
+	_constraint = ORMStateCopy(other->_constraint);
+}
+
+- (BOOL)hasStateOf:(ORMElement *)element
+{
+	ORMRoleSequence *other = (ORMRoleSequence *)element;
+	return [super hasStateOf:element]
+		&& _hasJoinPath == other->_hasJoinPath
+		&& ORMSameState(_roles, other->_roles)
+		&& ORMSameState(_roleUseIds, other->_roleUseIds)
+		&& ORMSameState(_unresolvedRoleIds, other->_unresolvedRoleIds)
+		&& ORMSameState(_constraint, other->_constraint);
 }
 
 - (void)setRoles:(NSArray<ORMRole *> *)roles
@@ -950,6 +1212,7 @@ ORMCapitalizedWords(NSString *text)
 	if (held) {
 		[model unlinkConstraint:_constraint];
 	}
+	[model willChange:self];
 	_roles = [roles copy];
 	_roleUseIds = ids;
 	if (held) {
@@ -970,6 +1233,7 @@ ORMCapitalizedWords(NSString *text)
 
 - (void)setRoles:(NSArray<ORMRole *> *)roles useIds:(NSArray<NSString *> *)useIds
 {
+	[self.model willChange:self];
 	_roles = [roles copy];
 	_roleUseIds = [useIds copy];
 }
@@ -977,6 +1241,49 @@ ORMCapitalizedWords(NSString *text)
 @end
 
 @implementation ORMConstraint
+
+- (NSArray<ORMElement *> *)heldParts
+{
+	return _roleSequences ?: @[];
+}
+
+- (void)takeStateOf:(ORMElement *)element
+{
+	ORMConstraint *other = (ORMConstraint *)element;
+	[super takeStateOf:element];
+	_isInternal = other->_isInternal;
+	_isSimple = other->_isSimple;
+	_isImplied = other->_isImplied;
+	_kind = other->_kind;
+	_modality = other->_modality;
+	_roleSequences = ORMStateCopy(other->_roleSequences);
+	_preferredIdentifierFor = ORMStateCopy(other->_preferredIdentifierFor);
+	_exclusiveOrPartner = ORMStateCopy(other->_exclusiveOrPartner);
+	_minFrequency = other->_minFrequency;
+	_maxFrequency = other->_maxFrequency;
+	_ringType = other->_ringType;
+	_comparisonOperator = ORMStateCopy(other->_comparisonOperator);
+	_impliedByObjectTypeId = ORMStateCopy(other->_impliedByObjectTypeId);
+}
+
+- (BOOL)hasStateOf:(ORMElement *)element
+{
+	ORMConstraint *other = (ORMConstraint *)element;
+	return [super hasStateOf:element]
+		&& _isInternal == other->_isInternal
+		&& _isSimple == other->_isSimple
+		&& _isImplied == other->_isImplied
+		&& _kind == other->_kind
+		&& _modality == other->_modality
+		&& ORMSameState(_roleSequences, other->_roleSequences)
+		&& ORMSameState(_preferredIdentifierFor, other->_preferredIdentifierFor)
+		&& ORMSameState(_exclusiveOrPartner, other->_exclusiveOrPartner)
+		&& _minFrequency == other->_minFrequency
+		&& _maxFrequency == other->_maxFrequency
+		&& _ringType == other->_ringType
+		&& ORMSameState(_comparisonOperator, other->_comparisonOperator)
+		&& ORMSameState(_impliedByObjectTypeId, other->_impliedByObjectTypeId);
+}
 
 - (instancetype)initWithModel:(ORMModel *)model
 {
@@ -987,26 +1294,12 @@ ORMCapitalizedWords(NSString *text)
 	return self;
 }
 
-- (void)reset
-{
-	[super reset];
-	_kind = ORMUniquenessConstraint;
-	_modality = ORMAlethic;
-	_roleSequences = nil;
-	_isInternal = _isSimple = _isImplied = NO;
-	_preferredIdentifierFor = nil;
-	_exclusiveOrPartner = nil;
-	_minFrequency = _maxFrequency = 0;
-	_ringType = 0;
-	_comparisonOperator = nil;
-	_impliedByObjectTypeId = nil;
-}
-
 /* What says it is NORMA's implied mandatory constraint of an object type,
  * kept up in that type's list. */
 - (void)setKind:(ORMConstraintKind)kind
 {
 	ORMObjectType *was = [self impliedOwner];
+	[self.model willChange:self];
 	_kind = kind;
 	[self relinkImpliedFrom:was];
 }
@@ -1014,6 +1307,7 @@ ORMCapitalizedWords(NSString *text)
 - (void)setIsImplied:(BOOL)implied
 {
 	ORMObjectType *was = [self impliedOwner];
+	[self.model willChange:self];
 	_isImplied = implied;
 	[self relinkImpliedFrom:was];
 }
@@ -1021,6 +1315,7 @@ ORMCapitalizedWords(NSString *text)
 - (void)setImpliedByObjectTypeId:(NSString *)identifier
 {
 	ORMObjectType *was = [self impliedOwner];
+	[self.model willChange:self];
 	_impliedByObjectTypeId = [identifier copy];
 	[self relinkImpliedFrom:was];
 }
@@ -1036,6 +1331,8 @@ ORMCapitalizedWords(NSString *text)
 {
 	ORMObjectType *now = [self impliedOwner];
 	if (was != now) {
+		[self.model willChange:was];
+		[self.model willChange:now];
 		was.impliedMandatories = ORMWithout(was.impliedMandatories, self);
 		now.impliedMandatories = [self.model list:now.impliedMandatories adding:self];
 	}
@@ -1048,8 +1345,10 @@ ORMCapitalizedWords(NSString *text)
 	if (held) {
 		[model unlinkConstraint:self];
 	}
+	[model willChange:self];
 	_roleSequences = [sequences copy];
 	for (ORMRoleSequence *sequence in _roleSequences) {
+		[model willChange:sequence];
 		sequence.constraint = self;
 	}
 	if (held) {
@@ -1167,6 +1466,31 @@ ORMRingTypeNames(void)
 	return 0;
 }
 
+
+/* The entity type a uniqueness constraint can identify: the one that
+ * plays every role opposite its roles in their binary fact types. */
+- (ORMObjectType *)identifiableObjectType
+{
+	ORMObjectType *identified = nil;
+	NSArray *roles = [self allRoles];
+	if ([roles count] == 0) {
+		return nil;
+	}
+	/* An objectified fact type's spanning (or n-1) constraint identifies
+	 * the objectified type. */
+	ORMFactType *fact = [[roles firstObject] factType];
+	if (self.isInternal && fact.objectifyingType != nil) {
+		return fact.objectifyingType;
+	}
+	for (ORMRole *role in roles) {
+		ORMRole *opposite = [role oppositeRole];
+		if (opposite == nil || opposite.player == nil || (identified != nil && opposite.player != identified)) {
+			return nil;
+		}
+		identified = opposite.player;
+	}
+	return identified.isEntity ? identified : nil;
+}
 @end
 
 #pragma mark Values and data types
@@ -1201,12 +1525,26 @@ ORMQuoteValue(NSString *value, BOOL quotes)
 
 @implementation ORMValueRange
 
-- (void)reset
+- (void)takeStateOf:(ORMElement *)element
 {
-	[super reset];
-	_constraint = nil;
-	_minValue = _maxValue = nil;
-	_minInclusion = _maxInclusion = 0;
+	ORMValueRange *other = (ORMValueRange *)element;
+	[super takeStateOf:element];
+	_constraint = ORMStateCopy(other->_constraint);
+	_minValue = ORMStateCopy(other->_minValue);
+	_maxValue = ORMStateCopy(other->_maxValue);
+	_minInclusion = other->_minInclusion;
+	_maxInclusion = other->_maxInclusion;
+}
+
+- (BOOL)hasStateOf:(ORMElement *)element
+{
+	ORMValueRange *other = (ORMValueRange *)element;
+	return [super hasStateOf:element]
+		&& ORMSameState(_constraint, other->_constraint)
+		&& ORMSameState(_minValue, other->_minValue)
+		&& ORMSameState(_maxValue, other->_maxValue)
+		&& _minInclusion == other->_minInclusion
+		&& _maxInclusion == other->_maxInclusion;
 }
 
 - (NSString *)displayText
@@ -1254,11 +1592,25 @@ ORMQuoteValue(NSString *value, BOOL quotes)
 
 @implementation ORMValueConstraint
 
-- (void)reset
+- (NSArray<ORMElement *> *)heldParts
 {
-	[super reset];
-	_ranges = nil;
-	_owner = nil;
+	return _ranges ?: @[];
+}
+
+- (void)takeStateOf:(ORMElement *)element
+{
+	ORMValueConstraint *other = (ORMValueConstraint *)element;
+	[super takeStateOf:element];
+	_ranges = ORMStateCopy(other->_ranges);
+	_owner = ORMStateCopy(other->_owner);
+}
+
+- (BOOL)hasStateOf:(ORMElement *)element
+{
+	ORMValueConstraint *other = (ORMValueConstraint *)element;
+	return [super hasStateOf:element]
+		&& ORMSameState(_ranges, other->_ranges)
+		&& ORMSameState(_owner, other->_owner);
 }
 
 /* What it constrains the values of: a value type's own; a role's
@@ -1299,10 +1651,18 @@ ORMQuoteValue(NSString *value, BOOL quotes)
 
 @implementation ORMDataType
 
-- (void)reset
+- (void)takeStateOf:(ORMElement *)element
 {
-	[super reset];
-	_typeName = nil;
+	ORMDataType *other = (ORMDataType *)element;
+	[super takeStateOf:element];
+	_typeName = ORMStateCopy(other->_typeName);
+}
+
+- (BOOL)hasStateOf:(ORMElement *)element
+{
+	ORMDataType *other = (ORMDataType *)element;
+	return [super hasStateOf:element]
+		&& ORMSameState(_typeName, other->_typeName);
 }
 
 static NSArray *
@@ -1411,11 +1771,20 @@ ORMDataTypeTable(void)
 
 @implementation ORMModelNote
 
-- (void)reset
+- (void)takeStateOf:(ORMElement *)element
 {
-	[super reset];
-	_text = nil;
-	_referencedElements = nil;
+	ORMModelNote *other = (ORMModelNote *)element;
+	[super takeStateOf:element];
+	_text = ORMStateCopy(other->_text);
+	_referencedElements = ORMStateCopy(other->_referencedElements);
+}
+
+- (BOOL)hasStateOf:(ORMElement *)element
+{
+	ORMModelNote *other = (ORMModelNote *)element;
+	return [super hasStateOf:element]
+		&& ORMSameState(_text, other->_text)
+		&& ORMSameState(_referencedElements, other->_referencedElements);
 }
 
 @end
@@ -1446,9 +1815,6 @@ ORMWithout(NSArray *array, id object)
 @implementation ORMModel
 {
 	NSMutableDictionary<NSString *, id> *_elements;
-	/* While the model is read again: the elements read before, by id, to
-	 * be read again in place. */
-	NSMutableDictionary<NSString *, ORMElement *> *_reusable;
 	/* While the model is read: no link is kept up until all is read. */
 	BOOL _reading;
 	/* The highest number each name stem has gone with
@@ -1458,6 +1824,200 @@ ORMWithout(NSArray *array, id object)
 	NSSet<NSString *> *_unitModes;
 	NSSet<NSString *> *_generalModes;
 	NSSet<NSString *> *_popularModes;
+	/* The journals open on it, outermost first. */
+	NSMutableArray<ORMModelJournal *> *_journals;
+	/* A snapshot's lists are the model's: its elements are not its own. */
+	BOOL _isSnapshot;
+	/* The elements changes made, changed or took away since the document
+	 * was last written, in the order they came; and where the nodes the
+	 * writer took out were. */
+	NSMutableArray<ORMElement *> *_unwritten;
+	NSHashTable<ORMElement *> *_unwrittenSet;
+	NSHashTable<ORMElement *> *_touched;
+	ORMXMLPlaces *_places;
+}
+
+#pragma mark Its state
+
+- (void)takeStateOf:(ORMModel *)other
+{
+	_elements = ORMStateCopy(other->_elements);
+	_highestNumbers = ORMStateCopy(other->_highestNumbers);
+	_unitModes = other->_unitModes;
+	_generalModes = other->_generalModes;
+	_popularModes = other->_popularModes;
+	_readingsHaveExpandedData = other->_readingsHaveExpandedData;
+	_diagrams = other->_diagrams;
+	_identifier = other->_identifier;
+	_name = other->_name;
+	_objectTypes = other->_objectTypes;
+	_factTypes = other->_factTypes;
+	_constraints = other->_constraints;
+	_dataTypes = other->_dataTypes;
+	_notes = other->_notes;
+	_coreDataMappings = other->_coreDataMappings;
+	_referenceModeFormats = other->_referenceModeFormats;
+	_customReferenceModes = other->_customReferenceModes;
+	_extras = ORMDeepStateCopy(other->_extras);
+	_storedQueries = other->_storedQueries;
+}
+
+- (BOOL)hasStateOf:(ORMModel *)other
+{
+	return ORMSameState(_elements, other->_elements)
+		&& ORMSameState(_highestNumbers, other->_highestNumbers)
+		&& ORMSameState(_unitModes, other->_unitModes)
+		&& ORMSameState(_generalModes, other->_generalModes)
+		&& ORMSameState(_popularModes, other->_popularModes)
+		&& _readingsHaveExpandedData == other->_readingsHaveExpandedData
+		&& ORMSameState(_diagrams, other->_diagrams)
+		&& ORMSameState(_identifier, other->_identifier)
+		&& ORMSameState(_name, other->_name)
+		&& ORMSameState(_objectTypes, other->_objectTypes)
+		&& ORMSameState(_factTypes, other->_factTypes)
+		&& ORMSameState(_constraints, other->_constraints)
+		&& ORMSameState(_dataTypes, other->_dataTypes)
+		&& ORMSameState(_notes, other->_notes)
+		&& ORMSameState(_coreDataMappings, other->_coreDataMappings)
+		&& ORMSameState(_referenceModeFormats, other->_referenceModeFormats)
+		&& ORMSameState(_customReferenceModes, other->_customReferenceModes)
+		&& ORMSameState(_extras, other->_extras)
+		&& ORMSameState(_storedQueries, other->_storedQueries);
+}
+
+- (ORMModel *)snapshot
+{
+	ORMModel *snapshot = [[ORMModel alloc] init];
+	snapshot->_isSnapshot = YES;
+	[snapshot takeStateOf:self];
+	return snapshot;
+}
+
+- (void)restoreSnapshot:(ORMModel *)snapshot
+{
+	[self takeStateOf:snapshot];
+}
+
+- (void)openJournal:(ORMModelJournal *)journal
+{
+	if (_journals == nil) {
+		_journals = [NSMutableArray array];
+	}
+	[_journals addObject:journal];
+}
+
+- (void)closeJournal:(ORMModelJournal *)journal
+{
+	[_journals removeObjectIdenticalTo:journal];
+}
+
+- (void)willChange:(ORMElement *)element
+{
+	for (ORMModelJournal *journal in _journals) {
+		[journal record:element];
+	}
+}
+
+#pragma mark Writing
+
+- (void)needsWriting:(ORMElement *)element
+{
+	if (element == nil) {
+		return;
+	}
+	if (_unwritten == nil) {
+		_unwritten = [NSMutableArray array];
+		_unwrittenSet = [NSHashTable hashTableWithOptions:NSPointerFunctionsStrongMemory | NSPointerFunctionsObjectPointerPersonality];
+	}
+	if (![_unwrittenSet containsObject:element]) {
+		[_unwrittenSet addObject:element];
+		[_unwritten addObject:element];
+	}
+}
+
+- (void)touched:(ORMElement *)element
+{
+	if (element == nil) {
+		return;
+	}
+	if (_touched == nil) {
+		_touched = [NSHashTable hashTableWithOptions:NSPointerFunctionsStrongMemory | NSPointerFunctionsObjectPointerPersonality];
+	}
+	[_touched addObject:element];
+}
+
+- (NSArray<ORMElement *> *)takeUnwritten
+{
+	NSArray *unwritten = _unwritten ?: @[];
+	_unwritten = nil;
+	_unwrittenSet = nil;
+	return unwritten;
+}
+
+- (NSArray<ORMElement *> *)takeTouched
+{
+	NSArray *touched = [_touched allObjects] ?: @[];
+	_touched = nil;
+	return touched;
+}
+
+- (ORMXMLPlaces *)places
+{
+	if (_places == nil && _document != nil) {
+		_places = [[ORMXMLPlaces alloc] initWithDocument:_document];
+	}
+	return _places;
+}
+
+- (NSArray<ORMElement *> *)allElements
+{
+	NSMutableArray *all = [NSMutableArray array];
+	NSHashTable *seen = [NSHashTable hashTableWithOptions:NSPointerFunctionsObjectPointerPersonality];
+	void (^add)(id) = ^(id element) {
+		if ([element isKindOfClass:[ORMElement class]] && ![seen containsObject:element]) {
+			[seen addObject:element];
+			[all addObject:element];
+		}
+	};
+	for (id element in [_elements allValues]) {
+		add(element);
+	}
+	for (NSArray *list in @[ _dataTypes ?: @[], _objectTypes ?: @[], _factTypes ?: @[], _constraints ?: @[], _notes ?: @[],
+	                         _diagrams ?: @[], _coreDataMappings ?: @[], _storedQueries ?: @[] ]) {
+		for (id element in list) {
+			add(element);
+		}
+	}
+	for (ORMDiagram *diagram in _diagrams) {
+		for (ORMShape *shape in [diagram allShapes]) {
+			add(shape);
+		}
+	}
+	for (ORMFactType *fact in _factTypes) {
+		for (ORMRole *role in fact.roles) {
+			add(role);
+		}
+		for (ORMReadingOrder *order in fact.readingOrders) {
+			add(order);
+			for (ORMReading *reading in order.readings) {
+				add(reading);
+			}
+		}
+	}
+	for (ORMConstraint *constraint in _constraints) {
+		for (ORMRoleSequence *sequence in constraint.roleSequences) {
+			add(sequence);
+		}
+	}
+	/* What ORMPath keeps beside the model: rules, paths, populations. */
+	for (id table in [_extras allValues]) {
+		for (id value in [table isKindOfClass:[NSDictionary class]] ? [table allValues] : @[]) {
+			for (id element in [value isKindOfClass:[NSArray class]] ? value : @[ value ]) {
+				add(element);
+			}
+		}
+	}
+	return all;
 }
 
 + (instancetype)modelOfDocument:(NSXMLDocument *)document reason:(NSString **)reason
@@ -1476,7 +2036,9 @@ ORMWithout(NSArray *array, id object)
 
 - (void)dealloc
 {
-	[self cutLinks];
+	if (!_isSnapshot) {
+		[self cutLinks];
+	}
 }
 
 /* The model owns its elements; their links to one another are back
@@ -1510,24 +2072,7 @@ ORMWithout(NSArray *array, id object)
 
 - (id)element:(Class)elementClass for:(NSXMLElement *)xml
 {
-	NSString *identifier = ORMAttribute(xml, @"id");
-	ORMElement *old = identifier != nil ? [_reusable objectForKey:identifier] : nil;
-	if (old != nil && [old class] == elementClass) {
-		/* Once: a file that gives two elements one id gets two. */
-		[_reusable removeObjectForKey:identifier];
-		[old resetWithElement:xml model:self];
-		return old;
-	}
 	return [[elementClass alloc] initWithElement:xml model:self];
-}
-
-- (void)readDocumentAgain:(NSXMLDocument *)document
-{
-	NSMutableDictionary *reusable = [NSMutableDictionary dictionaryWithDictionary:_elements];
-	[self cutLinks];
-	_reusable = reusable;
-	_diagrams = nil;
-	[self readDocument:document model:ORMModelElementOfDocument(document)];
 }
 
 - (void)addElement:(ORMElement *)element
@@ -1559,9 +2104,11 @@ ORMWithout(NSArray *array, id object)
 	} else if ([element isKindOfClass:[ORMObjectType class]]) {
 		ORMObjectType *type = (ORMObjectType *)element;
 		if (type.nestedFactType != nil) {
+			[self willChange:type.nestedFactType];
 			type.nestedFactType.objectifyingType = type;
 		}
 		if (type.preferredIdentifier.kind == ORMUniquenessConstraint) {
+			[self willChange:type.preferredIdentifier];
 			type.preferredIdentifier.preferredIdentifierFor = type;
 		}
 	}
@@ -1740,7 +2287,6 @@ ORMWithout(NSArray *array, id object)
 	[self readCoreDataMappings];
 	[self readQueries];
 	[self readDiagrams];
-	_reusable = nil;
 	[self linkAll];
 	for (ORMElement *element in [_elements allValues]) {
 		[self noteName:element.name];
@@ -2279,10 +2825,12 @@ ORMCompareOrders(NSArray<NSNumber *> *a, NSArray<NSNumber *> *b)
 {
 	ORMObjectType *player = role.player;
 	if (player != nil) {
+		[self willChange:player];
 		player.playedRoles = [self list:player.playedRoles adding:role];
 		[self.relinkedTypes addObject:player];
 	}
 	if (role.proxiedRole != nil) {
+		[self willChange:role.proxiedRole];
 		role.proxiedRole.proxies = [self list:role.proxiedRole.proxies adding:role];
 	}
 }
@@ -2291,10 +2839,12 @@ ORMCompareOrders(NSArray<NSNumber *> *a, NSArray<NSNumber *> *b)
 {
 	ORMObjectType *player = role.player;
 	if (player != nil) {
+		[self willChange:player];
 		player.playedRoles = ORMWithout(player.playedRoles, role);
 		[self.relinkedTypes addObject:player];
 	}
 	if (role.proxiedRole != nil) {
+		[self willChange:role.proxiedRole];
 		role.proxiedRole.proxies = ORMWithout(role.proxiedRole.proxies, role);
 	}
 }
@@ -2319,6 +2869,7 @@ ORMCompareOrders(NSArray<NSNumber *> *a, NSArray<NSNumber *> *b)
 	}
 	ORMFactType *objectified = fact.impliedByFactType;
 	if (objectified != nil) {
+		[self willChange:objectified];
 		objectified.linkFactTypes = [self list:objectified.linkFactTypes adding:fact];
 	}
 }
@@ -2330,6 +2881,7 @@ ORMCompareOrders(NSArray<NSNumber *> *a, NSArray<NSNumber *> *b)
 	}
 	ORMFactType *objectified = fact.impliedByFactType;
 	if (objectified != nil) {
+		[self willChange:objectified];
 		objectified.linkFactTypes = ORMWithout(objectified.linkFactTypes, fact);
 		if ([objectified.linkFactTypes count] == 0) {
 			objectified.linkFactTypes = nil;
@@ -2340,11 +2892,13 @@ ORMCompareOrders(NSArray<NSNumber *> *a, NSArray<NSNumber *> *b)
 - (void)linkConstraint:(ORMConstraint *)constraint
 {
 	for (ORMRole *role in [constraint allRoles]) {
+		[self willChange:role];
 		role.constraints = [self list:role.constraints adding:constraint];
 	}
 	[self noteRelinked:constraint];
 	ORMObjectType *owner = [self impliedOwnerOf:constraint];
 	if (owner != nil) {
+		[self willChange:owner];
 		owner.impliedMandatories = [self list:owner.impliedMandatories adding:constraint];
 	}
 }
@@ -2352,11 +2906,13 @@ ORMCompareOrders(NSArray<NSNumber *> *a, NSArray<NSNumber *> *b)
 - (void)unlinkConstraint:(ORMConstraint *)constraint
 {
 	for (ORMRole *role in [constraint allRoles]) {
+		[self willChange:role];
 		role.constraints = ORMWithout(role.constraints, constraint);
 	}
 	[self noteRelinked:constraint];
 	ORMObjectType *owner = [self impliedOwnerOf:constraint];
 	if (owner != nil) {
+		[self willChange:owner];
 		owner.impliedMandatories = ORMWithout(owner.impliedMandatories, constraint);
 	}
 }
@@ -2395,6 +2951,7 @@ ORMCompareOrders(NSArray<NSNumber *> *a, NSArray<NSNumber *> *b)
 	for (ORMObjectType *type in self.objectTypes) {
 		found = type.nestedFactType == fact ? type : found;
 	}
+	[self willChange:fact];
 	fact.objectifyingType = found;
 }
 
@@ -2404,6 +2961,7 @@ ORMCompareOrders(NSArray<NSNumber *> *a, NSArray<NSNumber *> *b)
 	for (ORMObjectType *type in constraint.kind == ORMUniquenessConstraint ? self.objectTypes : @[]) {
 		found = type.preferredIdentifier == constraint ? type : found;
 	}
+	[self willChange:constraint];
 	constraint.preferredIdentifierFor = found;
 }
 
@@ -2550,7 +3108,6 @@ ORMReadValueKeys(Class elementClass, BOOL all)
 	return keys;
 }
 
-static NSString *ORMElementDisagreement(ORMElement *a, ORMElement *b);
 
 /* Two values the same: elements by id (or, with none, by their values),
  * arrays and dictionaries item by item, the rest equal. */
@@ -2572,7 +3129,7 @@ ORMSameValue(id a, id b)
 		if (ida != nil || idb != nil) {
 			return [a class] == [b class] && [ida isEqualToString:idb];
 		}
-		return ORMElementDisagreement(a, b) == nil;
+		return [a elementDisagreementWith:b] == nil;
 	}
 	if ([a isKindOfClass:[NSArray class]] && [b isKindOfClass:[NSArray class]]) {
 		if ([a count] != [b count]) {
@@ -2611,31 +3168,45 @@ ORMSameValue(id a, id b)
 	return [a isEqual:b];
 }
 
-static NSString *
-ORMElementDisagreement(ORMElement *a, ORMElement *b)
+@implementation ORMElement (ORMModel)
+
+- (NSString *)elementDisagreementWith:(ORMElement *)b
 {
-	if ([a class] != [b class]) {
-		return [NSString stringWithFormat:@"%@ is %@ here, %@ there", a.identifier, [a class], [b class]];
+	if ([self class] != [b class]) {
+		return [NSString stringWithFormat:@"%@ is %@ here, %@ there", self.identifier, [self class], [b class]];
 	}
-	for (NSString *key in ORMReadValueKeys([a class], NO)) {
-		id va = [a valueForKey:key], vb = [b valueForKey:key];
+	for (NSString *key in ORMReadValueKeys([self class], NO)) {
+		id va = [self valueForKey:key], vb = [b valueForKey:key];
 		if (!ORMSameValue(va, vb)) {
-			return [NSString stringWithFormat:@"%@'s %@: %@ here, %@ there", a, key, va, vb];
+			/* Of a list of elements with no id, the one that differs and how. */
+			if ([va isKindOfClass:[NSArray class]] && [vb isKindOfClass:[NSArray class]] && [va count] == [vb count]) {
+				for (NSUInteger i = 0; i < [va count]; i++) {
+					id ia = [va objectAtIndex:i], ib = [vb objectAtIndex:i];
+					if ([ia isKindOfClass:[ORMElement class]] && [ib isKindOfClass:[ORMElement class]] && [ia identifier] == nil
+					    && [ib identifier] == nil && [ia elementDisagreementWith:ib] != nil) {
+						return [NSString stringWithFormat:@"%@'s %@ %lu: %@", self, key, (unsigned long)i, [ia elementDisagreementWith:ib]];
+					}
+				}
+			}
+			return [NSString stringWithFormat:@"%@'s %@: %@ here, %@ there", self, key, va, vb];
 		}
 	}
 	return nil;
 }
 
-NSString *
-ORMModelDisagreement(ORMModel *model, ORMModel *other)
+@end
+
+@implementation ORMModel (ORMComparing)
+
+- (NSString *)disagreementWith:(ORMModel *)other
 {
 	/* Shapes are read when the diagrams are. */
-	[model diagrams];
+	[self diagrams];
 	[other diagrams];
-	NSDictionary *mine = [model valueForKey:@"elementsById"], *theirs = [other valueForKey:@"elementsById"];
+	NSDictionary *mine = [self valueForKey:@"elementsById"], *theirs = [other valueForKey:@"elementsById"];
 	for (NSString *key in @[ @"identifier", @"name", @"referenceModeFormats", @"customReferenceModes", @"derivationRules", @"coreDataMappings", @"storedQueries", @"objectTypes", @"factTypes", @"constraints", @"dataTypes",
 	                         @"notes", @"diagrams" ]) {
-		if (!ORMSameValue([model valueForKey:key], [other valueForKey:key])) {
+		if (!ORMSameValue([self valueForKey:key], [other valueForKey:key])) {
 			return [NSString stringWithFormat:@"the model's %@ differ", key];
 		}
 	}
@@ -2644,7 +3215,7 @@ ORMModelDisagreement(ORMModel *model, ORMModel *other)
 		if (b == nil) {
 			return [NSString stringWithFormat:@"%@ is here only", a];
 		}
-		NSString *difference = ORMElementDisagreement(a, b);
+		NSString *difference = [a elementDisagreementWith:b];
 		if (difference != nil) {
 			return difference;
 		}
@@ -2656,3 +3227,84 @@ ORMModelDisagreement(ORMModel *model, ORMModel *other)
 	}
 	return nil;
 }
+
+@end
+
+@implementation ORMModelJournal
+{
+	/* Each element recorded, to the snapshot of it as it was. */
+	NSMapTable<ORMElement *, ORMElement *> *_snapshots;
+	ORMModel *_modelState;
+}
+
+- (instancetype)initWithModel:(ORMModel *)model
+{
+	if ((self = [super init])) {
+		_model = model;
+		_snapshots = [NSMapTable mapTableWithKeyOptions:NSPointerFunctionsStrongMemory | NSPointerFunctionsObjectPointerPersonality
+		                                   valueOptions:NSPointerFunctionsStrongMemory];
+	}
+	return self;
+}
+
+- (void)open
+{
+	_modelState = [_model snapshot];
+	[_model openJournal:self];
+}
+
+- (void)close
+{
+	[_model closeJournal:self];
+}
+
+- (void)record:(ORMElement *)element
+{
+	if (element != nil && [_snapshots objectForKey:element] == nil) {
+		[_snapshots setObject:[element snapshot] forKey:element];
+	}
+}
+
+- (NSArray<ORMElement *> *)recordedElements
+{
+	return [[_snapshots keyEnumerator] allObjects];
+}
+
+- (BOOL)hasRecorded:(ORMElement *)element
+{
+	return [_snapshots objectForKey:element] != nil;
+}
+
+- (ORMElement *)snapshotOf:(ORMElement *)element
+{
+	return [_snapshots objectForKey:element];
+}
+
+- (BOOL)isEmpty
+{
+	if (![_model hasStateOf:_modelState]) {
+		return NO;
+	}
+	for (ORMElement *element in _snapshots) {
+		if (![element hasStateOf:[_snapshots objectForKey:element]]) {
+			return NO;
+		}
+	}
+	return YES;
+}
+
+- (ORMModelJournal *)restore
+{
+	ORMModelJournal *again = [[ORMModelJournal alloc] initWithModel:_model];
+	again->_modelState = [_model snapshot];
+	for (ORMElement *element in _snapshots) {
+		[again->_snapshots setObject:[element snapshot] forKey:element];
+	}
+	for (ORMElement *element in _snapshots) {
+		[element restoreSnapshot:[_snapshots objectForKey:element]];
+	}
+	[_model restoreSnapshot:_modelState];
+	return again;
+}
+
+@end

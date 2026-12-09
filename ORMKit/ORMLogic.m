@@ -1,6 +1,10 @@
 /* Copyright (c) 2026 the ORMKit contributors. LGPL 2.1. */
 #import "ORMLogic.h"
 
+@interface ORMTerm (ORMLogic)
+- (void)addVariablesTo:(NSMutableArray *)variables;
+@end
+
 @interface ORMVariable ()
 @property (nonatomic, readwrite, weak) ORMObjectType *objectType;
 @end
@@ -167,20 +171,6 @@
 	return facts;
 }
 
-static void
-ORMAddTermVariables(ORMTerm *term, NSMutableArray *variables)
-{
-	if (term.variable != nil && [variables indexOfObjectIdenticalTo:term.variable] == NSNotFound) {
-		[variables addObject:term.variable];
-	}
-	for (ORMTerm *argument in term.arguments) {
-		ORMAddTermVariables(argument, variables);
-	}
-	if (term.group != nil) {
-		ORMAddTermVariables(term.group, variables);
-	}
-}
-
 - (void)collectVariables:(NSMutableArray *)variables
 {
 	switch (self.kind) {
@@ -188,7 +178,7 @@ ORMAddTermVariables(ORMTerm *term, NSMutableArray *variables)
 		for (ORMRole *role in self.factType.roles) {
 			ORMTerm *term = [self.terms objectForKey:role.identifier];
 			if (term != nil) {
-				ORMAddTermVariables(term, variables);
+				[term addVariablesTo:variables];
 			}
 		}
 		break;
@@ -199,7 +189,7 @@ ORMAddTermVariables(ORMTerm *term, NSMutableArray *variables)
 		break;
 	case ORMFormulaComparison:
 		for (ORMTerm *term in self.operands) {
-			ORMAddTermVariables(term, variables);
+			[term addVariablesTo:variables];
 		}
 		break;
 	default:
@@ -674,6 +664,23 @@ ORMAddTermVariables(ORMTerm *term, NSMutableArray *variables)
 		} else {
 			variable.ordinal = 0;
 		}
+	}
+}
+
+@end
+
+@implementation ORMTerm (ORMLogic)
+
+- (void)addVariablesTo:(NSMutableArray *)variables
+{
+	if (self.variable != nil && [variables indexOfObjectIdenticalTo:self.variable] == NSNotFound) {
+		[variables addObject:self.variable];
+	}
+	for (ORMTerm *argument in self.arguments) {
+		[argument addVariablesTo:variables];
+	}
+	if (self.group != nil) {
+		[self.group addVariablesTo:variables];
 	}
 }
 

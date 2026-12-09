@@ -3,6 +3,17 @@
 #import "ORMQueryInterpreter.h"
 #import <CoreData/CoreData.h>
 
+@interface NSManagedObject (ORMValidator)
+- (NSError *)orm_violationOf:(ORMRule *)rule;
+
+/* No other object of the entity that has the keys (its own, or the
+ * topmost of its ancestors that has them all), saved or in the context,
+ * not deleted, has the object's values of them; one with a key not set
+ * holds. A store's own uniqueness constraint is not every store's (not
+ * FreeCoreData's), nor said in the model's words. */
+- (BOOL)orm_isUniqueBy:(NSArray<NSString *> *)keys;
+@end
+
 /* Whether the value is an object deleted in its context, which counts
  * for nothing: a to-many may hold it until the context's pending changes
  * are processed (and after, where the rule is no action). */
@@ -151,21 +162,6 @@ ORMWithin(double value, NSDictionary *range)
 	return YES;
 }
 
-static NSError *
-ORMViolation(NSManagedObject *object, ORMRule *rule)
-{
-	NSMutableDictionary *info = [NSMutableDictionary dictionary];
-	[info setObject:[rule.note length] > 0 ? rule.note : rule.text ?: rule.constraint ?: @"" forKey:NSLocalizedDescriptionKey];
-	[info setObject:rule.text ?: rule.constraint ?: @"" forKey:@"ORMVerbalization"];
-	[info setObject:object forKey:NSValidationObjectErrorKey];
-	if ([rule.keys count] > 0) {
-		[info setObject:[rule.keys firstObject] forKey:NSValidationKeyErrorKey];
-	}
-	[info setObject:rule.constraint ?: @"" forKey:@"ORMConstraint"];
-	[info setObject:rule.keys forKey:@"ORMKeys"];
-	return [NSError errorWithDomain:NSCocoaErrorDomain code:NSManagedObjectValidationError userInfo:info];
-}
-
 @implementation ORMValidator
 {
 	/* A plan check's predicate, by the check and the model it is asked in. */
@@ -218,48 +214,6 @@ ORMViolation(NSManagedObject *object, ORMRule *rule)
 	return predicate != [NSNull null] ? predicate : nil;
 }
 
-/* No other object of the entity that has the keys (its own, or the
- * topmost of its ancestors that has them all), saved or in the context,
- * not deleted, has the object's values of them; one with a key not set
- * holds. A store's own uniqueness constraint is not every store's (not
- * FreeCoreData's), nor said in the model's words. */
-static BOOL
-ORMUniqueHolds(NSManagedObject *object, NSArray<NSString *> *keys)
-{
-	NSMutableArray *conditions = [NSMutableArray array];
-	NSMutableArray *values = [NSMutableArray array];
-	for (NSString *key in keys) {
-		id value = [object valueForKey:key];
-		if (value == nil) {
-			return YES;
-		}
-		[conditions addObject:@"%K == %@"];
-		[values addObject:key];
-		[values addObject:value];
-	}
-	NSEntityDescription *entity = [object entity];
-	while (entity.superentity != nil) {
-		BOOL has = YES;
-		for (NSString *key in keys) {
-			has = has && [entity.superentity.propertiesByName objectForKey:key] != nil;
-		}
-		if (!has) {
-			break;
-		}
-		entity = entity.superentity;
-	}
-	NSFetchRequest *fetch = [[NSFetchRequest alloc] init];
-	fetch.entity = entity;
-	fetch.predicate = [NSPredicate predicateWithFormat:[conditions componentsJoinedByString:@" AND "] argumentArray:values];
-	NSArray *alike = [[object managedObjectContext] executeFetchRequest:fetch error:NULL];
-	for (NSManagedObject *other in alike) {
-		if (other != object && ![other isDeleted]) {
-			return NO;
-		}
-	}
-	return YES;
-}
-
 - (BOOL)check:(ORMRuleCheck *)check holdsOf:(NSManagedObject *)object
 {
 	NSString *kind = check.kind;
@@ -307,7 +261,7 @@ ORMUniqueHolds(NSManagedObject *object, NSArray<NSString *> *keys)
 		return YES;
 	}
 	if ([kind isEqualToString:@"unique"]) {
-		return ORMUniqueHolds(object, check.keys);
+		return [object orm_isUniqueBy:check.keys];
 	}
 	if ([kind isEqualToString:@"compare"]) {
 		id a = [object valueForKey:key];
@@ -362,7 +316,7 @@ ORMUniqueHolds(NSManagedObject *object, NSArray<NSString *> *keys)
 	for (NSEntityDescription *entity in entities) {
 		for (ORMRule *rule in [self.tables.rules objectForKey:[entity name]]) {
 			if (rule.deontic == deontic && ![self check:rule.check holdsOf:object]) {
-				[violations addObject:ORMViolation(object, rule)];
+				[violations addObject:[object orm_violationOf:rule]];
 			}
 		}
 	}
@@ -393,6 +347,65 @@ ORMUniqueHolds(NSManagedObject *object, NSArray<NSString *> *keys)
 			: [NSError errorWithDomain:NSCocoaErrorDomain code:NSValidationMultipleErrorsError userInfo:info];
 	}
 	return NO;
+}
+
+@end
+
+@implementation NSManagedObject (ORMValidator)
+
+- (NSError *)orm_violationOf:(ORMRule *)rule
+{
+	NSMutableDictionary *info = [NSMutableDictionary dictionary];
+	[info setObject:[rule.note length] > 0 ? rule.note : rule.text ?: rule.constraint ?: @"" forKey:NSLocalizedDescriptionKey];
+	[info setObject:rule.text ?: rule.constraint ?: @"" forKey:@"ORMVerbalization"];
+	[info setObject:self forKey:NSValidationObjectErrorKey];
+	if ([rule.keys count] > 0) {
+		[info setObject:[rule.keys firstObject] forKey:NSValidationKeyErrorKey];
+	}
+	[info setObject:rule.constraint ?: @"" forKey:@"ORMConstraint"];
+	[info setObject:rule.keys forKey:@"ORMKeys"];
+	return [NSError errorWithDomain:NSCocoaErrorDomain code:NSManagedObjectValidationError userInfo:info];
+}
+
+/* No other object of the entity that has the keys (its own, or the
+ * topmost of its ancestors that has them all), saved or in the context,
+ * not deleted, has the object's values of them; one with a key not set
+ * holds. A store's own uniqueness constraint is not every store's (not
+ * FreeCoreData's), nor said in the model's words. */
+- (BOOL)orm_isUniqueBy:(NSArray<NSString *> *)keys
+{
+	NSMutableArray *conditions = [NSMutableArray array];
+	NSMutableArray *values = [NSMutableArray array];
+	for (NSString *key in keys) {
+		id value = [self valueForKey:key];
+		if (value == nil) {
+			return YES;
+		}
+		[conditions addObject:@"%K == %@"];
+		[values addObject:key];
+		[values addObject:value];
+	}
+	NSEntityDescription *entity = [self entity];
+	while (entity.superentity != nil) {
+		BOOL has = YES;
+		for (NSString *key in keys) {
+			has = has && [entity.superentity.propertiesByName objectForKey:key] != nil;
+		}
+		if (!has) {
+			break;
+		}
+		entity = entity.superentity;
+	}
+	NSFetchRequest *fetch = [[NSFetchRequest alloc] init];
+	fetch.entity = entity;
+	fetch.predicate = [NSPredicate predicateWithFormat:[conditions componentsJoinedByString:@" AND "] argumentArray:values];
+	NSArray *alike = [[self managedObjectContext] executeFetchRequest:fetch error:NULL];
+	for (NSManagedObject *other in alike) {
+		if (other != self && ![other isDeleted]) {
+			return NO;
+		}
+	}
+	return YES;
 }
 
 @end

@@ -63,7 +63,8 @@ ORMWriteNested(NSXMLDocument *document, NSXMLElement *owner, NSString *container
 		ORMDetach(outer);
 		return;
 	}
-	outer = outer ?: ORMEnsureChild(document, owner, CORE, container);
+	outer = outer ?: ORMPutBackChild(owner, CORE, container, nil, nil) ?: ORMEnsureChild(document, owner, CORE, container);
+	inner = inner ?: [ORMChildren(outer, CORE, item) firstObject];
 	if (inner == nil) {
 		inner = ORMNewElementWithId(document, CORE, item, nil);
 		ORMAddChild(outer, inner);
@@ -312,11 +313,161 @@ ORMDetachOthers(NSXMLElement *container, NSString *local, NSArray<ORMElement *> 
 	}
 }
 
+#pragma mark Changes
+
+- (NSXMLElement *)placed:(ORMElement *)element
+{
+	NSXMLElement *xml = element.element;
+	if (xml != nil && ![self.model.places putBack:xml]) {
+		element.element = nil;
+	}
+
+	return element.element;
+}
+
+/* The object types, fact types and constraints whose NORMA data a change
+ * to the elements may change: an object type's fact types and identifier,
+ * a fact type's players and internal constraints, a constraint's fact
+ * types and what it identifies, an element's owner. */
+- (NSArray<ORMElement *> *)affectedBy:(NSArray<ORMElement *> *)touched
+{
+	NSMutableArray *affected = [NSMutableArray array];
+	NSHashTable *seen = [NSHashTable hashTableWithOptions:NSPointerFunctionsObjectPointerPersonality];
+	NSMutableArray *pending = [NSMutableArray array];
+	for (ORMElement *element in touched) {
+		if ([element isKindOfClass:[ORMRole class]]) {
+			[pending addObject:[(ORMRole *)element factType] ?: (id)[NSNull null]];
+			[pending addObject:[(ORMRole *)element player] ?: (id)[NSNull null]];
+		} else if ([element isKindOfClass:[ORMReading class]]) {
+			[pending addObject:[[(ORMReading *)element readingOrder] factType] ?: (id)[NSNull null]];
+		} else if ([element isKindOfClass:[ORMReadingOrder class]]) {
+			[pending addObject:[(ORMReadingOrder *)element factType] ?: (id)[NSNull null]];
+		} else if ([element isKindOfClass:[ORMRoleSequence class]]) {
+			for (ORMRole *role in [(ORMRoleSequence *)element roles]) {
+				[pending addObject:role.factType ?: (id)[NSNull null]];
+			}
+		}
+		[pending addObject:element];
+	}
+	for (id element in pending) {
+		BOOL own = [element isKindOfClass:[ORMObjectType class]] || [element isKindOfClass:[ORMFactType class]]
+			|| [element isKindOfClass:[ORMConstraint class]];
+		if (own && ![seen containsObject:element]) {
+			[seen addObject:element];
+			[affected addObject:element];
+		}
+	}
+	/* One step out from each: what it names, and what names it. */
+	NSArray *first = [affected copy];
+	for (ORMElement *element in first) {
+		NSMutableArray *related = [NSMutableArray array];
+		if ([element isKindOfClass:[ORMObjectType class]]) {
+			ORMObjectType *type = (ORMObjectType *)element;
+			for (ORMRole *role in type.playedRoles) {
+				[related addObject:role.factType ?: (id)[NSNull null]];
+			}
+			[related addObject:type.preferredIdentifier ?: (id)[NSNull null]];
+			[related addObject:type.nestedFactType ?: (id)[NSNull null]];
+		} else if ([element isKindOfClass:[ORMFactType class]]) {
+			ORMFactType *fact = (ORMFactType *)element;
+			for (ORMRole *role in fact.roles) {
+				[related addObject:role.player ?: (id)[NSNull null]];
+			}
+			[related addObjectsFromArray:fact.internalConstraints ?: @[]];
+			[related addObject:fact.objectifyingType ?: (id)[NSNull null]];
+			/* A link fact type's role reckons with the role it stands for. */
+			[related addObjectsFromArray:fact.linkFactTypes ?: @[]];
+		} else if ([element isKindOfClass:[ORMConstraint class]]) {
+			ORMConstraint *constraint = (ORMConstraint *)element;
+			for (ORMRole *role in [constraint allRoles]) {
+				[related addObject:role.factType ?: (id)[NSNull null]];
+				for (ORMRole *proxy in role.proxies) {
+					[related addObject:proxy.factType ?: (id)[NSNull null]];
+				}
+			}
+			[related addObject:constraint.preferredIdentifierFor ?: (id)[NSNull null]];
+		}
+		for (id other in related) {
+			if (other != [NSNull null] && ![seen containsObject:other]) {
+				[seen addObject:other];
+				[affected addObject:other];
+			}
+		}
+	}
+	return affected;
+}
+
+/* The ids of an element and of what it holds. */
+static void
+ORMAddHeldIds(ORMElement *element, NSMutableSet *ids)
+{
+	if (element.identifier != nil) {
+		[ids addObject:element.identifier];
+	}
+	for (ORMElement *part in [element heldParts]) {
+		ORMAddHeldIds(part, ids);
+	}
+}
+
+- (void)writeChanged:(NSArray<ORMElement *> *)elements touched:(NSArray<ORMElement *> *)touched
+{
+	ORMModel *model = self.model;
+	NSMutableArray *held = [NSMutableArray array];
+	NSMutableArray *gone = [NSMutableArray array];
+	NSMutableSet *goneIds = [NSMutableSet set];
+	for (ORMElement *element in elements) {
+		if ([element isInModel]) {
+			[held addObject:element];
+		} else {
+			[gone addObject:element];
+			ORMAddHeldIds(element, goneIds);
+		}
+	}
+	self.gone = goneIds;
+	ORMXMLPlaces *places = model.places;
+	[places open];
+	for (ORMElement *element in held) {
+		[self writeElement:element];
+	}
+	for (ORMElement *element in [self affectedBy:[elements arrayByAddingObjectsFromArray:touched]]) {
+		if ([element isInModel]) {
+			[self writeNormaDataOf:element];
+		}
+	}
+	for (ORMElement *element in gone) {
+		/* With the container it leaves empty where NORMA writes none
+		 * empty (a population's Instances, RoleInstances; the queries, the
+		 * Core Data mappings), or the writer made it. */
+		NSXMLElement *xml = element.element;
+		if (xml == nil || ![places holds:xml]) {
+			continue;
+		}
+		NSXMLElement *container = (NSXMLElement *)[xml parent];
+		ORMDetach(xml);
+		while ([container isKindOfClass:[NSXMLElement class]] && [container parent] != nil
+		       && ([@[ @"Instances", @"RoleInstances", @"Queries", @"CoreDataMappings" ] containsObject:[container localName] ?: @""]
+		           || [places made:container])) {
+			for (NSXMLNode *child in [container children]) {
+				if ([child kind] == NSXMLElementKind) {
+					container = nil;
+					break;
+				}
+			}
+			NSXMLElement *parent = (NSXMLElement *)[container parent];
+			ORMDetach(container);
+			container = parent;
+		}
+	}
+	[self writeReferenceModes];
+	[places dropUnusedDeclarations];
+	[places close];
+}
+
 #pragma mark What NORMA keeps beside the model
 
 - (void)writeNormaDataOf:(ORMElement *)element
 {
-	if (element.element == nil) {
+	if ([self placed:element] == nil) {
 		return;
 	}
 	if ([element isKindOfClass:[ORMObjectType class]]) {
@@ -356,7 +507,10 @@ ORMDetachOthers(NSXMLElement *container, NSString *local, NSArray<ORMElement *> 
 			if (![ORMAttribute(factElement, @"_Name") isEqualToString:name]) {
 				ORMSetAttribute(factElement, @"_Name", name);
 			}
-			fact.savedDerivedName = name;
+			if (![fact.savedDerivedName isEqualToString:name]) {
+				[self.model willChange:fact];
+				fact.savedDerivedName = name;
+			}
 		}
 		for (ORMRole *role in fact.roles) {
 			NSString *local = [role.element localName];
@@ -470,6 +624,7 @@ ORMDetachOthers(NSXMLElement *container, NSString *local, NSArray<ORMElement *> 
 			if (relative == nil) {
 				relative = ORMNewElement(_document, DIAGRAM, @"RelativeShapes");
 				ORMInsertChild(shape.parent.element, relative);
+				[self.model.places didMake:relative];
 			}
 			ORMAddChild(relative, made);
 		} else {
@@ -478,6 +633,7 @@ ORMDetachOthers(NSXMLElement *container, NSString *local, NSArray<ORMElement *> 
 				shapes = ORMNewElement(_document, DIAGRAM, @"Shapes");
 				/* Shapes come before the diagram's Subject. */
 				ORMInsertChildAt(shape.diagram.element, shapes, 0);
+				[self.model.places didMake:shapes];
 			}
 			ORMAddChild(shapes, made);
 		}
@@ -556,7 +712,7 @@ ORMDetachOthers(NSXMLElement *container, NSString *local, NSArray<ORMElement *> 
 		[self writeStoredQuery:(ORMStoredQuery *)element];
 		return;
 	}
-	if (element.element == nil) {
+	if ([self placed:element] == nil) {
 		[self makeElementOf:element];
 	}
 	if ([element isKindOfClass:[ORMObjectType class]]) {
@@ -614,7 +770,7 @@ ORMDetachOthers(NSXMLElement *container, NSString *local, NSArray<ORMElement *> 
 	NSXMLElement *element = fact.element;
 	NSXMLElement *roles = ORMChild(element, CORE, @"FactRoles");
 	for (ORMRole *role in fact.roles) {
-		if (role.element == nil && role.proxiedRole != nil) {
+		if ([self placed:role] == nil && role.proxiedRole != nil) {
 			/* A link fact type's proxy: the role it stands for, nothing more. */
 			NSXMLElement *made = ORMNewElementWithId(_document, CORE, @"RoleProxy", role.identifier);
 			ORMAddChild(made, ORMNewRef(_document, CORE, @"Role", role.proxiedRole.identifier));
@@ -637,7 +793,7 @@ ORMDetachOthers(NSXMLElement *container, NSString *local, NSArray<ORMElement *> 
 	NSXMLElement *orders = ORMChild(element, CORE, @"ReadingOrders");
 	ORMDetachOthers(orders, @"ReadingOrder", fact.readingOrders);
 	for (ORMReadingOrder *order in fact.readingOrders) {
-		if (order.element == nil) {
+		if ([self placed:order] == nil) {
 			NSXMLElement *made = ORMNewElementWithId(_document, CORE, @"ReadingOrder", order.identifier);
 			ORMAddChild(made, ORMNewElement(_document, CORE, @"Readings"));
 			ORMAddChild(made, ORMNewElement(_document, CORE, @"RoleSequence"));
@@ -649,7 +805,7 @@ ORMDetachOthers(NSXMLElement *container, NSString *local, NSArray<ORMElement *> 
 		NSXMLElement *readings = ORMChild(order.element, CORE, @"Readings");
 		ORMDetachOthers(readings, @"Reading", order.readings);
 		for (ORMReading *reading in order.readings) {
-			if (reading.element == nil) {
+			if ([self placed:reading] == nil) {
 				NSXMLElement *made = ORMNewElementWithId(_document, CORE, @"Reading", reading.identifier);
 				NSXMLElement *data = ORMNewElement(_document, CORE, @"Data");
 				ORMSetText(data, reading.text ?: @"");
@@ -661,9 +817,6 @@ ORMDetachOthers(NSXMLElement *container, NSString *local, NSArray<ORMElement *> 
 	}
 }
 
-/* A constraint's role sequences: one of its own where it has one without
- * an id, else each in RoleSequences with its id; each role used with an id
- * of its own. */
 /* NORMA's purpose of a pathed role. */
 static NSString *
 ORMPurposeName(ORMPathedRolePurpose purpose)
@@ -749,15 +902,15 @@ ORMPurposeName(ORMPathedRolePurpose purpose)
 	ORMAddChild(sequence, rule);
 }
 
+/* A constraint's role sequences: one of its own where it has one without
+ * an id, else each in RoleSequences with its id; each role used with an id
+ * of its own. */
 - (void)writeSequencesOf:(ORMConstraint *)constraint
 {
 	NSDictionary *joinPaths = [self.model.extras objectForKey:@"joinPaths"];
 	for (ORMRoleSequence *sequence in constraint.roleSequences) {
 		ORMRolePathOwner *joinPath = sequence.identifier != nil ? [joinPaths objectForKey:sequence.identifier] : nil;
-		if (joinPath != nil && sequence.element != nil && ORMChild(sequence.element, CORE, @"JoinRule") == nil) {
-			[self writeJoinPath:joinPath into:sequence.element];
-		}
-		if (sequence.element == nil) {
+		if ([self placed:sequence] == nil) {
 			NSXMLElement *made = sequence.identifier != nil
 				? ORMNewElementWithId(_document, CORE, @"RoleSequence", sequence.identifier)
 				: ORMNewElement(_document, CORE, @"RoleSequence");
@@ -767,6 +920,9 @@ ORMPurposeName(ORMPathedRolePurpose purpose)
 			ORMAddChild(parent, made);
 			sequence.element = made;
 			ORMWriteRoleRefs(_document, made, sequence.roles, self.model, sequence.roleUseIds, self.gone);
+		}
+		if (joinPath != nil && ORMChild(sequence.element, CORE, @"JoinRule") == nil) {
+			[self writeJoinPath:joinPath into:sequence.element];
 		}
 	}
 }
@@ -823,19 +979,6 @@ ORMSameXML(NSXMLNode *a, NSXMLNode *b)
 	return YES;
 }
 
-/* The derivation query of the fact type or subtype of the id, as the model
- * keeps it; nil for none. */
-static ORMQuery *
-ORMStoredDerivationOf(NSString *identifier, ORMModel *model)
-{
-	for (ORMStoredQuery *query in identifier != nil ? model.storedQueries : @[]) {
-		if ([query.kind isEqualToString:@"Derivation"] && [query.of isEqualToString:identifier]) {
-			return [ORMQuery queryWithId:query.identifier inModel:model];
-		}
-	}
-	return nil;
-}
-
 /* A rule's role path where the model has none of NORMA's own: its
  * derivation query's, written as NORMA's path where one says it, with the
  * functions it calculates with; else none, a path written of a query
@@ -845,7 +988,7 @@ ORMStoredDerivationOf(NSString *identifier, ORMModel *model)
 	if (path == nil || rule.hasRolePath) {
 		return;
 	}
-	ORMQuery *query = ORMStoredDerivationOf(identifier, self.model);
+	ORMQuery *query = [ORMQuery queryWithId:[self.model storedDerivationOf:identifier].identifier inModel:self.model];
 	ORMDerivationPathWriter *writer = [[ORMDerivationPathWriter alloc] initWithDocument:_document];
 	NSArray *made = (query != nil ? [writer elementsOf:query reason:NULL] : nil) ?: @[];
 	NSMutableArray *had = [NSMutableArray array];
@@ -884,15 +1027,27 @@ ORMStoredDerivationOf(NSString *identifier, ORMModel *model)
 - (void)writeDerivationOf:(NSString *)identifier
 {
 	ORMElement *derived = [self.model elementWithId:identifier];
-	if ([derived isKindOfClass:[ORMFactType class]] && derived.element != nil) {
+	if ([derived isKindOfClass:[ORMFactType class]] && [self placed:derived] != nil) {
 		[self writeDerivationRuleOf:(ORMFactType *)derived];
-	} else if ([derived isKindOfClass:[ORMObjectType class]] && derived.element != nil) {
+	} else if ([derived isKindOfClass:[ORMObjectType class]] && [self placed:derived] != nil) {
 		[self writeRule:[self.model.derivationRules objectForKey:identifier] in:derived.element subtype:YES];
 	}
 }
 
 /* A fact type's DerivationRule, or a subtype's SubtypeDerivationRule:
  * their path FactTypeDerivationPath or SubtypeDerivationPath, else alike. */
+/* Whether the rule element is the rule's: nil where there is none, NO
+ * where its path's id is not the rule's. */
+static NSNumber *
+ORMWrittenRule(NSXMLElement *element, NSString *pathLocal, ORMDerivationRule *rule)
+{
+	if (element == nil) {
+		return nil;
+	}
+	NSString *pathId = ORMAttribute(ORMChild(element, CORE, pathLocal), @"id");
+	return @(rule.pathId == nil || pathId == nil || [pathId isEqualToString:rule.pathId]);
+}
+
 - (void)writeRule:(ORMDerivationRule *)rule in:(NSXMLElement *)owner subtype:(BOOL)subtype
 {
 	NSString *local = subtype ? @"SubtypeDerivationRule" : @"DerivationRule";
@@ -901,6 +1056,16 @@ ORMStoredDerivationOf(NSString *identifier, ORMModel *model)
 	if (rule == nil) {
 		ORMDetach(element);
 		return;
+	}
+	/* Another rule's (the one this replaced): its path is not this one's.
+	 * This one's own back where a change taken back took it out. */
+	if (![ORMWrittenRule(element, pathLocal, rule) boolValue]) {
+		ORMDetach(element);
+		element = ORMPutBackChild(owner, CORE, local, nil, nil);
+		if (![ORMWrittenRule(element, pathLocal, rule) boolValue]) {
+			ORMDetach(element);
+			element = nil;
+		}
 	}
 	if (element == nil) {
 		element = ORMNewElement(_document, CORE, local);
@@ -1001,7 +1166,7 @@ ORMStoredDerivationOf(NSString *identifier, ORMModel *model)
 		ORMDetach(ORMChild(owner, CORE, @"ValueRestriction"));
 		return;
 	}
-	if (values.element == nil) {
+	if ([self placed:values] == nil) {
 		NSXMLElement *restriction = ORMEnsureChild(_document, owner, CORE, @"ValueRestriction");
 		NSXMLElement *made = ORMNewElementWithId(_document, CORE, local, values.identifier);
 		ORMSetAttribute(made, @"Name", values.name);
@@ -1068,7 +1233,7 @@ ORMStoredDerivationOf(NSString *identifier, ORMModel *model)
 		}
 	}
 	for (ORMValueRange *range in values.ranges) {
-		if (range.element == nil) {
+		if ([self placed:range] == nil) {
 			container = container ?: ORMEnsureChild(_document, values.element, CORE, @"ValueRanges");
 			NSXMLElement *made = ORMNewElementWithId(_document, CORE, @"ValueRange", range.identifier);
 			ORMSetAttribute(made, @"MinValue", range.minValue ?: @"");
@@ -1221,6 +1386,9 @@ ORMStoredDerivationOf(NSString *identifier, ORMModel *model)
 	if (type.kind == ORMValueType) {
 		NSXMLElement *dataType = ORMChild(element, CORE, @"ConceptualDataType");
 		if (dataType == nil && type.dataType != nil) {
+			dataType = ORMPutBackChild(element, CORE, @"ConceptualDataType", nil, nil);
+		}
+		if (dataType == nil && type.dataType != nil) {
 			/* NORMA gives it an id, and spells out its scale and length. */
 			dataType = ORMNewElementWithId(_document, CORE, @"ConceptualDataType", nil);
 			ORMSetAttribute(dataType, @"ref", type.dataType.identifier);
@@ -1244,6 +1412,22 @@ ORMStoredDerivationOf(NSString *identifier, ORMModel *model)
 		ORMWriteRef(_document, element, @"NestedPredicate", type.nestedFactType.identifier);
 		ORMWriteBool(ORMChild(element, CORE, @"NestedPredicate"), @"IsImplied", type.isImplied, NO);
 	}
+}
+
+@end
+
+@implementation ORMModel (ORMWriting)
+
+- (NSXMLDocument *)writtenDocument
+{
+	NSArray *unwritten = [self takeUnwritten];
+	NSArray *touched = [self takeTouched];
+	if ([unwritten count] > 0 || [touched count] > 0) {
+		ORMNormaWriter *writer = [[ORMNormaWriter alloc] initWithModel:self];
+		writer.writesExpandedData = self.writesExpandedData;
+		[writer writeChanged:unwritten touched:touched];
+	}
+	return self.document;
 }
 
 @end

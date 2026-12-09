@@ -16,7 +16,10 @@ NSColor *ORMInkColor(void);
 NSColor *ORMPaperColor(void);
 NSColor *ORMConstraintColor(ORMModality modality);
 
-/* The size a reading shape needs, as AppKit sets its text. */
-NSSize ORMReadingSizeFor(NSString *text, ORMDiagram *diagram);
+
+@interface ORMDiagram (ORMRendering)
 /* The rectangle the diagram's drawing covers: shapes, lines and labels. */
-NSRect ORMDrawingBounds(ORMDiagram *diagram);
+- (NSRect)drawingBounds;
+/* The size a reading shape needs for the text, as AppKit sets it. */
+- (NSSize)readingSizeFor:(NSString *)text;
+@end

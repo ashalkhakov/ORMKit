@@ -9,6 +9,18 @@
 #import "ORMQueryPlanner.h"
 #import "ORMPath.h"
 
+@interface ORMRole (ORMCoreDataMapper)
+/* Cascade when what is at the other end cannot be without this one: its
+ * role is mandatory and unique, so it belongs to exactly one of these. */
+- (NSString *)relationshipDeletionRule;
+@end
+
+@interface ORMObjectType (ORMCoreDataMapper)
+/* A subtype a rule derives, not stored: what it is changes as the facts
+ * do, which no entity of its own can follow. */
+- (BOOL)isDerivedSubtype;
+@end
+
 @interface ORMMappingNote ()
 @property (nonatomic, readwrite) ORMMappingNoteKind kind;
 @property (nonatomic, readwrite, copy) NSString *text;
@@ -605,15 +617,6 @@ ORMReservedNames(void)
 
 /* The supertype a subtype's entity inherits from: the one that identifies
  * it, else its first mapped one. */
-/* A subtype a rule derives, not stored: what it is changes as the facts
- * do, which no entity of its own can follow. */
-static BOOL
-ORMIsDerivedSubtype(ORMObjectType *type)
-{
-	ORMDerivationRule *rule = [type derivationRule];
-	return rule != nil && !rule.isStored;
-}
-
 - (ORMObjectType *)parentOf:(ORMObjectType *)type
 {
 	/* One supertype Core Data inherits from: the one that identifies it,
@@ -624,8 +627,8 @@ ORMIsDerivedSubtype(ORMObjectType *type)
 		if ([self resolved:supertype] != ORMResolvedEntity) {
 			continue;
 		}
-		BOOL better = chosen == nil || (ORMIsDerivedSubtype(chosen) && !ORMIsDerivedSubtype(supertype))
-			|| (fact.providesPreferredIdentifier && ORMIsDerivedSubtype(chosen) == ORMIsDerivedSubtype(supertype));
+		BOOL better = chosen == nil || ([chosen isDerivedSubtype] && ![supertype isDerivedSubtype])
+			|| (fact.providesPreferredIdentifier && [chosen isDerivedSubtype] == [supertype isDerivedSubtype]);
 		if (better) {
 			chosen = supertype;
 		}
@@ -662,7 +665,7 @@ ORMIsDerivedSubtype(ORMObjectType *type)
 		for (ORMFactType *fact in type.supertypeFacts) {
 			ownIdentification = ownIdentification || !fact.providesPreferredIdentifier;
 		}
-		BOOL derived = ORMIsDerivedSubtype(type);
+		BOOL derived = [type isDerivedSubtype];
 		if (parent != nil && (self.mapping.flattensSubtypes || derived) && !ownIdentification) {
 			ORMCDEntity *root = [_entityOf objectForKey:parent.identifier];
 			[_entityOf setObject:root forKey:type.identifier];
@@ -1268,7 +1271,6 @@ ORMCapitalized(NSString *name)
 	return relationship;
 }
 
-/* The names a property for the far role could take, best first. */
 /* The far role's player with the words a reading hyphen-binds to it
  * ("first- {1}": "first StreetLine"); nil without such words. */
 - (NSString *)boundNameOf:(ORMRole *)far from:(ORMRole *)near
@@ -1290,6 +1292,7 @@ ORMCapitalized(NSString *name)
 	return nil;
 }
 
+/* The names a property for the far role could take, best first. */
 - (NSArray *)candidatesFor:(ORMRole *)far near:(ORMRole *)near toMany:(BOOL)toMany
 {
 	NSString *player = far.player.name ?: @"value";
@@ -1317,14 +1320,6 @@ ORMCapitalized(NSString *name)
 	[candidates addObject:toMany ? [ORMCoreDataMapper pluralOf:base] : base];
 	[candidates addObject:toMany ? [ORMCoreDataMapper pluralOf:phrase] : phrase];
 	return candidates;
-}
-
-/* Cascade when what is at the other end cannot be without this one: its
- * role is mandatory and unique, so it belongs to exactly one of these. */
-static NSString *
-ORMDeletionRule(ORMRole *far)
-{
-	return far.isAlethicMandatory && far.isAlethicUnique ? @"Cascade" : @"Nullify";
 }
 
 - (void)mapBinary:(ORMFactType *)fact
@@ -1393,8 +1388,8 @@ ORMDeletionRule(ORMRole *far)
 	                                               toMany:backwardMany near:second];
 	forward.inverseName = backwardName;
 	backward.inverseName = forwardName;
-	forward.deletionRule = ORMDeletionRule(second);
-	backward.deletionRule = ORMDeletionRule(first);
+	forward.deletionRule = [second relationshipDeletionRule];
+	backward.deletionRule = [first relationshipDeletionRule];
 	[from.relationships addObject:forward];
 	[to.relationships addObject:backward];
 }
@@ -1917,6 +1912,29 @@ ORMDeletionRule(ORMRole *far)
 - (NSArray<ORMMappingNote *> *)notes
 {
 	return _notes ?: @[];
+}
+
+@end
+
+@implementation ORMObjectType (ORMCoreDataMapper)
+
+/* A subtype a rule derives, not stored: what it is changes as the facts
+ * do, which no entity of its own can follow. */
+- (BOOL)isDerivedSubtype
+{
+	ORMDerivationRule *rule = [self derivationRule];
+	return rule != nil && !rule.isStored;
+}
+
+@end
+
+@implementation ORMRole (ORMCoreDataMapper)
+
+/* Cascade when what is at the other end cannot be without this one: its
+ * role is mandatory and unique, so it belongs to exactly one of these. */
+- (NSString *)relationshipDeletionRule
+{
+	return self.isAlethicMandatory && self.isAlethicUnique ? @"Cascade" : @"Nullify";
 }
 
 @end

@@ -6,13 +6,12 @@ static BOOL
 ORMIsDark(void)
 {
 #if defined(__APPLE__)
-	if (@available(macOS 10.14, *)) {
-		NSAppearanceName name = [[NSAppearance currentAppearance]
-			bestMatchFromAppearancesWithNames:@[ NSAppearanceNameAqua, NSAppearanceNameDarkAqua ]];
-		return [name isEqualToString:NSAppearanceNameDarkAqua];
-	}
-#endif
+	NSAppearanceName name = [[NSAppearance currentDrawingAppearance]
+		bestMatchFromAppearancesWithNames:@[ NSAppearanceNameAqua, NSAppearanceNameDarkAqua ]];
+	return [name isEqualToString:NSAppearanceNameDarkAqua];
+#else
 	return NO;
+#endif
 }
 
 NSColor *
@@ -33,14 +32,16 @@ ORMConstraintColor(ORMModality modality)
 	return DKNSColor(ORMDiagramConstraint(modality, ORMIsDark()));
 }
 
-NSSize
-ORMReadingSizeFor(NSString *text, ORMDiagram *diagram)
+@implementation ORMDiagram (ORMRendering)
+
+- (NSRect)drawingBounds
 {
-	return ORMReadingSizeOn([DKAppKitSurface surface], text, diagram);
+	return [self paintedBoundsOn:[DKAppKitSurface surface]];
 }
 
-NSRect
-ORMDrawingBounds(ORMDiagram *diagram)
+- (NSSize)readingSizeFor:(NSString *)text
 {
-	return ORMPaintedBounds(diagram, [DKAppKitSurface surface]);
+	return [self sizeOfReading:text on:[DKAppKitSurface surface]];
 }
+
+@end

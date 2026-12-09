@@ -5,6 +5,7 @@
 
 @class UDCodeDocument;
 @class ORMModelViewController;
+@class ORM2Document;
 
 /* An .orm document's tab in UDCode (ORM2Editor.xib): ORMDesignerKit's
  * editor over the model its text holds, as VS Code's custom text editors
@@ -16,13 +17,10 @@
  * document's diagnostics, in the Issues navigator, each one's element
  * selected when it is chosen.
  *
- * The text is the model. It is read into an ORMEditor with no undo of its
- * own; each change the editor makes is written back as one edit of the
- * text (the lines it changed), so the text's undo undoes it, saving and
- * the tab's dot are the document's, and a diff shows what changed. The
- * text changed otherwise (undone, edited as text, reverted) is read again,
- * the diagram, selection and inspected element kept where they still are.
- * A text that is no model shows why, and offers it as text. */
+ * The document is its model (ORM2Document): changes, undo, saving and
+ * the tab's dot are the model's, and its text is written only when a tab
+ * of it is asked for. A text that is no model shows why, and offers it as
+ * text. */
 @interface ORM2EditorViewController : NSViewController <UDEditorPanes>
 
 - (instancetype)initWithDocument:(UDCodeDocument *)document workbench:(id<UDWorkbench>)workbench;
@@ -31,11 +29,13 @@
 + (ORM2EditorViewController *)editorShowingURL:(NSURL *)url;
 
 @property (nonatomic, readonly, strong) UDCodeDocument *document;
+/* Its model; nil while its text is no model. */
+@property (nonatomic, readonly, strong) ORM2Document *model;
 /* The editor, while the text is a model; nil, and why, while it is not. */
 @property (nonatomic, readonly, strong) ORMModelViewController *modelController;
 @property (nonatomic, readonly, copy) NSString *problem;
 
-/* The document's text's undo, which every change of the model's is part of. */
+/* The model's undo. */
 - (IBAction)undo:(id)sender;
 - (IBAction)redo:(id)sender;
 /* The document in a tab of its own, as XML. */

@@ -4,7 +4,7 @@
 #import <UDCodeKit/UDCodeDocument.h>
 #import <UDPieceTable/UDTextModel.h>
 #import "ORMModelViewController.h"
-#import "ORM2TextDiff.h"
+#import "ORM2Document.h"
 #import "ORMPane.h"
 
 /* The model's issues, among the document's diagnostics. */
@@ -44,11 +44,6 @@ static UDDiagnosticSource const ORM2IssueSource = @"orm2";
 @implementation ORM2EditorViewController
 {
 	__weak id<UDWorkbench> _workbench;
-	/* The text being read (what the editor reports then is no change of
-	 * the user's), or written (what the text model reports then is the
-	 * editor's own). */
-	BOOL _reading;
-	BOOL _writing;
 	/* Each issue's element, by its diagnostic's line and message. */
 	NSMutableDictionary<NSString *, NSString *> *_issueElements;
 }
@@ -77,9 +72,21 @@ static NSHashTable<ORM2EditorViewController *> *ORM2Editors;
 		[ORM2Editors addObject:self];
 		_document = document;
 		_workbench = workbench;
-		[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(textDidChange:)
-		                                             name:UDTextModelDidChangeNotification object:document.textModel];
-		[self read];
+		NSNotificationCenter *center = [NSNotificationCenter defaultCenter];
+		[center addObserver:self selector:@selector(textDidChange:) name:UDTextModelDidChangeNotification
+		             object:document.textModel];
+		id custom = document.customDocument;
+		if ([custom isKindOfClass:[ORM2Document class]]) {
+			_model = custom;
+			[center addObserver:self selector:@selector(modelDidChange:) name:UDCustomDocumentDidChangeNotification
+			             object:custom];
+			[self showEditor:_model.editor];
+		} else {
+			NSString *problem = nil;
+			[ORM2Document editorOfData:[[document.textModel getValue] dataUsingEncoding:NSUTF8StringEncoding]
+			               undoManager:nil problem:&problem];
+			self.problem = problem ?: @"This is not an ORM model that can be shown.";
+		}
 	}
 	return self;
 }
@@ -96,50 +103,19 @@ static NSHashTable<ORM2EditorViewController *> *ORM2Editors;
 	[self show];
 }
 
-#pragma mark Reading
+#pragma mark The model
 
-/* The text as a model, with no undo of its own (the text's is the undo); a
- * model NORMA saved without a diagram given one to draw on, as ORMDocument
- * gives it, written with the next change. nil, and why, when it is none. */
-- (ORMEditor *)editorOfText:(NSString *)text problem:(NSString **)problem
+/* The editor shown: the first, or another the model has now (its text
+ * applied, reverted, or that undone), the diagram, selection and
+ * inspected element kept where they still are. */
+- (void)showEditor:(ORMEditor *)editor
 {
-	NSString *reason = nil;
-	NSXMLDocument *xml = ORMParseDocument([text dataUsingEncoding:NSUTF8StringEncoding], &reason);
-	ORMModel *model = xml != nil ? [ORMModel modelOfDocument:xml reason:&reason] : nil;
-	if (model == nil) {
-		*problem = [NSString stringWithFormat:@"This is not an ORM model that can be shown: %@", reason ?: @"it cannot be read."];
-		return nil;
-	}
-	ORMEditor *editor = [[ORMEditor alloc] initWithDocument:xml undoManager:nil];
-	if ([model.diagrams count] == 0 && [xml rootElement] != model.modelElement) {
-		NSString *diagram = [editor.diagramEditor addDiagramNamed:model.name];
-		for (ORMObjectType *type in [editor.model visibleObjectTypes]) {
-			[editor.diagramEditor placeElement:type.identifier onDiagram:diagram at:ORMAutomaticPlacement];
-		}
-		for (ORMFactType *fact in [editor.model ordinaryFactTypes]) {
-			[editor.diagramEditor placeElement:fact.identifier onDiagram:diagram at:ORMAutomaticPlacement];
-		}
-		[editor.diagramEditor arrangeDiagram:diagram];
-	}
-	return editor;
-}
-
-/* The text read into the editor: the one there given the new model, or
- * one made for it; or, when it is no model, why. */
-- (void)read
-{
-	NSString *problem = nil;
-	_reading = YES;
-	ORMEditor *editor = [self editorOfText:[_document.textModel getValue] problem:&problem];
-	if (editor == nil) {
-		self.problem = problem;
-	} else if (_modelController == nil) {
-		self.problem = nil;
+	ORMModelViewController *controller = _modelController;
+	if (controller == nil) {
 		self.modelController = [[ORMModelViewController alloc] initHostedWithEditor:editor];
 		_modelController.documentURL = _document.fileURL;
 		__weak ORM2EditorViewController *weakSelf = self;
 		_modelController.modelChangeHandler = ^{
-			[weakSelf write];
 			[weakSelf scheduleIssues];
 		};
 		_modelController.showLowerHandler = ^(NSViewController *pane) {
@@ -150,45 +126,16 @@ static NSHashTable<ORM2EditorViewController *> *ORM2Editors;
 			ORM2EditorViewController *strongSelf = weakSelf;
 			[strongSelf->_workbench closeLibrary];
 		};
-	} else {
-		self.problem = nil;
-		_modelController.documentURL = _document.fileURL;
-		_modelController.editor = editor;
-	}
-	_reading = NO;
-	[self show];
-	[self scheduleIssues];
-}
-
-/* The text changed, not by the editor: read again, at once while the tab
- * shows (an undo), a moment later while it does not (typed in a tab of its
- * text, each key would be a read of the whole model); the diagram,
- * selection and inspected element kept where they still are. */
-- (void)textDidChange:(NSNotification *)notification
-{
-	(void)notification;
-	if (_writing) {
+		[self show];
+		[self scheduleIssues];
 		return;
 	}
-	[NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(readAgain) object:nil];
-	if ([self isViewLoaded] && [[self view] window] != nil) {
-		[self readAgain];
-	} else {
-		[self performSelector:@selector(readAgain) withObject:nil afterDelay:0.3];
-	}
-}
-
-- (void)readAgain
-{
-	ORMModelViewController *controller = _modelController;
 	NSString *diagram = controller.canvas.diagramId;
 	NSArray *selected = [controller.canvas selectedElements] ?: @[];
 	NSString *inspected = controller.inspector.elementId;
-	[self read];
-	if (controller == nil || controller != _modelController || self.problem != nil) {
-		return;
-	}
-	ORMModel *model = controller.editor.model;
+	controller.documentURL = _document.fileURL;
+	controller.editor = editor;
+	ORMModel *model = editor.model;
 	if (diagram != nil && [model elementWithId:diagram] != nil) {
 		[controller openDiagram:diagram];
 	}
@@ -203,39 +150,22 @@ static NSHashTable<ORM2EditorViewController *> *ORM2Editors;
 	} else if (inspected != nil && [model elementWithId:inspected] != nil) {
 		controller.inspector.elementId = inspected;
 	}
+	[self scheduleIssues];
 }
 
-#pragma mark Writing
-
-/* The model written as the text: an edit for each run of lines that
- * differs (ORM2LineChanges), made at once, so undone as one, and a diff of
- * the file says what changed. */
-- (void)write
+- (void)modelDidChange:(NSNotification *)notification
 {
-	ORMEditor *editor = _modelController.editor;
-	if (_reading || editor == nil) {
-		return;
+	(void)notification;
+	if (_model.editor != _modelController.editor) {
+		[self showEditor:_model.editor];
 	}
-	NSString *text = [[NSString alloc] initWithData:[editor dataForSaving] encoding:NSUTF8StringEncoding];
-	UDTextModel *model = _document.textModel;
-	NSString *old = [model getValue];
-	/* A byte order mark the text as read did not show. */
-	if ([text hasPrefix:@"\uFEFF"] && ![old hasPrefix:@"\uFEFF"]) {
-		text = [text substringFromIndex:1];
-	}
-	if (text == nil || [text isEqualToString:old]) {
-		return;
-	}
-	NSMutableArray *edits = [NSMutableArray array];
-	for (ORM2TextChange *change in ORM2LineChanges(old, text)) {
-		UDPosition from = [model getPositionAt:(NSInteger)change.offset];
-		UDPosition to = [model getPositionAt:(NSInteger)(change.offset + change.length)];
-		UDRange range = { from.line, from.column, to.line, to.column };
-		[edits addObject:[[UDTextModelEdit alloc] initWithRange:range text:change.text]];
-	}
-	_writing = YES;
-	[model applyEdits:edits];
-	_writing = NO;
+}
+
+/* Its text put in step with the model: its issues' lines found again. */
+- (void)textDidChange:(NSNotification *)notification
+{
+	(void)notification;
+	[self scheduleIssues];
 }
 
 #pragma mark Showing
@@ -383,16 +313,21 @@ static NSHashTable<ORM2EditorViewController *> *ORM2Editors;
 
 #pragma mark Actions
 
+- (NSUndoManager *)undoManager
+{
+	return _model != nil ? _model.undoManager : _document.textModel.undoManager;
+}
+
 - (IBAction)undo:(id)sender
 {
 	(void)sender;
-	[_document.textModel.undoManager undo];
+	[[self undoManager] undo];
 }
 
 - (IBAction)redo:(id)sender
 {
 	(void)sender;
-	[_document.textModel.undoManager redo];
+	[[self undoManager] redo];
 }
 
 - (IBAction)showAsText:(id)sender
@@ -405,10 +340,10 @@ static NSHashTable<ORM2EditorViewController *> *ORM2Editors;
 {
 	SEL action = [item action];
 	if (sel_isEqual(action, @selector(undo:))) {
-		return _document.textModel.undoManager.canUndo;
+		return [[self undoManager] canUndo];
 	}
 	if (sel_isEqual(action, @selector(redo:))) {
-		return _document.textModel.undoManager.canRedo;
+		return [[self undoManager] canRedo];
 	}
 	return YES;
 }

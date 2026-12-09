@@ -20,6 +20,7 @@ Prototype/         the first single-window sketch (NU*), kept for reference
 ```
 
 The other documents:
+- [DESIGN.md](DESIGN.md): the objects by their responsibilities, and a card for each main one;
 - [COREDATA-MAPPING.md](COREDATA-MAPPING.md): the mapping to Core Data, both ways;
 - [ODATA.md](ODATA.md): the model served with ODataKit, and queries as requests to it;
 - [QUERIES.md](QUERIES.md): conceptual queries, their plans, and the two backends;
@@ -43,8 +44,9 @@ NORMA's layout: BOM, CRLF, tabs, `" />"`). [MODEL.md](MODEL.md) has the
 design, and the steps that bring ORMKit there.
 
 `ORMEditor` is the editing session over one document: every change goes
-through it, as one undoable step (undo puts back the elements of the
-document it touched, and reads the model again). The changes themselves
+through it, as one undoable step (undo puts back the model's elements it
+touched). The document is written from the model when it is asked for,
+for saving or a check, not while editing. The changes themselves
 are made by objects with one responsibility each:
 
 - the parts of every session, reached through it: `objectTypeEditor`,
@@ -56,8 +58,8 @@ are made by objects with one responsibility each:
 
 Operations take ids and refuse with a reason in words (`NSString **reason`)
 rather than an `NSError`, for the status line. Each changes the model's
-objects; the model is derived again, and `ORMNormaWriter` writes what
-changed into the document, with what NORMA keeps denormalized beside it:
+objects; the model is derived again, and when the document is asked for,
+`ORMNormaWriter` writes what changed since into it, with what NORMA keeps denormalized beside it:
 
 - each object type's `PlayedRoles` and each fact type's `InternalConstraints`;
 - the derived attributes `_IsMandatory`, `_Multiplicity`, `_Name`, `_ReferenceMode`;
@@ -87,7 +89,7 @@ describe a model that is gone; NORMA rebuilds them when it opens the file.
 | `ORMXML` | namespaces, element helpers, ids (`_` + GUID), inches to points, NORMA's serialization |
 | `ORMModel`, `ORMDiagram` | the model: every element, read once from the XML |
 | `ORMNormaWriter` | the model written into the document as NORMA writes it |
-| `ORMDiagramPainter` | ORM2 notation and its geometry, drawn onto any of DiagramKit's surfaces (`DKSurface`): the editor's canvas, `DKSVGSurface` (`ORMSVGOfDiagram`) |
+| `ORMDiagramPainter` | ORM2 notation and its geometry, drawn onto any of DiagramKit's surfaces (`DKSurface`): the editor's canvas, `DKSVGSurface` (`-[ORMDiagram SVGDark:]`) |
 | `ORMEditor` | the editing session: every change as an undoable step, saving |
 | `ORMObjectTypeEditor`, `ORMFactTypeEditor`, `ORMConstraintEditor`, `ORMDiagramEditor`, `ORMElementEditor` | the session's parts: each kind of element edited |
 | `ORMNormalizer` | in tests, NORMA's denormalized data worked out from the XML: the writer's check |
