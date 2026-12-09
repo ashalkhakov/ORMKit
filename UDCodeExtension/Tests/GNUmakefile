@@ -11,6 +11,7 @@ BUNDLE_NAME = ORM2Tests
 ORM2Tests_OBJC_FILES = \
   ORM2Tests.m \
   ../ORM2Extension.m \
+  ../ORM2Document.m \
   ../ORM2EditorViewController.m \
   ../ORM2FlowEditorViewController.m \
   ../ORM2TextDiff.m
