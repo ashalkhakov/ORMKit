@@ -1041,8 +1041,7 @@ ORMWithIdsInOrder(NSData *data)
 	XCTAssertEqualObjects(atTheEnd, [self sessionWrittenEachStep:YES]);
 }
 
-#if defined(__APPLE__)
-/* What a rename's step and its undo cost on a large model (ActiveFacts'
+/* What a rename's step, its undo and its redo cost on a large model (ActiveFacts'
  * Metamodel, 1.6 MB; ORMKIT_TIMED_MODEL names another .orm), the
  * test-time checks off: what the step touches, not the model's size. */
 - (ORMEditor *)timedEditor
@@ -1063,19 +1062,47 @@ ORMWithIdsInOrder(NSData *data)
 	return timed;
 }
 
+/* The step timed, each time between before and after: XCTest's measuring
+ * on macOS; on GNUstep, whose tools-xctest has none, ten times, the
+ * average logged. */
+- (void)time:(NSString *)what before:(void (^)(void))before step:(void (^)(void))step after:(void (^)(void))after
+{
+	ORMEditor.checksAgreement = NO;
+#if defined(__APPLE__)
+	(void)what;
+	[self measureMetrics:@[ XCTPerformanceMetric_WallClockTime ] automaticallyStartMeasuring:NO forBlock:^{
+		before();
+		[self startMeasuring];
+		step();
+		[self stopMeasuring];
+		after();
+	}];
+#else
+	NSTimeInterval total = 0;
+	for (NSUInteger run = 0; run < 10; run++) {
+		before();
+		NSTimeInterval started = [NSDate timeIntervalSinceReferenceDate];
+		step();
+		total += [NSDate timeIntervalSinceReferenceDate] - started;
+		after();
+	}
+	NSLog(@"%@: %.3f ms", what, total * 100);
+#endif
+	ORMEditor.checksAgreement = YES;
+}
+
 - (void)testARenameCostsWhatItTouches
 {
 	ORMEditor *editor = [self timedEditor];
 	ORMObjectType *type = [self timedTypeOf:editor];
 	NSString *name = type.name;
-	ORMEditor.checksAgreement = NO;
-	[self measureMetrics:@[ XCTPerformanceMetric_WallClockTime ] automaticallyStartMeasuring:NO forBlock:^{
-		[self startMeasuring];
-		[editor.elementEditor rename:type.identifier to:[name stringByAppendingString:@"Renamed"] reason:NULL];
-		[self stopMeasuring];
+	NSString *renamed = [name stringByAppendingString:@"Renamed"];
+	[self time:@"Rename" before:^{
+	} step:^{
+		[editor.elementEditor rename:type.identifier to:renamed reason:NULL];
+	} after:^{
 		[self.undoManager undo];
 	}];
-	ORMEditor.checksAgreement = YES;
 	XCTAssertEqualObjects(type.name, name);
 }
 
@@ -1084,16 +1111,31 @@ ORMWithIdsInOrder(NSData *data)
 	ORMEditor *editor = [self timedEditor];
 	ORMObjectType *type = [self timedTypeOf:editor];
 	NSString *name = type.name;
-	ORMEditor.checksAgreement = NO;
-	[self measureMetrics:@[ XCTPerformanceMetric_WallClockTime ] automaticallyStartMeasuring:NO forBlock:^{
-		[editor.elementEditor rename:type.identifier to:[name stringByAppendingString:@"Renamed"] reason:NULL];
-		[self startMeasuring];
+	NSString *renamed = [name stringByAppendingString:@"Renamed"];
+	[self time:@"Undo" before:^{
+		[editor.elementEditor rename:type.identifier to:renamed reason:NULL];
+	} step:^{
 		[self.undoManager undo];
-		[self stopMeasuring];
+	} after:^{
 	}];
-	ORMEditor.checksAgreement = YES;
 	XCTAssertEqualObjects(type.name, name);
 }
-#endif
+
+- (void)testItsRedoCostsWhatItTouches
+{
+	ORMEditor *editor = [self timedEditor];
+	ORMObjectType *type = [self timedTypeOf:editor];
+	NSString *name = type.name;
+	NSString *renamed = [name stringByAppendingString:@"Renamed"];
+	[self time:@"Redo" before:^{
+		[editor.elementEditor rename:type.identifier to:renamed reason:NULL];
+		[self.undoManager undo];
+	} step:^{
+		[self.undoManager redo];
+	} after:^{
+		[self.undoManager undo];
+	}];
+	XCTAssertEqualObjects(type.name, name);
+}
 
 @end
