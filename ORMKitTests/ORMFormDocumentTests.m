@@ -786,6 +786,12 @@ static NSString *const ORMCarEight = @"00000000-0000-4000-8000-000000000008";
 	XCTAssertNil([form save:instance inContext:context errors:&errors error:&error]);
 	XCTAssertEqualObjects([errors objectForKey:@"driver"], @"There is no User nobody@example.com.");
 	XCTAssertEqualObjects([errors objectForKey:@"volumeQuantity"], @"Not a number.");
+	/* A number and more, or a sign alone: no number either. */
+	for (NSString *text in @[ @"40abc", @"40,5", @"-", @"1e" ]) {
+		[instance setObject:text forKey:@"volumeQuantity"];
+		XCTAssertNil([form save:instance inContext:context errors:&errors error:&error]);
+		XCTAssertEqualObjects([errors objectForKey:@"volumeQuantity"], @"Not a number.", @"%@", text);
+	}
 	/* An existing one changed and refused: as it was. */
 	NSManagedObject *saved = [form save:[self fillUpIn:form] inContext:context errors:&errors error:&error];
 	XCTAssertNotNil(saved, @"%@ %@", errors, error);
@@ -814,6 +820,33 @@ static NSString *const ORMCarEight = @"00000000-0000-4000-8000-000000000008";
 		return [saving save:failure];
 	} errors:&errors error:&error], @"%@", errors);
 	XCTAssertEqualObjects([[saved valueForKey:@"mileageQuantity"] description], @"13000");
+}
+
+/* An aggregate over a repeat's rows counts the rows whose value is a
+ * number, all of it: one that only begins with one ("12abc") is left out. */
+- (void)testAggregatesCountOnlyNumbers
+{
+	NSDictionary *list = @{
+		@"format" : @1, @"form" : @"Order", @"entity" : @"Order", @"key" : @"id",
+		@"elements" : @[
+			@{ @"name" : @"id" },
+			@{ @"name" : @"total", @"aggregate" : @{ @"function" : @"total", @"path" : @[ @"lines", @"amount" ] } },
+			@{ @"name" : @"count", @"aggregate" : @{ @"function" : @"count", @"path" : @[ @"lines", @"amount" ] } },
+			@{ @"name" : @"most", @"aggregate" : @{ @"function" : @"max", @"path" : @[ @"lines", @"amount" ] } }
+		],
+		@"repeats" : @{ @"lines" : @{ @"entity" : @"Line", @"link" : @"order", @"elements" : @[ @{ @"name" : @"amount" } ] } }
+	};
+	NSError *error = nil;
+	ORMForm *form = [ORMForm formWithPropertyList:list error:&error];
+	XCTAssertNotNil(form, @"%@", error);
+	NSMutableDictionary *instance = [[form instanceGiven:@{}] mutableCopy];
+	[instance setObject:@[ @{ @"amount" : @"2.5" }, @{ @"amount" : @"12abc" }, @{ @"amount" : @" 1 " }, @{ @"amount" : @"-" },
+		                   @{ @"amount" : @"1e" }, @{ @"amount" : @"" } ]
+	             forKey:@"lines"];
+	NSDictionary *worked = [form instanceWithAggregates:instance];
+	XCTAssertEqualObjects([worked objectForKey:@"total"], @"3.5");
+	XCTAssertEqualObjects([worked objectForKey:@"count"], @"2");
+	XCTAssertEqualObjects([worked objectForKey:@"most"], @"2.5");
 }
 
 /* The form's contract, whatever shows it: what each element is to whoever

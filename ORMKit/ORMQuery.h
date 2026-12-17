@@ -300,6 +300,10 @@ typedef NS_ENUM(NSInteger, ORMQuerySort) {
 /* The same of a step not made: entered by the role, a node for each of the
  * others but an implicit Boolean's, in the fact type's order. */
 + (NSString *)readingFrom:(ORMRole *)entry nodeRoles:(NSArray<ORMRole *> *)nodeRoles;
+/* Every reading of the fact type so, that one first: what an outline's
+ * step may say ("ServiceText involves that Service" as well as "is involved
+ * in ServiceText"). */
++ (NSArray<NSString *> *)readingsFrom:(ORMRole *)entry nodeRoles:(NSArray<ORMRole *> *)nodeRoles;
 + (NSArray<ORMRole *> *)nodeRolesFrom:(ORMRole *)entry;
 @end
 

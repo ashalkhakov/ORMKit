@@ -204,6 +204,48 @@
 	XCTAssertTrue([[failures firstObject] hasPrefix:@"1: "], @"%@", failures);
 }
 
+/* A form goes by its own header, without a "Query" line: made, its
+ * comment its note; said again differently, replaced; "- Form" takes it
+ * away. A step may say any reading of its fact type, an objectification's
+ * link fact type's too ("Permit involves that Car"); the text says the
+ * outline's own. */
+- (void)testAFormIsAppliedByItsHeader
+{
+	ORMEditor *editor = [self built];
+	ORMSentenceEditor *sentences = [[ORMSentenceEditor alloc] initWithEditor:editor];
+	NSArray *failures = nil;
+	XCTAssertTrue([sentences addFromText:@"// A car and who may drive it.\n"
+	                                     @"Form NewCar:\n"
+	                                     @"Car\n"
+	                                     @"  + is owned by Person (entered)\n"
+	                                     @"  + Permit involves that Car\n"
+	                                     @"    + involves Person (entered)\n"
+	                                     @"\n"
+	                                     @"Form Rebuild, with NewCar:\n"
+	                                     @"Car\n"
+	                                     @"  + was built in Year (entered)\n"
+	                               failures:&failures], @"%@", failures);
+	ORMQuery *form = nil;
+	for (ORMQuery *query in [ORMQuery queriesInModel:editor.model]) {
+		form = [query.name isEqualToString:@"NewCar"] ? query : form;
+	}
+	XCTAssertEqual(form.kind, ORMQueryForm);
+	XCTAssertEqualObjects([[editor.model elementWithId:form.identifier] noteText], @"A car and who may drive it.");
+	NSString *text = [self textOf:editor];
+	XCTAssertTrue([text containsString:@"Query NewCar:\nForm NewCar:\nCar\n  + is owned by Person (entered)\n"
+	                                   @"  + is involved in Permit\n    + involves Person (entered)"], @"%@", text);
+	XCTAssertTrue([text containsString:@"Query Rebuild:\nForm Rebuild, with NewCar:\n"], @"%@", text);
+
+	XCTAssertTrue([sentences addFromText:@"Form NewCar:\nCar\n  + was built in Year (entered)\n" failures:&failures], @"%@",
+	              failures);
+	text = [self textOf:editor];
+	XCTAssertTrue([text containsString:@"Form NewCar:\nCar\n  + was built in Year (entered)"], @"%@", text);
+	XCTAssertFalse([text containsString:@"is involved in Permit"], @"%@", text);
+
+	XCTAssertTrue([sentences addFromText:@"- Form Rebuild, with NewCar:\n" failures:&failures], @"%@", failures);
+	XCTAssertFalse([[self textOf:editor] containsString:@"Rebuild"]);
+}
+
 /* A diagram taken away is out of the model's diagrams at once. */
 - (void)testADiagramDeletedLeavesTheModel
 {

@@ -218,8 +218,11 @@ says (ORMOutlineReader), as one change:
   both.
 - Each `+` line indented under a node is a step from it. It reads a fact
   type from the role the node's object type plays, with each other role's
-  node written in its place, after `or`, `not` or `maybe`. The longest
-  reading that matches is taken.
+  node written in its place, after `or`, `not` or `maybe`. Any of the fact
+  type's readings will do: the one the outline writes ("is involved in
+  ServiceText"), or another ("ServiceText involves that Service"). The one
+  the outline writes is taken before another, so a written outline reads
+  back as the same steps; among those, the longest reading that matches.
 - Under a step, `+ count(X) for Y > n` (or total, avg, max, min, compared
   with a value or with another aggregate) is its aggregate. `X:` turns to
   the steps of its node of X; the first node's need no such line.

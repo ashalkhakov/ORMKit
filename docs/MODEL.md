@@ -252,7 +252,9 @@ go on from it; one it lacks is made, on the diagram of the `#` heading above
 it (one of that name the model has, or a new one), else of what it names; a
 comment before a line becomes the note of what it says; a line starting
 `- ` takes away what it says, and a query given again under its name
-replaces it. A model's own listing applied to it changes nothing, every
+replaces it. A form may be given by its own header, without the `Query`
+line the listing writes before it: `Form PlaceOrder:` and its outline make
+the form, and `- Form PlaceOrder:` takes it away. A model's own listing applied to it changes nothing, every
 NORMA fixture the same bytes after (a change that touches nothing in the
 document is no step, and leaves it as read). `ormtool build` reads the
 same text into a new model: how a model begins, not how it changes.

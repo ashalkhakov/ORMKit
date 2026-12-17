@@ -19,6 +19,10 @@ NSString *ORMFormText(id value, NSString *schemaType, NSString *keyName);
 NSString *ORMFormKeysText(NSArray<NSString *> *keys);
 NSArray<NSString *> *ORMFormKeysOf(NSString *text);
 
+/* The text as a decimal number, all of it ("12.50", "-3", ".5", "1e3",
+ * spaces around it); nil where it is not one ("12abc", "-", "1e", "1,5"). */
+NSDecimalNumber *ORMFormDecimal(NSString *text);
+
 /* The instance's text as the attribute's value: nil for "", and why not
  * where it is no value of the attribute's type; the text itself where there
  * is no attribute, or it is of a type kept as text. */

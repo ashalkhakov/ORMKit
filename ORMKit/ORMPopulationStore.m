@@ -476,9 +476,10 @@ ORMStoreTypeOf(NSAttributeDescription *attribute, NSString *mapped)
 		return [scanner scanLongLong:&number] && [scanner isAtEnd] ? @(number) : nil;
 	}
 	if ([attributeType isEqualToString:@"Decimal"]) {
-		NSDecimalNumber *number = [NSDecimalNumber decimalNumberWithString:trimmed
-		                                                            locale:@{ NSLocaleDecimalSeparator: @"." }];
-		return [number isEqualToNumber:[NSDecimalNumber notANumber]] ? nil : number;
+		NSScanner *scanner = [NSScanner scannerWithString:trimmed];
+		NSDecimal decimal;
+		return [scanner scanDecimal:&decimal] && [scanner isAtEnd] && !NSDecimalIsNotANumber(&decimal)
+		           ? [NSDecimalNumber decimalNumberWithDecimal:decimal] : nil;
 	}
 	if ([attributeType isEqualToString:@"Double"] || [attributeType isEqualToString:@"Float"]) {
 		NSScanner *scanner = [NSScanner scannerWithString:trimmed];

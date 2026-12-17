@@ -605,26 +605,35 @@ ORMMatchParts(NSString *text, NSArray<ORMOutlineToken *> *tokens, NSUInteger at,
 	NSArray *above = ORMNameWords(node.objectType.name);
 	ORMRole *found = nil;
 	NSArray *foundNodes = nil;
+	NSUInteger foundLength = 0;
+	BOOL foundOwn = NO;
 	for (ORMRole *entry in [ORMQuery rolesFrom:node.objectType]) {
 		NSArray *roles = [ORMQuery nodeRolesFrom:entry];
-		NSString *reading = [ORMQuery readingFrom:entry nodeRoles:roles];
-		if ([reading length] == 0) {
-			continue;
-		}
 		NSMutableArray *players = [NSMutableArray array];
-		NSMutableArray *nodes = [NSMutableArray array];
 		for (ORMRole *role in roles) {
 			[players addObject:ORMNameWords(role.player.name)];
-			[nodes addObject:[[ORMOutlineNode alloc] init]];
 		}
-		if (!ORMMatchParts(line.text, line.tokens, start, ORMReadingParts(reading, [roles count]), 0, players, above, nodes)) {
-			continue;
-		}
-		/* The longest reading that matches: "has" is less than "has as
-		 * owner". */
-		if (found == nil || [reading length] > [[ORMQuery readingFrom:found nodeRoles:[ORMQuery nodeRolesFrom:found]] length]) {
-			found = entry;
-			foundNodes = nodes;
+		/* Any of the fact type's readings: the outline's own (the first),
+		 * or another, "ServiceText involves that Service". */
+		NSArray *readings = [ORMQuery readingsFrom:entry nodeRoles:roles];
+		for (NSString *reading in readings) {
+			NSMutableArray *nodes = [NSMutableArray array];
+			for (NSUInteger i = 0; i < [roles count]; i++) {
+				[nodes addObject:[[ORMOutlineNode alloc] init]];
+			}
+			if (!ORMMatchParts(line.text, line.tokens, start, ORMReadingParts(reading, [roles count]), 0, players, above, nodes)) {
+				continue;
+			}
+			/* A step's own reading before another's, so that what the
+			 * outline writes reads back as the same step; then the
+			 * longest: "has" is less than "has as owner". */
+			BOOL own = reading == [readings firstObject];
+			if (found == nil || (own && !foundOwn) || (own == foundOwn && [reading length] > foundLength)) {
+				found = entry;
+				foundNodes = nodes;
+				foundLength = [reading length];
+				foundOwn = own;
+			}
 		}
 	}
 	*said = foundNodes;

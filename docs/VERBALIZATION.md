@@ -154,7 +154,9 @@ one of that name), "// ..." just before a line is the note of what it says,
 "- ..." takes away what the line after the dash says, "Reference Mode:" and "Portable data type:" are of the
 object type just named, "Fact Type Name:" names the fact type just made, "Query Name:" starts a
 query, its outline on the lines after it up to a blank line, as `ormtool
-query` prints it ([QUERIES.md](QUERIES.md#outline)),
+query` prints it ([QUERIES.md](QUERIES.md#outline)), "Form Name:" (or
+"Form Name, with Other:") a form the same way, that line its outline's
+first ([FORMS.md](FORMS.md)),
 and a line starting `*`, `**`, `+` or `++` is the derivation rule of the
 fact type just made, in the marks of the table
 above. A role is named as CQL names it, after its player: "Vehicle was
