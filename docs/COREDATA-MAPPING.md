@@ -235,6 +235,12 @@ code is `<Name>Validation.h` and `.m`: a category `(ORMValidation)` on the
 topmost classes with something to check, which calls the driver. A
 subentity's objects meet their ancestors' rules and their own.
 
+A save through the save hook (`-[ORMSaveHook prepareForSaveInContext:error:]`:
+the generated `orm_prepareForSave:`, an OData service's `willSave`) checks
+them all: each object inserted or updated whose entity has rules, and each
+a change reaches from another entity. Nothing need be added by hand.
+
+An app that saves without the hook calls the rules from validation.
 Xcode usually generates the classes (Codegen "class" or "category"), and the
 user adds validation in a category of their own. The generated category sits
 beside it. It is regenerated with the model, so it is never edited:
