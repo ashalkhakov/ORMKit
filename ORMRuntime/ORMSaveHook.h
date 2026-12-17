@@ -38,8 +38,10 @@
                        changed:(NSSet *)changed
                     violations:(NSMutableArray<NSError *> *)violations;
 
-/* The rules checked again for each object a change reaches
- * (tables.ruleBacks): their alethic violations added. */
+/* The rules checked again for each object changed (not deleted) whose
+ * entity, or one above, has rules, and each a change reaches from others
+ * (tables.ruleBacks): their alethic violations added. Nothing else need
+ * call -orm_validateConstraints: for a save through the hook. */
 - (void)checkInContext:(NSManagedObjectContext *)context
                changed:(NSSet *)changed
             violations:(NSMutableArray<NSError *> *)violations;

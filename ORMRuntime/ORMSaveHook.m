@@ -257,6 +257,17 @@ ORMDerivedTuple(NSArray<NSArray *> *rows)
 	}
 }
 
+/* Whether the entity or one above it has rules in the tables. */
+- (BOOL)hasRules:(NSEntityDescription *)entity
+{
+	for (NSEntityDescription *at = entity; at != nil; at = [at superentity]) {
+		if ([[self.tables.rules objectForKey:[at name]] count] > 0) {
+			return YES;
+		}
+	}
+	return NO;
+}
+
 - (void)checkInContext:(NSManagedObjectContext *)context
                changed:(NSSet *)changed
             violations:(NSMutableArray<NSError *> *)violations
@@ -265,6 +276,14 @@ ORMDerivedTuple(NSArray<NSArray *> *rows)
 	/* Each object once: one of a subentity is a root of its entity's
 	 * rules and of each one above's, and is asked all of them at once. */
 	NSMutableOrderedSet *roots = [NSMutableOrderedSet orderedSet];
+	/* Each object changed whose entity, or one above, has rules: its own
+	 * (a mandatory Core Data could not hold, say) are checked whether or
+	 * not a change reaches it from elsewhere. */
+	for (NSManagedObject *object in changed) {
+		if ([object isKindOfClass:[NSManagedObject class]] && ![object isDeleted] && [self hasRules:[object entity]]) {
+			[roots addObject:object];
+		}
+	}
 	for (NSString *entity in [[self.tables.ruleBacks allKeys] sortedArrayUsingSelector:@selector(compare:)]) {
 		[roots addObjectsFromArray:[[ORMSaveHook rootsOf:entity backs:[self.tables.ruleBacks objectForKey:entity] changed:changed
 		                                       inContext:context] allObjects]];

@@ -563,6 +563,46 @@
 	XCTAssertEqual([[schedule valueForKey:@"reminders"] count], 2u);
 }
 
+/* The hook checks an object's own rules, not only those a change reaches
+ * from another entity: a quote's currency is mandatory, but optional in
+ * Core Data (Currency has a uniqueness constraint), and a quote saved
+ * through the hook without one is refused, with no validateForInsert: of
+ * the app's. */
+- (void)testTheHookChecksAnObjectsOwnRules
+{
+	ORMEditor *editor = [self newEditor];
+	NSString *text = @"Currency(.code) is an entity type.\n"
+	                 @"Quote(.nr) asks Currency\n"
+	                 @"Each Quote asks exactly one Currency.\n";
+	NSArray *failures = nil;
+	XCTAssertTrue([[[ORMSentenceEditor alloc] initWithEditor:editor] addFromText:text failures:&failures], @"%@", failures);
+	ORMTables *tables = [self tablesOf:[self generatorFor:editor]];
+	XCTAssertTrue([[tables.rules objectForKey:@"Quote"] count] > 0, @"%@", tables.rules);
+	XCTAssertNil([tables.ruleBacks objectForKey:@"Quote"], @"its rules are its own");
+	NSManagedObjectContext *context = [self contextFor:editor];
+	NSEntityDescription *quoteEntity = [NSEntityDescription entityForName:@"Quote" inManagedObjectContext:context];
+	NSString *key = nil;
+	for (NSRelationshipDescription *relationship in [[quoteEntity relationshipsByName] allValues]) {
+		key = [[[relationship destinationEntity] name] isEqualToString:@"Currency"] ? relationship.name : key;
+	}
+	XCTAssertTrue([[[quoteEntity relationshipsByName] objectForKey:key] isOptional], @"loosened for Core Data");
+	ORMSaveHook *hook = [[ORMSaveHook alloc] initWithTables:tables];
+	NSManagedObject *quote = [NSEntityDescription insertNewObjectForEntityForName:@"Quote" inManagedObjectContext:context];
+	[quote setValue:@1 forKey:@"nr"];
+	NSError *error = nil;
+	XCTAssertFalse([hook prepareForSaveInContext:context error:&error], @"no currency");
+	XCTAssertTrue([[error localizedDescription] localizedCaseInsensitiveContainsString:@"currency"], @"%@", error);
+
+	/* With one, it saves; taken away again, refused again. */
+	NSManagedObject *currency = [NSEntityDescription insertNewObjectForEntityForName:@"Currency" inManagedObjectContext:context];
+	[currency setValue:@"EUR" forKey:@"code"];
+	[quote setValue:currency forKey:key];
+	XCTAssertTrue([hook prepareForSaveInContext:context error:&error], @"%@", error);
+	XCTAssertTrue([context save:&error], @"%@", error);
+	[quote setValue:nil forKey:key];
+	XCTAssertFalse([hook prepareForSaveInContext:context error:&error], @"updated without one");
+}
+
 /* A unary derived and stored is its object's flag, worked out at save:
  * true while the rule lists the object, false once it does not. A
  * schedule is open while one of its reminders is not done. */
