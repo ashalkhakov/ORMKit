@@ -109,6 +109,9 @@ extern const NSUInteger ORMTablesFormat;
 /* within's: each @{ min, minOpen, max, maxOpen }, numbers. */
 @property (nonatomic, readonly, copy) NSArray<NSDictionary *> *ranges;
 @property (nonatomic, readonly, strong) ORMQueryPlan *plan;
+/* Whether it, or a check within it, is a plan's: asked by a plan checker
+ * (ORMValidator.h). */
+- (BOOL)asksAPlan;
 @end
 
 /* A rule an entity's objects are checked by: the constraint's name, what

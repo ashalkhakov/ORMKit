@@ -11,6 +11,7 @@
 #import "ORMTables.h"
 #import "ORMSaveHook.h"
 #import "ORMValidator.h"
+#import "ORMQueryPlanChecker.h"
 #import "ORMJoinedObject.h"
 #import "ORMForm.h"
 #import "ORMForm+Store.h"

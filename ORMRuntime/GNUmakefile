@@ -28,6 +28,7 @@ ORMRuntime_HEADER_FILES = \
   ORMTables.h \
   ORMSaveHook.h \
   ORMValidator.h \
+  ORMQueryPlanChecker.h \
   ORMJoinedObject.h \
   ORMForm.h \
   ORMForm+Store.h \
@@ -44,6 +45,7 @@ ORMRuntime_OBJC_FILES = \
   ORMTables.m \
   ORMSaveHook.m \
   ORMValidator.m \
+  ORMQueryPlanChecker.m \
   ORMJoinedObject.m \
   ORMForm.m \
   ORMFormValues.m \

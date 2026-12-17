@@ -185,6 +185,11 @@
 			isa = PBXBuildFile;
 			fileRef = 556E7EB7554160D265539612 /* ODataKit.xcframework */;
 		};
+		240C94E71C7EE4AA101EBC16 /* ORMQueryPlanChecker.h */ = {
+			isa = PBXBuildFile;
+			fileRef = 5501FD69E00D1705F7FD3056 /* ORMQueryPlanChecker.h */;
+			settings = {ATTRIBUTES = (Public, ); };
+		};
 		244393CE495E3383E3E2992F /* XCTest.framework */ = {
 			isa = PBXBuildFile;
 			fileRef = 7EC0C9BBC2B8DCB15A4D6D44 /* XCTest.framework */;
@@ -365,6 +370,10 @@
 			isa = PBXBuildFile;
 			fileRef = FCC25EA0BD362F6F60008075 /* ORMXML.h */;
 			settings = {ATTRIBUTES = (Public, ); };
+		};
+		3D8F74A7958182F027F510B4 /* ORMQueryPlanChecker.m */ = {
+			isa = PBXBuildFile;
+			fileRef = 00483752AE86DCEBC11158B8 /* ORMQueryPlanChecker.m */;
 		};
 		3DD6E5BC03D4042B074B6DEC /* ORMSchemaText.m */ = {
 			isa = PBXBuildFile;
@@ -1520,6 +1529,12 @@
 			path = ORMKitTests.xctest;
 			sourceTree = BUILT_PRODUCTS_DIR;
 		};
+		00483752AE86DCEBC11158B8 /* ORMQueryPlanChecker.m */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.c.objc;
+			path = ORMQueryPlanChecker.m;
+			sourceTree = "<group>";
+		};
 		00A14B2B23BB076C978CECDB /* ORMQueryExpression.m */ = {
 			isa = PBXFileReference;
 			lastKnownFileType = sourcecode.c.objc;
@@ -2064,6 +2079,12 @@
 			isa = PBXFileReference;
 			lastKnownFileType = sourcecode.c.objc;
 			path = ORMFlow.m;
+			sourceTree = "<group>";
+		};
+		5501FD69E00D1705F7FD3056 /* ORMQueryPlanChecker.h */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.c.h;
+			path = ORMQueryPlanChecker.h;
 			sourceTree = "<group>";
 		};
 		5557D9EEE8150701D49CEA64 /* ORMCoreDataMapper.h */ = {
@@ -3565,6 +3586,8 @@
 				AA6E89C05EA402AED02AAFC2 /* ORMQueryOData.m */,
 				EE2EAB4AB59DF719BB76DF6C /* ORMQueryPlan.h */,
 				80509A6A117340DADE0B36D8 /* ORMQueryPlan.m */,
+				5501FD69E00D1705F7FD3056 /* ORMQueryPlanChecker.h */,
+				00483752AE86DCEBC11158B8 /* ORMQueryPlanChecker.m */,
 				1EF48C651F36D9A24CC15F5C /* ORMRuntime.h */,
 				5CF8FFB59370DA2FA094687C /* ORMSaveHook.h */,
 				35B947FF1308232DEB74D77C /* ORMSaveHook.m */,
@@ -3780,6 +3803,7 @@
 				5B8283E1E684E5471A49FB2D /* ORMTables.h */,
 				F7D2E3B4AD130E07AFF39020 /* ORMSaveHook.h */,
 				9B2E2B41F81A1A0A3081753F /* ORMValidator.h */,
+				240C94E71C7EE4AA101EBC16 /* ORMQueryPlanChecker.h */,
 				714B833787B90E162ED7FDF2 /* ORMJoinedObject.h */,
 				7250F4188ABEF11C5D1B3415 /* ORMForm.h */,
 				2BBE363C0149EF9A4AC880A9 /* ORMForm+Store.h */,
@@ -4200,6 +4224,7 @@
 				A20FC48761C1C37839E917F9 /* ORMTables.m */,
 				865877A8C4AA1D2231E76213 /* ORMSaveHook.m */,
 				C6EE27C0DC910DAD6020E6D9 /* ORMValidator.m */,
+				3D8F74A7958182F027F510B4 /* ORMQueryPlanChecker.m */,
 				C2D367794895ADB136F15656 /* ORMJoinedObject.m */,
 				D3270C5D747A9B92AE619087 /* ORMForm.m */,
 				DA15583C0B4A0B9A7D610C54 /* ORMFormValues.m */,

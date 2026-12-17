@@ -3,6 +3,12 @@
 
 @class NSManagedObject;
 
+/* What asks a rule's plan check of an object: whether the plan's condition
+ * holds of it. ORMRuntime's is ORMQueryPlanChecker, by its interpreter. */
+@protocol ORMPlanChecking <NSObject>
+- (BOOL)plan:(ORMQueryPlan *)plan holdsOf:(NSManagedObject *)object;
+@end
+
 /* The model's rules Core Data cannot enforce, checked from the tables
  * (docs/RUNTIME.md, docs/COREDATA-MAPPING.md): what the generated
  * orm_validateConstraints: and orm_deonticViolations call.
@@ -16,6 +22,11 @@
 @interface ORMValidator : NSObject
 - (instancetype)initWithTables:(ORMTables *)tables;
 @property (nonatomic, readonly, strong) ORMTables *tables;
+/* What it asks a plan check of; ORMQueryPlanChecker where none is given
+ * (found by name: the validator does not import the interpreter). With
+ * none, a rule whose check asks a plan is not checked: it is left to
+ * whoever saves (the service). */
+@property (nonatomic, strong) id<ORMPlanChecking> planChecker;
 /* The validator of the tables of the name (+[ORMTables tablesNamed:]),
  * made once; nil, and why, where there are none. */
 + (instancetype)validatorNamed:(NSString *)name error:(NSError **)error;
