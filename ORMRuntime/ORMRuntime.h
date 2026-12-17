@@ -13,5 +13,7 @@
 #import "ORMValidator.h"
 #import "ORMJoinedObject.h"
 #import "ORMForm.h"
+#import "ORMForm+Store.h"
+#import "ORMForm+Service.h"
 #import "ORMFormSession.h"
 #import "ORMFlowSession.h"

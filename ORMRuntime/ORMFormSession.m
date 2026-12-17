@@ -1,6 +1,7 @@
 /* Copyright (c) 2026 the ORMKit contributors. LGPL 2.1. */
 #import "ORMFormSession.h"
-#import "ORMForm.h"
+#import "ORMForm+Store.h"
+#import "ORMForm+Service.h"
 #import "ORMQueryOData.h"
 #import <CoreData/CoreData.h>
 #import <ODataKit/ODataTransport.h>

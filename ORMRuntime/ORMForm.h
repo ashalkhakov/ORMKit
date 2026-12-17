@@ -1,7 +1,7 @@
 /* Copyright (c) 2026 the ORMKit contributors. LGPL 2.1. */
 #import "ORMQueryPlan.h"
 
-@class NSManagedObject, NSManagedObjectContext, NSManagedObjectModel, ORMQueryOData;
+
 
 /* A form as an app runs it (docs/FORMS.md, In and out): the table ormtool
  * xforms writes beside the form's XForms document, <Form>.ormform, and
@@ -113,18 +113,6 @@ extern NSString * const ORMFormErrorDomain;
 @property (nonatomic, readonly) NSUInteger readColumn;
 @end
 
-/* What to send the service to save the form: the method, the path under
- * the service root, the headers and the JSON body. */
-@interface ORMFormRequest : NSObject
-/* "POST" for a new object, "PATCH" for one changed. */
-@property (nonatomic, readonly, copy) NSString *method;
-/* "FillUps", "FillUps(42)". */
-@property (nonatomic, readonly, copy) NSString *path;
-@property (nonatomic, readonly, copy) NSDictionary<NSString *, NSString *> *headers;
-@property (nonatomic, readonly, copy) NSDictionary<NSString *, id> *body;
-- (NSData *)bodyData;
-@end
-
 @interface ORMForm : NSObject
 + (instancetype)formWithPropertyList:(id)list error:(NSError **)error;
 - (id)propertyList;
@@ -168,8 +156,6 @@ extern NSString * const ORMFormErrorDomain;
  * owned object's key, "contact/id"; a reference's, "driver"); nil for the
  * anchor's key. */
 - (NSString *)repeatFrom:(NSString *)name;
-/* A repeat's rows linked to the object of the key, read in the context. */
-- (NSArray<NSDictionary *> *)rowsLinkedTo:(NSString *)key inContext:(NSManagedObjectContext *)context error:(NSError **)error;
 /* The references with choices, by element name. */
 - (NSArray<NSString *> *)choiceNames;
 /* The elements a reference's choices depend on. */
@@ -210,110 +196,12 @@ extern NSString * const ORMFormErrorDomain;
  * key), xsd's lexical forms ("2026-11-10T08:30:00Z", "true", "40.5"). */
 - (NSDictionary<NSString *, id> *)instanceOfRow:(NSArray *)row;
 
-#pragma mark The store
-
-/* The object of the key read in the context, as the instance; nil, and why,
- * where there is none or it cannot be read. */
-- (NSDictionary<NSString *, id> *)readKey:(NSString *)key
-                                        inContext:(NSManagedObjectContext *)context
-                                            error:(NSError **)error;
-/* A reference's choices for the instance's values: their keys, in order. */
-- (NSArray<NSString *> *)choicesNamed:(NSString *)name
-                               values:(NSDictionary<NSString *, id> *)values
-                            inContext:(NSManagedObjectContext *)context
-                                error:(NSError **)error;
-/* The key of the object the instance's values find, in the context: "" where
- * no object has them, or none is entered; nil, and why, where it cannot be
- * read. */
-- (NSString *)identifiedKeyNamed:(NSString *)name
-                          values:(NSDictionary<NSString *, id> *)values
-                       inContext:(NSManagedObjectContext *)context
-                           error:(NSError **)error;
-/* Each element through a reference of the instance's (an order's
- * supplier's name), as the object the reference is to has it, in the
- * context: "" where it has none, or the reference none. */
-- (NSDictionary<NSString *, NSString *> *)throughValuesOf:(NSDictionary<NSString *, id> *)instance
-                                                inContext:(NSManagedObjectContext *)context;
-/* The instance written into its object, found by its key or made (a key
- * given it where it has none), each reference found by its key, each
- * repeat's rows written into their objects linked to it (those it had and
- * the rows have not, deleted), and the context saved: the object saved. nil where it is refused, and what was
- * done to the object undone: errors then each element's message, by name
- * (what the store's validation, the model's rules at save among them, says
- * of its property), "" for what is said of no element. */
-- (NSManagedObject *)save:(NSDictionary<NSString *, id> *)instance
-                inContext:(NSManagedObjectContext *)context
-                   errors:(NSDictionary<NSString *, NSString *> **)errors
-                    error:(NSError **)error;
-/* The same, saved as the app saves (its keys, derivations and rules first,
- * its own store's way): saving instead of the context's -save:. */
-- (NSManagedObject *)save:(NSDictionary<NSString *, id> *)instance
-                inContext:(NSManagedObjectContext *)context
-                   saving:(BOOL (^)(NSManagedObjectContext *context, NSError **error))saving
-                   errors:(NSDictionary<NSString *, NSString *> **)errors
-                    error:(NSError **)error;
-/* Several forms' instances written and saved as one: a form made or
- * changed with others (docs/FORMS.md), each of its anchors. Each object
- * saved, in order; nil where any is refused, every object put back as it
- * was, errors the first form's by its elements and each other's by its
- * name before them ("NewSupplier/contact/contactName"). */
-+ (NSArray<NSManagedObject *> *)saveForms:(NSArray<ORMForm *> *)forms
-                                instances:(NSArray<NSDictionary<NSString *, id> *> *)instances
-                                inContext:(NSManagedObjectContext *)context
-                                   saving:(BOOL (^)(NSManagedObjectContext *context, NSError **error))saving
-                                   errors:(NSDictionary<NSString *, NSString *> **)errors
-                                    error:(NSError **)error;
+/* What a save is refused for where values entered find no object: "There
+ * is no Customer with that Email.", at the first element that finds it. */
+- (NSString *)unfoundMessageNamed:(NSString *)name;
 /* What a failed save's error says of each element, "" for the rest: a
  * rule's said at the first of its properties (ORMKeys) the form enters, so
  * that one the user cannot change (the vehicle given) is not where it is
  * said; a rule of another object of the form's. */
 - (NSDictionary<NSString *, NSString *> *)elementErrorsOf:(NSError *)error;
-
-#pragma mark The service
-
-/* The read of the key as requests to the model's service, and a choices
- * plan's; their rows go through -instanceOfRow: and the choice's key. */
-- (ORMQueryOData *)readRequestForKey:(NSString *)key model:(NSManagedObjectModel *)model error:(NSError **)error;
-/* A repeat's rows linked to the object of the key, as a request. */
-- (ORMQueryOData *)rowsRequestOfRepeat:(NSString *)name
-                              linkedTo:(NSString *)key
-                                 model:(NSManagedObjectModel *)model
-                                 error:(NSError **)error;
-- (ORMQueryOData *)identifyRequestNamed:(NSString *)name
-                                 values:(NSDictionary<NSString *, id> *)values
-                                  model:(NSManagedObjectModel *)model
-                                  error:(NSError **)error;
-/* What a save is refused for where values entered find no object: "There
- * is no Customer with that Email.", at the first element that finds it. */
-- (NSString *)unfoundMessageNamed:(NSString *)name;
-- (ORMQueryOData *)choicesRequestNamed:(NSString *)name
-                                values:(NSDictionary<NSString *, id> *)values
-                                 model:(NSManagedObjectModel *)model
-                                 error:(NSError **)error;
-/* What saves the instance: a POST of each element written that has a
- * value, where it has no key or no original; else a PATCH of those that differ from the original,
- * with the ETag read (If-Match). A reference is bound
- * ("Vehicle@odata.bind": "Vehicles(7)"); names are the service's. An owned
- * object's are nested in it, and a repeat's rows under its navigation
- * property: all of them in a POST (a deep insert, each new one given a key
- * where the key is a UUID or text), in a PATCH a delta of those added or
- * changed and those taken away ("@removed", reason "deleted"). nil, and
- * why, where a value is not of its type. */
-- (ORMFormRequest *)saveRequestFor:(NSDictionary<NSString *, id> *)instance
-                          original:(NSDictionary<NSString *, id> *)original
-                              etag:(NSString *)etag
-                             model:(NSManagedObjectModel *)model
-                             error:(NSError **)error;
-/* What submits the instance to the form's action: a POST of the action
- * (unbound, "ReceiveGoods"), its one parameter the anchor's entity named
- * so ("PurchaseOrder"), as a POST of a new one would send it, its key, its
- * owned objects and rows within. nil, and why, for a form with no action
- * or a value not of its type. */
-- (ORMFormRequest *)actionRequestFor:(NSDictionary<NSString *, id> *)instance
-                               model:(NSManagedObjectModel *)model
-                               error:(NSError **)error;
-/* What the service's error body (JSON) says of each element: a detail's or
- * the error's target, a property's name on the wire, by its element; the
- * rest under "". */
-- (NSDictionary<NSString *, NSString *> *)elementErrorsOfResponse:(NSData *)body model:(NSManagedObjectModel *)model;
 @end

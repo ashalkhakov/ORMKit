@@ -235,6 +235,11 @@
 			isa = PBXBuildFile;
 			fileRef = 6C7864A2189FC1598056F4F4 /* ORMQuery.m */;
 		};
+		2BBE363C0149EF9A4AC880A9 /* ORMForm+Store.h */ = {
+			isa = PBXBuildFile;
+			fileRef = D8FFBC644A5CFAF2B24E1F8B /* ORMForm+Store.h */;
+			settings = {ATTRIBUTES = (Public, ); };
+		};
 		2BF5DEFE9374528FB256FC54 /* ORMCoreDataMapper.m */ = {
 			isa = PBXBuildFile;
 			fileRef = B3AD93F9A825B6A9F0916154 /* ORMCoreDataMapper.m */;
@@ -724,6 +729,10 @@
 			isa = PBXBuildFile;
 			fileRef = D05619CA663F255145FD1F45 /* DiagramKit.xcframework */;
 		};
+		7E86330A553E9F655470FB36 /* ORMForm+Service.m */ = {
+			isa = PBXBuildFile;
+			fileRef = B31D5A2516913B44CD09D533 /* ORMForm+Service.m */;
+		};
 		7ED8FBA68F60EED33019F7E8 /* ORMFactSentence.h */ = {
 			isa = PBXBuildFile;
 			fileRef = 7CE661627B0427541B01AA76 /* ORMFactSentence.h */;
@@ -1106,6 +1115,11 @@
 			fileRef = F78ABCDC6C55F4685C4F566E /* ORMRuleChecker.h */;
 			settings = {ATTRIBUTES = (Public, ); };
 		};
+		C8A2626BCD59A86F086ACC43 /* ORMForm+Service.h */ = {
+			isa = PBXBuildFile;
+			fileRef = DF227ECE3AE6E5C32DFE44C4 /* ORMForm+Service.h */;
+			settings = {ATTRIBUTES = (Public, ); };
+		};
 		C8C80ADFFE5A214E34288BFD /* ORMConstraintQueries.m */ = {
 			isa = PBXBuildFile;
 			fileRef = 2E2244200692D4F67C2FDB53 /* ORMConstraintQueries.m */;
@@ -1186,6 +1200,10 @@
 			fileRef = 1EF48C651F36D9A24CC15F5C /* ORMRuntime.h */;
 			settings = {ATTRIBUTES = (Public, ); };
 		};
+		D5C25B5B56E406FDC14554FD /* ORMForm+Store.m */ = {
+			isa = PBXBuildFile;
+			fileRef = B1E43A8E8D6339DF5D089B4A /* ORMForm+Store.m */;
+		};
 		D5D7741A4FED0830C20281CA /* ORMModelBrowser.m */ = {
 			isa = PBXBuildFile;
 			fileRef = 5037F689073A46D3228A2BE3 /* ORMModelBrowser.m */;
@@ -1198,6 +1216,10 @@
 			isa = PBXBuildFile;
 			fileRef = 071219F570E97BA187F746F3 /* ORMVerbalizer.h */;
 			settings = {ATTRIBUTES = (Public, ); };
+		};
+		DA15583C0B4A0B9A7D610C54 /* ORMFormValues.m */ = {
+			isa = PBXBuildFile;
+			fileRef = F8B47847CAEC165A8667CA89 /* ORMFormValues.m */;
 		};
 		DABC513E1B7D5FBCC6244EC3 /* ORMVerbalizer.m */ = {
 			isa = PBXBuildFile;
@@ -2627,6 +2649,12 @@
 			path = ORMPopulationView.h;
 			sourceTree = "<group>";
 		};
+		B1E43A8E8D6339DF5D089B4A /* ORMForm+Store.m */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.c.objc;
+			path = "ORMForm+Store.m";
+			sourceTree = "<group>";
+		};
 		B1EBCDB7AE93B8202544BED8 /* ORMInsertPalette.xib */ = {
 			isa = PBXFileReference;
 			lastKnownFileType = file.xib;
@@ -2662,6 +2690,12 @@
 			isa = PBXFileReference;
 			lastKnownFileType = sourcecode.c.objc;
 			path = ORMDerivationPathWriter.m;
+			sourceTree = "<group>";
+		};
+		B31D5A2516913B44CD09D533 /* ORMForm+Service.m */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.c.objc;
+			path = "ORMForm+Service.m";
 			sourceTree = "<group>";
 		};
 		B3AD93F9A825B6A9F0916154 /* ORMCoreDataMapper.m */ = {
@@ -2879,6 +2913,12 @@
 			path = ../Samples;
 			sourceTree = "<group>";
 		};
+		D8FFBC644A5CFAF2B24E1F8B /* ORMForm+Store.h */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.c.h;
+			path = "ORMForm+Store.h";
+			sourceTree = "<group>";
+		};
 		D8FFF33020869C12406F68CF /* ORMDiagramEditor.h */ = {
 			isa = PBXFileReference;
 			lastKnownFileType = sourcecode.c.h;
@@ -2939,6 +2979,12 @@
 			isa = PBXFileReference;
 			lastKnownFileType = sourcecode.c.objc;
 			path = ORMCoreDataTests.m;
+			sourceTree = "<group>";
+		};
+		DF227ECE3AE6E5C32DFE44C4 /* ORMForm+Service.h */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.c.h;
+			path = "ORMForm+Service.h";
 			sourceTree = "<group>";
 		};
 		E046ADAF64F5247E5D80EE19 /* ORMElementEditor.m */ = {
@@ -3127,6 +3173,12 @@
 			isa = PBXFileReference;
 			lastKnownFileType = sourcecode.c.h;
 			path = ORMFormDocument.h;
+			sourceTree = "<group>";
+		};
+		F8B47847CAEC165A8667CA89 /* ORMFormValues.m */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.c.objc;
+			path = ORMFormValues.m;
 			sourceTree = "<group>";
 		};
 		FA22D29780D1923C87A55ABF /* ORM2Tests.m */ = {
@@ -3498,8 +3550,13 @@
 				BC37C147954F78826758BB8F /* ORMFlowSession.m */,
 				D40F1C519B53B6FF1EA8465A /* ORMForm.h */,
 				FFD03C0F744DC3CB47AB4472 /* ORMForm.m */,
+				DF227ECE3AE6E5C32DFE44C4 /* ORMForm+Service.h */,
+				B31D5A2516913B44CD09D533 /* ORMForm+Service.m */,
+				D8FFBC644A5CFAF2B24E1F8B /* ORMForm+Store.h */,
+				B1E43A8E8D6339DF5D089B4A /* ORMForm+Store.m */,
 				16CC7F92E855BE4273340FC3 /* ORMFormSession.h */,
 				B2A7699FB55141E15996C500 /* ORMFormSession.m */,
+				F8B47847CAEC165A8667CA89 /* ORMFormValues.m */,
 				A9D9814A2C114AAD16CD818C /* ORMJoinedObject.h */,
 				E92DE55981E76DFF8BB89AAE /* ORMJoinedObject.m */,
 				7173E01D6E563A57D37D3142 /* ORMQueryInterpreter.h */,
@@ -3725,6 +3782,8 @@
 				9B2E2B41F81A1A0A3081753F /* ORMValidator.h */,
 				714B833787B90E162ED7FDF2 /* ORMJoinedObject.h */,
 				7250F4188ABEF11C5D1B3415 /* ORMForm.h */,
+				2BBE363C0149EF9A4AC880A9 /* ORMForm+Store.h */,
+				C8A2626BCD59A86F086ACC43 /* ORMForm+Service.h */,
 				77E3E31ED1E397A100FB447B /* ORMFormSession.h */,
 				E60254272C7FF1B8BEC8AE2E /* ORMFlowSession.h */,
 			);
@@ -4143,6 +4202,9 @@
 				C6EE27C0DC910DAD6020E6D9 /* ORMValidator.m */,
 				C2D367794895ADB136F15656 /* ORMJoinedObject.m */,
 				D3270C5D747A9B92AE619087 /* ORMForm.m */,
+				DA15583C0B4A0B9A7D610C54 /* ORMFormValues.m */,
+				D5C25B5B56E406FDC14554FD /* ORMForm+Store.m */,
+				7E86330A553E9F655470FB36 /* ORMForm+Service.m */,
 				67263836DE92ABA4BF0F5E8D /* ORMFormSession.m */,
 				C92680D49668D85090CD6435 /* ORMFlowSession.m */,
 			);

@@ -30,6 +30,8 @@ ORMRuntime_HEADER_FILES = \
   ORMValidator.h \
   ORMJoinedObject.h \
   ORMForm.h \
+  ORMForm+Store.h \
+  ORMForm+Service.h \
   ORMFormSession.h \
   ORMFlowSession.h
 ORMRuntime_OBJC_FILES = \
@@ -44,6 +46,9 @@ ORMRuntime_OBJC_FILES = \
   ORMValidator.m \
   ORMJoinedObject.m \
   ORMForm.m \
+  ORMFormValues.m \
+  ORMForm+Store.m \
+  ORMForm+Service.m \
   ORMFormSession.m \
   ORMFlowSession.m
 
