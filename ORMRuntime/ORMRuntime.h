@@ -16,5 +16,8 @@
 #import "ORMForm.h"
 #import "ORMForm+Store.h"
 #import "ORMForm+Service.h"
+#import "ORMFormSource.h"
+#import "ORMFormStore.h"
+#import "ORMFormService.h"
 #import "ORMFormSession.h"
 #import "ORMFlowSession.h"

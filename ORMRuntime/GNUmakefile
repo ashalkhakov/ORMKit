@@ -33,6 +33,9 @@ ORMRuntime_HEADER_FILES = \
   ORMForm.h \
   ORMForm+Store.h \
   ORMForm+Service.h \
+  ORMFormSource.h \
+  ORMFormStore.h \
+  ORMFormService.h \
   ORMFormSession.h \
   ORMFlowSession.h
 ORMRuntime_OBJC_FILES = \
@@ -51,6 +54,8 @@ ORMRuntime_OBJC_FILES = \
   ORMFormValues.m \
   ORMForm+Store.m \
   ORMForm+Service.m \
+  ORMFormStore.m \
+  ORMFormService.m \
   ORMFormSession.m \
   ORMFlowSession.m
 
