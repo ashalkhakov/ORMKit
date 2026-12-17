@@ -56,6 +56,9 @@
  *   It is impossible that:         prints it, on the lines after, up to a
  *   Branch (shown)                 blank line (ORMOutlineReader)
  *     + ...
+ *   Form PlaceOrder:               a form: the same, without the Query
+ *   Order                          line, the header its outline's first;
+ *     + has Note (entered)         "- Form PlaceOrder:" takes it away
  *   // ...                         a comment
  *
  * Each diagram is arranged at the end, as one step. NO when a line could

@@ -12,6 +12,21 @@ ORMStatementTrimmed(NSString *text)
 	return [text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
 }
 
+/* "Form PlaceOrder:" or "Form Onboard, with NewSupplier:", a form's own
+ * header, said where a query's "Query PlaceOrder:" would be: the form's
+ * name. nil for any other line. */
+static NSString *
+ORMStatementFormName(NSString *line)
+{
+	if (![line hasPrefix:@"Form "] || ![line hasSuffix:@":"] || [line length] <= [@"Form :" length]) {
+		return nil;
+	}
+	NSString *name = [line substringWithRange:NSMakeRange([@"Form " length], [line length] - [@"Form :" length])];
+	NSRange with = [name rangeOfString:@", with "];
+	name = ORMStatementTrimmed(with.location != NSNotFound ? [name substringToIndex:with.location] : name);
+	return [name length] > 0 ? name : nil;
+}
+
 /* The text as one object type's name: "[Order Line]", or a word of
  * letters, digits and underscores. nil when it is more than that. */
 static NSString *
@@ -766,6 +781,9 @@ ORMStatementComparable(NSString *line)
 			if ([line hasPrefix:@"- "]) {
 				/* What the model says, taken away. */
 				NSString *gone = ORMStatementTrimmed([line substringFromIndex:2]);
+				/* "- Form PlaceOrder:", the form the model lists as its query. */
+				NSString *formGone = ORMStatementFormName(gone);
+				gone = formGone != nil ? [NSString stringWithFormat:@"Query %@:", formGone] : gone;
 				ORMSchemaLine *found = [self line:gone in:said kinds:removable about:context];
 				read = found != nil && [self remove:found reason:&why];
 				why = found == nil ? @"The model says no such thing, or says it of several: say which first." : why;
@@ -778,13 +796,16 @@ ORMStatementComparable(NSString *line)
 				diagram = [self diagramNamed:ORMStatementTrimmed([line substringFromIndex:2]) first:diagram == nil
 				                        made:arranged];
 				continue;
-			} else if ([line hasPrefix:@"Query "] && [line hasSuffix:@":"]) {
+			} else if (([line hasPrefix:@"Query "] && [line hasSuffix:@":"]) || ORMStatementFormName(line) != nil) {
 				/* A query: its outline, the lines up to a blank one, as
 				 * -[ORMQuery outlineText] writes it. One the model has of
-				 * that name is replaced, unless it is the same. */
-				NSString *name = ORMStatementTrimmed([line substringWithRange:NSMakeRange([@"Query " length],
-				                                                                          [line length] - [@"Query " length] - 1)]);
-				NSMutableArray *outline = [NSMutableArray array];
+				 * that name is replaced, unless it is the same. A form may
+				 * go without the "Query" line: its own header ("Form
+				 * PlaceOrder:") names it and is its outline's first line. */
+				NSString *formName = ORMStatementFormName(line);
+				NSString *name = formName ?: ORMStatementTrimmed([line substringWithRange:NSMakeRange([@"Query " length],
+				                                                                                     [line length] - [@"Query " length] - 1)]);
+				NSMutableArray *outline = formName != nil ? [NSMutableArray arrayWithObject:line] : [NSMutableArray array];
 				while (n + 1 < [lines count] && [ORMStatementTrimmed([lines objectAtIndex:n + 1]) length] > 0) {
 					[outline addObject:[lines objectAtIndex:++n]];
 				}

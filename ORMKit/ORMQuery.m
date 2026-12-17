@@ -1595,24 +1595,12 @@ ORMIndexOfRole(NSArray<ORMRole *> *roles, NSString *identifier)
 	return roles;
 }
 
-+ (NSString *)readingFrom:(ORMRole *)entry nodeRoles:(NSArray<ORMRole *> *)nodeRoles
+/* The reading's text in the fact type's roles' order, its places the
+ * step's: the entry {0}, the nodes {1} on; read from the entry, without
+ * it. */
+static NSString *
+ORMStepReading(NSString *text, NSArray<ORMRole *> *roles, ORMRole *entry, NSArray<ORMRole *> *nodeRoles, BOOL fromEntry)
 {
-	/* A subtype fact type reads as the model reads it, from the entry. */
-	NSArray *roles = [entry.factType subtypeReadingRolesFrom:entry];
-	NSString *text = roles != nil ? ORMSubtypeReadingText : nil;
-	BOOL fromEntry = roles != nil;
-	if (roles == nil) {
-		ORMReadingOrder *start = [entry.factType readingOrderStartingWithRole:entry];
-		ORMReadingOrder *chosen = [(ORMReading *)[start.readings firstObject] readsFromFirstRole] ? start : nil;
-		ORMReadingOrder *order = chosen ?: [entry.factType.readingOrders firstObject];
-		text = [[order.readings firstObject] text];
-		roles = order.roles;
-		fromEntry = chosen != nil;
-	}
-	if (text == nil) {
-		return @"";
-	}
-	/* The entry is {0}, the nodes {1} on. */
 	NSMutableArray *places = [NSMutableArray array];
 	for (ORMRole *role in roles) {
 		NSUInteger index = [nodeRoles indexOfObjectIdenticalTo:role];
@@ -1626,6 +1614,38 @@ ORMIndexOfRole(NSArray<ORMRole *> *roles, NSString *identifier)
 			stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
 	}
 	return rewritten;
+}
+
++ (NSString *)readingFrom:(ORMRole *)entry nodeRoles:(NSArray<ORMRole *> *)nodeRoles
+{
+	/* A subtype fact type reads as the model reads it, from the entry. */
+	NSArray *roles = [entry.factType subtypeReadingRolesFrom:entry];
+	if (roles != nil) {
+		return ORMStepReading(ORMSubtypeReadingText, roles, entry, nodeRoles, YES);
+	}
+	ORMReadingOrder *start = [entry.factType readingOrderStartingWithRole:entry];
+	ORMReadingOrder *chosen = [(ORMReading *)[start.readings firstObject] readsFromFirstRole] ? start : nil;
+	ORMReadingOrder *order = chosen ?: [entry.factType.readingOrders firstObject];
+	NSString *text = [[order.readings firstObject] text];
+	return text != nil ? ORMStepReading(text, order.roles, entry, nodeRoles, chosen != nil) : @"";
+}
+
++ (NSArray<NSString *> *)readingsFrom:(ORMRole *)entry nodeRoles:(NSArray<ORMRole *> *)nodeRoles
+{
+	NSMutableOrderedSet *readings = [NSMutableOrderedSet orderedSetWithObject:[self readingFrom:entry nodeRoles:nodeRoles]];
+	if ([entry.factType subtypeReadingRolesFrom:entry] == nil) {
+		for (ORMReadingOrder *order in entry.factType.readingOrders) {
+			BOOL fromEntry = [order.roles firstObject] == entry;
+			for (ORMReading *reading in order.readings) {
+				if (reading.text != nil) {
+					[readings addObject:ORMStepReading(reading.text, order.roles, entry, nodeRoles,
+					                                   fromEntry && [reading readsFromFirstRole])];
+				}
+			}
+		}
+	}
+	[readings removeObject:@""];
+	return [readings array];
 }
 
 - (NSString *)conditionText:(ORMQueryNode *)node

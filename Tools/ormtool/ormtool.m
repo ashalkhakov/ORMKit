@@ -74,7 +74,8 @@
  *   ormtool apply model.orm changes.forml [out.orm]
  *                                            lines of schema text applied to the model, as one change:
  *                                            what they say made, what "- line" says taken away, a
- *                                            query of a name the model has replaced; the file written
+ *                                            query of a name the model has replaced ("Query Name:", or a
+ *                                            form's own "Form Name:", and its outline); the file written
  *                                            back (or out.orm) only when every line was read (1)
  *   ormtool sync model.orm direction [Entity=direction[/rule] ...] [--conflicts rule] [--mapping name]
  *                                            the mapping's offline sync (docs/ODATA.md, Offline): every
