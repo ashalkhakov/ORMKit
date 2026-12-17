@@ -430,7 +430,9 @@ violations come back as warnings.
 An app runs a form without ORMKit: ORMRuntime's `ORMForm` reads the
 `<Form>.ormform` table ormtool writes beside the document
 ([RUNTIME.md](RUNTIME.md#forms)), and `ORMFormSession` holds the values,
-the choices and the refusals for any view of it.
+the choices and the refusals for any view of it, against its source: the
+app's store (`ORMFormStore`) or the service (`ORMFormService`), each
+answer coming in a completion.
 
 ### Customizing: the contract, and the views of it
 
