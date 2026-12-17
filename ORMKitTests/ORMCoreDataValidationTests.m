@@ -591,7 +591,7 @@
 	[quote setValue:@1 forKey:@"nr"];
 	NSError *error = nil;
 	XCTAssertFalse([hook prepareForSaveInContext:context error:&error], @"no currency");
-	XCTAssertTrue([[error localizedDescription] localizedCaseInsensitiveContainsString:@"currency"], @"%@", error);
+	XCTAssertTrue([[error localizedDescription] rangeOfString:@"currency" options:NSCaseInsensitiveSearch].location != NSNotFound, @"%@", error);
 
 	/* With one, it saves; taken away again, refused again. */
 	NSManagedObject *currency = [NSEntityDescription insertNewObjectForEntityForName:@"Currency" inManagedObjectContext:context];
