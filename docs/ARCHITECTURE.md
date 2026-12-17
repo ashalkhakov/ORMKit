@@ -111,7 +111,8 @@ describe a model that is gone; NORMA rebuilds them when it opens the file.
 | `ORMQueryPlanner` | a query planned against a mapping |
 | `ORMQueryPlan` (ORMRuntime) | a plan: public, a property list |
 | `ORMQueryInterpreter`, `ORMQueryOData` (ORMRuntime) | a plan's two backends: run against a Core Data store, or sent to ODataKit's service |
-| `ORMTables`, `ORMSaveHook`, `ORMValidator`, `ORMJoinedObject` (ORMRuntime) | what an app runs: the model's tables, and their driver ([RUNTIME.md](RUNTIME.md)) |
+| `ORMTables`, `ORMSaveHook`, `ORMValidator`, `ORMQueryPlanChecker`, `ORMJoinedObject` (ORMRuntime) | what an app runs: the model's tables, and their driver ([RUNTIME.md](RUNTIME.md)) |
+| `ORMForm` (+ `Store`, `Service`), `ORMFormStore`, `ORMFormService`, `ORMFormSession`, `ORMFlowSession` (ORMRuntime) | forms and flows as an app runs them: the contract, its two sources, the session over them ([FORMS.md](FORMS.md), [RUNTIME.md](RUNTIME.md#forms)) |
 | `ORMPopulationEditor`, `ORMPopulationChecker`, `ORMPopulationGenerator`, `ORMPopulationStore` | sample populations: written as NORMA keeps them, checked, made up, and put in a Core Data store for queries ([POPULATIONS.md](POPULATIONS.md)) |
 | `ORMCursor` (ORMRuntime) | the cursors a plan is read through, page by page, and keyset paging ([CURSORS.md](CURSORS.md)) |
 | `ORMRuleChecker` | queries that are rules: constraints and calculations, checked on a population ([RULES.md](RULES.md)) |

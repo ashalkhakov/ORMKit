@@ -177,6 +177,19 @@ ORMAreTexts(id list, NSUInteger count)
 
 @implementation ORMRuleCheck
 
+- (BOOL)asksAPlan
+{
+	if (self.plan != nil) {
+		return YES;
+	}
+	for (ORMRuleCheck *operand in self.operands) {
+		if ([operand asksAPlan]) {
+			return YES;
+		}
+	}
+	return NO;
+}
+
 /* The operands of all, any, count, not: checks. */
 + (NSArray *)operandsOf:(id)list error:(NSError **)error
 {

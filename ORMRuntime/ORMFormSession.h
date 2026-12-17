@@ -1,5 +1,6 @@
 /* Copyright (c) 2026 the ORMKit contributors. LGPL 2.1. */
 #import <Foundation/Foundation.h>
+#import "ORMFormSource.h"
 
 @class NSManagedObjectContext, NSManagedObjectModel, ORMForm;
 @protocol ODataTransport;
@@ -22,8 +23,14 @@
  *   NSArray *drivers = [session choicesNamed:@"driver" error:&error];
  *   if (![session save:&error]) ... session.errors ...
  *
- * Against the service each call waits for its answer, the current run loop
- * turning meanwhile (an answer finished on it, a sign-in's, arrives). */
+ * It coordinates, and holds only the values: what is read, chosen, found
+ * and saved is its source's (ORMFormSource.h), the app's store
+ * (ORMFormStore) or the model's service (ORMFormService). Each step that
+ * asks the source has an asynchronous form, its answer in a completion
+ * (once: the store's at once, the service's when it has come), and one
+ * that waits for it, the current run loop turning meanwhile (an answer
+ * finished on it, a sign-in's, arrives). A page, which cannot wait, has
+ * only the first. */
 @interface ORMFormSession : NSObject
 
 - (instancetype)initWithForm:(ORMForm *)form given:(NSDictionary<NSString *, NSString *> *)given;
@@ -31,15 +38,19 @@
 /* The form's inputs, as it was opened with them. */
 @property (nonatomic, readonly, copy) NSDictionary<NSString *, NSString *> *given;
 
-/* Against a context, on its queue, saved by saving (the app's way: its
- * keys, derivations and rules first), or by the context's -save: where it
- * is nil. A refused save puts the object back as it was; the rest of the
- * context is its owner's, a window's own to roll back, the main window's
- * other changes kept. */
+/* Where the form is read and saved. */
+@property (nonatomic, readonly, strong) id<ORMFormSource> source;
+- (void)useSource:(id<ORMFormSource>)source;
+/* Against a context (an ORMFormStore), on its queue, saved by saving (the
+ * app's way: its keys, derivations and rules first), or by the context's
+ * -save: where it is nil. A refused save puts the object back as it was;
+ * the rest of the context is its owner's, a window's own to roll back, the
+ * main window's other changes kept. */
 - (void)useContext:(NSManagedObjectContext *)context
             saving:(BOOL (^)(NSManagedObjectContext *context, NSError **error))saving;
-/* Against the service at the root, its names the model's, its requests sent
- * by the transport (a sign-in's, with its credentials). */
+/* Against the service at the root (an ORMFormService), its names the
+ * model's, its requests sent by the transport (a sign-in's, with its
+ * credentials). */
 - (void)useServiceRoot:(NSURL *)root model:(NSManagedObjectModel *)model transport:(id<ODataTransport>)transport;
 
 /* The object the form edits, by its key; nil for a new one. */
@@ -47,6 +58,7 @@
 
 /* The values read: the object of the key, or a new one's, its inputs in
  * it. NO, and why, where it cannot be read. */
+- (void)openWithCompletion:(void (^)(NSError *error))completion;
 - (BOOL)open:(NSError **)error;
 /* The values, by element: each element's text, as the form's table has it
  * (xsd's lexical forms: "2026-11-10T08:30:00Z", "true", "40.5"). */
@@ -54,6 +66,7 @@
 - (NSString *)valueForElement:(NSString *)name;
 /* A reference set, what is shown through it (an order's supplier's name)
  * is read again from its object, on a store; as it opens too. */
+- (void)setValue:(NSString *)value forElement:(NSString *)name completion:(void (^)(void))completion;
 - (void)setValue:(NSString *)value forElement:(NSString *)name;
 /* All of them, as a view (XForms' instance) has them after its own edits. */
 - (void)setValues:(NSDictionary<NSString *, id> *)values;
@@ -62,6 +75,7 @@
  * drivers): their keys, in order; an element's the model lists the values
  * of (a fuel, a currency), the list. nil, and why, where they cannot be
  * read. */
+- (void)choicesNamed:(NSString *)name completion:(void (^)(NSArray<NSString *> *choices, NSError *error))completion;
 - (NSArray<NSString *> *)choicesNamed:(NSString *)name error:(NSError **)error;
 
 /* A repeat's rows (an order's lines), each its elements' text as the
@@ -69,6 +83,10 @@
 - (NSArray<NSDictionary<NSString *, NSString *> *> *)rowsOfRepeat:(NSString *)name;
 - (void)setRows:(NSArray<NSDictionary<NSString *, NSString *> *> *)rows forRepeat:(NSString *)name;
 /* A reference's choices in a repeat's row, for its values as they are. */
+- (void)choicesNamed:(NSString *)name
+            inRepeat:(NSString *)repeat
+                 row:(NSUInteger)row
+          completion:(void (^)(NSArray<NSString *> *choices, NSError *error))completion;
 - (NSArray<NSString *> *)choicesNamed:(NSString *)name inRepeat:(NSString *)repeat row:(NSUInteger)row error:(NSError **)error;
 
 /* Submitted, not saved: what a process's task is done with (its form
@@ -80,6 +98,7 @@
 
 /* The values written into the object and saved: YES, its key the result.
  * NO where it is refused (errors) or cannot be sent (error). */
+- (void)saveWithCompletion:(void (^)(BOOL saved, NSError *error))completion;
 - (BOOL)save:(NSError **)error;
 /* What the last save refused, by element, "" for what is of none. */
 @property (nonatomic, readonly, copy) NSDictionary<NSString *, NSString *> *errors;

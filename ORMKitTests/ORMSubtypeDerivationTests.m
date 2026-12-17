@@ -2,6 +2,22 @@
 #import "ORMTestSupport.h"
 #import <CoreData/CoreData.h>
 
+/* A plan checker that answers as it is told, and keeps what it was asked. */
+@interface ORMTestPlanChecker : NSObject <ORMPlanChecking>
+@property (nonatomic) BOOL answer;
+@property (nonatomic, strong) NSMutableArray<ORMQueryPlan *> *plans;
+@end
+
+@implementation ORMTestPlanChecker
+- (BOOL)plan:(ORMQueryPlan *)plan holdsOf:(NSManagedObject *)object
+{
+	(void)object;
+	self.plans = self.plans ?: [NSMutableArray array];
+	[self.plans addObject:plan];
+	return self.answer;
+}
+@end
+
 /* Subtypes a rule derives: the rule as NORMA keeps it, a query that runs
  * it, no entity of their own in Core Data, and queries through them. */
 @interface ORMSubtypeDerivationTests : ORMTestCase
@@ -269,6 +285,27 @@
 	XCTAssertEqualObjects([[error userInfo] objectForKey:@"ORMVerbalization"], @"Each FillUp is a Cost.");
 	[fillUp setValue:[NSDecimalNumber decimalNumberWithString:@"40"] forKey:@"amount"];
 	XCTAssertTrue([validator validate:fillUp error:&error], @"%@", error);
+	[fillUp setValue:nil forKey:@"amount"];
+
+	/* The rule is a plan, asked of the validator's plan checker: the
+	 * interpreter's unless another is given; with none, the rule is left to
+	 * whoever saves (a port with no interpreter, the service checking it).
+	 * A constraint query's check: the object violates it where the plan's
+	 * condition holds of it. */
+	ORMRuleCheck *check = [[rules firstObject] check];
+	XCTAssertEqualObjects(check.kind, @"not");
+	XCTAssertEqualObjects([[check.operands firstObject] kind], @"plan");
+	XCTAssertTrue([check asksAPlan]);
+	XCTAssertTrue([validator.planChecker isKindOfClass:[ORMQueryPlanChecker class]]);
+	ORMTestPlanChecker *asked = [[ORMTestPlanChecker alloc] init];
+	asked.answer = NO;
+	validator.planChecker = asked;
+	XCTAssertTrue([validator validate:fillUp error:&error], @"the checker given says it is no violation: %@", error);
+	XCTAssertEqualObjects(asked.plans, @[ [[check.operands firstObject] plan] ]);
+	asked.answer = YES;
+	XCTAssertFalse([validator validate:fillUp error:&error]);
+	validator.planChecker = nil;
+	XCTAssertTrue([validator validate:fillUp error:&error], @"no checker, not checked here: %@", error);
 }
 
 @end

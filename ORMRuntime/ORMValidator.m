@@ -1,6 +1,5 @@
 /* Copyright (c) 2026 the ORMKit contributors. LGPL 2.1. */
 #import "ORMValidator.h"
-#import "ORMQueryInterpreter.h"
 #import <CoreData/CoreData.h>
 
 @interface NSManagedObject (ORMValidator)
@@ -163,16 +162,12 @@ ORMWithin(double value, NSDictionary *range)
 }
 
 @implementation ORMValidator
-{
-	/* A plan check's predicate, by the check and the model it is asked in. */
-	NSMapTable<ORMRuleCheck *, NSMutableDictionary *> *_predicates;
-}
 
 - (instancetype)initWithTables:(ORMTables *)tables
 {
 	if ((self = [super init])) {
 		_tables = tables;
-		_predicates = [NSMapTable strongToStrongObjectsMapTable];
+		_planChecker = [[NSClassFromString(@"ORMQueryPlanChecker") alloc] init];
 	}
 	return self;
 }
@@ -193,25 +188,6 @@ ORMWithin(double value, NSDictionary *range)
 		}
 		return validator;
 	}
-}
-
-/* The plan's condition as a predicate over the object read, in the
- * object's model, made once. */
-- (NSPredicate *)predicateOf:(ORMRuleCheck *)check model:(NSManagedObjectModel *)model
-{
-	NSMutableDictionary *byModel = [_predicates objectForKey:check];
-	if (byModel == nil) {
-		byModel = [NSMutableDictionary dictionary];
-		[_predicates setObject:byModel forKey:check];
-	}
-	NSValue *key = [NSValue valueWithNonretainedObject:model];
-	id predicate = [byModel objectForKey:key];
-	if (predicate == nil) {
-		predicate = [[[ORMQueryInterpreter alloc] initWithModel:model] predicateForPlan:check.plan reason:NULL]
-			?: (id)[NSNull null];
-		[byModel setObject:predicate forKey:key];
-	}
-	return predicate != [NSNull null] ? predicate : nil;
 }
 
 - (BOOL)check:(ORMRuleCheck *)check holdsOf:(NSManagedObject *)object
@@ -286,21 +262,7 @@ ORMWithin(double value, NSDictionary *range)
 		if (![[object entity] isKindOfEntity:[[model entitiesByName] objectForKey:check.plan.entityName]]) {
 			return NO;
 		}
-		NSPredicate *predicate = [self predicateOf:check model:model];
-		ORMQueryInterpreter *interpreter = nil;
-		/* With objects deleted in the context, which a predicate would
-		 * count among those of a to-many still holding them: asked by the
-		 * interpreter, which passes them by, where it can be. */
-		if (predicate != nil && [[[object managedObjectContext] deletedObjects] count] > 0) {
-			interpreter = [[ORMQueryInterpreter alloc] initWithModel:model];
-			if (![interpreter asksOfOneObject:check.plan reason:NULL]) {
-				interpreter = nil;
-			}
-		}
-		/* No predicate (a value computed): the plan asked of the object. */
-		return predicate != nil && interpreter == nil
-			? [predicate evaluateWithObject:object]
-			: [interpreter ?: [[ORMQueryInterpreter alloc] initWithModel:model] plan:check.plan holdsOf:object];
+		return self.planChecker == nil || [self.planChecker plan:check.plan holdsOf:object];
 	}
 	return YES;
 }
@@ -315,6 +277,10 @@ ORMWithin(double value, NSDictionary *range)
 	}
 	for (NSEntityDescription *entity in entities) {
 		for (ORMRule *rule in [self.tables.rules objectForKey:[entity name]]) {
+			/* A plan's, with nothing to ask it of: not checked here. */
+			if (self.planChecker == nil && [rule.check asksAPlan]) {
+				continue;
+			}
 			if (rule.deontic == deontic && ![self check:rule.check holdsOf:object]) {
 				[violations addObject:[object orm_violationOf:rule]];
 			}

@@ -12,12 +12,12 @@ libraries they use; this has who does what.
 
 | Role | Here |
 |---|---|
-| **Information holder** knows facts and answers questions about them | the model's elements (`ORMModel.h`: object types, fact types, roles, readings, constraints, value constraints, data types, notes), diagrams and shapes, `ORMQuery` and its nodes and steps, `ORMFlow`, the role paths and sample population (`ORMPath.h`), `ORMCDModel` and its entities, `ORMCoreDataMapping`; in ORMRuntime, `ORMQueryPlan`, `ORMTables` and its rules, `ORMForm` |
+| **Information holder** knows facts and answers questions about them | the model's elements (`ORMModel.h`: object types, fact types, roles, readings, constraints, value constraints, data types, notes), diagrams and shapes, `ORMQuery` and its nodes and steps, `ORMFlow`, the role paths and sample population (`ORMPath.h`), `ORMCDModel` and its entities, `ORMCoreDataMapping`; in ORMRuntime, `ORMQueryPlan`, `ORMTables` and its rules, `ORMForm` (the form's contract) |
 | **Structurer** keeps objects and the links between them | `ORMModel` (every element by id, read from the XML), `ORMModelJournal` (the elements a change touched, as they were), `ORMXMLPlaces` (where the writer took nodes out of the document), `ORMSamplePopulation` |
-| **Service provider** does one kind of work on request | `ORMVerbalizer`, `ORMQueryPlanner`, `ORMValidationGenerator`, `ORMJoinedFacade`, `ORMCoreDataMapper`, `ORMODataAnnotator`, `ORMFormDocument`, `ORMFormCustomization`, `ORMPopulationChecker`, `ORMPopulationGenerator`, `ORMPopulationStore`, `ORMRuleChecker`, `ORMDeriver`, `ORMIssueFinder`, `ORMEntityMerger`, the readers of text (`ORMValueConstraintParser`, `ORMReadingText`, `ORMFactSentence`, `ORMConstraintSentence`, `ORMOutlineReader`, `ORMSchemaText`); in ORMRuntime, `ORMQueryInterpreter`, `ORMValidator`, the cursors |
+| **Service provider** does one kind of work on request | `ORMVerbalizer`, `ORMQueryPlanner`, `ORMValidationGenerator`, `ORMJoinedFacade`, `ORMCoreDataMapper`, `ORMODataAnnotator`, `ORMFormDocument`, `ORMFormCustomization`, `ORMPopulationChecker`, `ORMPopulationGenerator`, `ORMPopulationStore`, `ORMRuleChecker`, `ORMDeriver`, `ORMIssueFinder`, `ORMEntityMerger`, the readers of text (`ORMValueConstraintParser`, `ORMReadingText`, `ORMFactSentence`, `ORMConstraintSentence`, `ORMOutlineReader`, `ORMSchemaText`); in ORMRuntime, `ORMQueryInterpreter`, `ORMValidator`, `ORMQueryPlanChecker`, the cursors |
 | **Coordinator** runs a process by asking others, deciding little | `ORMEditor` (the editing session) and its parts (`ORMObjectTypeEditor`, `ORMFactTypeEditor`, `ORMConstraintEditor`, `ORMDiagramEditor`, `ORMElementEditor`, `ORMPopulationEditor`), the feature editors (`ORMQueryEditor`, `ORMMappingEditor`, `ORMFlowEditor`, `ORMSentenceEditor`, `ORMCoreDataImporter`), `ORMCoreDataSync`, `ORMFlowWalk`; in ORMRuntime, `ORMSaveHook`, `ORMFormSession`, `ORMFlowSession` |
 | **Controller** decides how a window answers the user | ORMDesignerKit's documents and window controllers: `ORMDocument`, `ORMWindowController`, `ORMModelViewController`, `ORMQueryController`, `ORMCoreDataController`, `ORMFlowDocument`, `ORMFlowWindowController`, `ORMFlowPlayController`; UDCode's ORM2 extension's: `ORM2Document` (an .orm file as UDCode's custom document), `ORM2EditorViewController`, `ORM2FlowEditorViewController` |
-| **Interfacer** turns objects into what a person or another system sees, and back | `ORMNormaWriter` and `ORMXML` (NORMA's file), `ORMCDModel`'s contents (Xcode's), `ORMDiagramPainter` (ORM2's notation, onto DiagramKit's surfaces), `ORMQueryOData` (the OData service), ormtool; ORMDesignerKit's views and panes: `ORMCanvasView`, `ORMFlowCanvasView`, `ORMInspectorView`, `ORMModelBrowser`, `ORMInsertPalette`, `ORMSearchNavigator`, `ORMIssuesView`, `ORMPopulationView` |
+| **Interfacer** turns objects into what a person or another system sees, and back | `ORMNormaWriter` and `ORMXML` (NORMA's file), `ORMCDModel`'s contents (Xcode's), `ORMDiagramPainter` (ORM2's notation, onto DiagramKit's surfaces), `ORMQueryOData` (the OData service), ORMRuntime's form sources (`ORMFormStore`, a Core Data context; `ORMFormService`, the OData service), ormtool; ORMDesignerKit's views and panes: `ORMCanvasView`, `ORMFlowCanvasView`, `ORMInspectorView`, `ORMModelBrowser`, `ORMInsertPalette`, `ORMSearchNavigator`, `ORMIssuesView`, `ORMPopulationView` |
 
 ## Where a responsibility goes
 
@@ -241,12 +241,30 @@ libraries they use; this has who does what.
 - **Does:** the validator checks an object against its entity's rules,
   each violation an `NSError` saying the rule's note; the save hook keeps
   stored derivations up to date before a save.
+- **Decides (a rule check):** whether it asks a plan
+  (`-[ORMRuleCheck asksAPlan]`).
+- **Collaborates with:** the validator asks a plan check of its plan
+  checker (`ORMPlanChecking`; `ORMQueryPlanChecker`, by the interpreter,
+  found by name), and, with none, leaves a rule that asks one to whoever
+  saves: the validator itself imports only the tables.
 
-### Forms (`ORMFormDocument`, `ORMFormCustomization`; `ORMForm`, `ORMFormSession`)
-- **Does:** the form document makes a form query's XForms document and
-  its table; the customization checks a customized copy against it; the
-  session holds a form's values by element, offers each reference's
-  choices, and saves through the service.
+### Forms (`ORMFormDocument`, `ORMFormCustomization`; `ORMForm`, `ORMFormStore`, `ORMFormService`, `ORMFormSession`)
+- **Knows (the form, `ORMForm`):** its table: elements, inputs, groups,
+  repeats, its read's, choices' and finding plans, its messages; an
+  instance as it opens, of a row, with aggregates; where an error is said
+  (`-elementErrorsOf:`). Its store side (`ORMForm+Store.h`: read and
+  written through a context) and its service side (`ORMForm+Service.h`:
+  requests, and what the service refuses) are categories of their own;
+  the contract imports neither the interpreter nor ODataKit.
+- **Does (the sources):** answer a session's reads, choices, finding and
+  saves through completions (`ORMFormSource`): the store's at once, the
+  service's when its answers have come. Nothing in them waits.
+- **Does (the session):** holds a form's values by element, and
+  coordinates: opens, offers each reference's choices, saves, asking its
+  source; each step asynchronous, with a form that waits for it.
+- **Does (ORMKit):** the form document makes a form query's XForms
+  document and its table; the customization checks a customized copy
+  against it.
 
 ### Flows (`ORMFlow`, `ORMFlowEditor`, `ORMFlowWalk`; `ORMFlowSession`)
 - **Knows (the flow):** its screens, entries and transitions.

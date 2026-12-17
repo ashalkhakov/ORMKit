@@ -22,6 +22,75 @@
 }
 @end
 
+/* A source whose every answer comes later, on the main queue, as a page's
+ * do: the store's, held back a turn of the run loop. */
+@interface ORMTestLaterSource : NSObject <ORMFormSource>
+@property (nonatomic, strong) id<ORMFormSource> source;
+/* How many answers have come. */
+@property (nonatomic) NSUInteger answered;
+@end
+
+@implementation ORMTestLaterSource
+
+- (void)later:(dispatch_block_t)answer
+{
+	dispatch_async(dispatch_get_main_queue(), ^{
+		self.answered++;
+		answer();
+	});
+}
+
+- (void)readKey:(NSString *)key form:(ORMForm *)form completion:(void (^)(NSDictionary *, NSString *, NSError *))completion
+{
+	[self.source readKey:key form:form completion:^(NSDictionary *instance, NSString *etag, NSError *error) {
+		[self later:^{
+			completion(instance, etag, error);
+		}];
+	}];
+}
+
+- (void)choicesNamed:(NSString *)name form:(ORMForm *)form values:(NSDictionary *)values
+          completion:(void (^)(NSArray<NSString *> *, NSError *))completion
+{
+	[self.source choicesNamed:name form:form values:values completion:^(NSArray *keys, NSError *error) {
+		[self later:^{
+			completion(keys, error);
+		}];
+	}];
+}
+
+- (void)identifiedKeyNamed:(NSString *)name form:(ORMForm *)form values:(NSDictionary *)values
+                completion:(void (^)(NSString *, NSError *))completion
+{
+	[self.source identifiedKeyNamed:name form:form values:values completion:^(NSString *key, NSError *error) {
+		[self later:^{
+			completion(key, error);
+		}];
+	}];
+}
+
+- (void)throughValuesOf:(NSDictionary *)values form:(ORMForm *)form completion:(void (^)(NSDictionary *))completion
+{
+	[self.source throughValuesOf:values form:form completion:^(NSDictionary *through) {
+		[self later:^{
+			completion(through);
+		}];
+	}];
+}
+
+- (void)saveForms:(NSArray<ORMForm *> *)forms instances:(NSArray *)instances originals:(NSArray *)originals etags:(NSArray *)etags
+       completion:(void (^)(NSArray<NSString *> *, NSDictionary *, NSError *))completion
+{
+	[self.source saveForms:forms instances:instances originals:originals etags:etags
+	            completion:^(NSArray *keys, NSDictionary *errors, NSError *error) {
+		[self later:^{
+			completion(keys, errors, error);
+		}];
+	}];
+}
+
+@end
+
 /* A form generated as XForms (docs/FORMS.md): FORMS.md's RecordFillUp over
  * a fill-up model shaped as Logbook's is, its compound values absorbed. */
 @interface ORMFormDocumentTests : ORMTestCase
@@ -1566,6 +1635,55 @@ static NSString *const ORMOrders = @"PurchaseOrder is an entity type.\n"
 	XCTAssertTrue([again open:&error], @"%@", error);
 	XCTAssertEqualObjects([again valueForElement:@"mileageQuantity"], @"12345.5");
 	XCTAssertEqualObjects([again valueForElement:@"driver"], @"ann@example.com");
+}
+
+/* Nothing in a session waits: each step's answer may come after the call
+ * returns (a page's, from the service), the session going on from it. */
+- (void)testASessionsAnswersMayComeLater
+{
+	ORMEditor *editor = [self fillUps];
+	ORMForm *form = [ORMForm formWithPropertyList:[[self documentOf:editor] tablePropertyList] error:NULL];
+	NSManagedObjectContext *context = [self storeOf:editor];
+	ORMTestLaterSource *later = [[ORMTestLaterSource alloc] init];
+	later.source = [[ORMFormStore alloc] initWithContext:context saving:nil];
+	ORMFormSession *session = [[ORMFormSession alloc] initWithForm:form given:@{ @"vehicle" : ORMCarSeven }];
+	[session useSource:later];
+
+	XCTestExpectation *opened = [self expectationWithDescription:@"opened"];
+	[session openWithCompletion:^(NSError *error) {
+		XCTAssertNil(error);
+		[opened fulfill];
+	}];
+	XCTAssertEqual(later.answered, 0u, @"the call returns before its answer");
+	[self waitForExpectations:@[ opened ] timeout:5];
+	XCTAssertEqualObjects([session valueForElement:@"vehicle"], ORMCarSeven);
+
+	XCTestExpectation *chosen = [self expectationWithDescription:@"choices"];
+	[session choicesNamed:@"driver" completion:^(NSArray<NSString *> *choices, NSError *error) {
+		XCTAssertEqualObjects(choices, @[ @"ann@example.com" ], @"%@", error);
+		[chosen fulfill];
+	}];
+	[self waitForExpectations:@[ chosen ] timeout:5];
+
+	NSDictionary *fillUp = [self fillUpIn:form];
+	for (NSString *name in fillUp) {
+		if ([name length] > 0 && ![name isEqualToString:@"vehicle"]) {
+			XCTestExpectation *set = [self expectationWithDescription:name];
+			[session setValue:[fillUp objectForKey:name] forElement:name completion:^{
+				[set fulfill];
+			}];
+			[self waitForExpectations:@[ set ] timeout:5];
+		}
+	}
+	XCTestExpectation *saved = [self expectationWithDescription:@"saved"];
+	[session saveWithCompletion:^(BOOL wasSaved, NSError *error) {
+		XCTAssertTrue(wasSaved, @"%@ %@", session.errors, error);
+		[saved fulfill];
+	}];
+	[self waitForExpectations:@[ saved ] timeout:5];
+	XCTAssertTrue([session.savedKey length] > 0, @"its result, the object's key");
+	XCTAssertTrue([[session valueForElement:@"pricePerUnit"] hasPrefix:@"500"], @"read again: %@",
+	              [session valueForElement:@"pricePerUnit"]);
 }
 
 /* The service: the instance sent as OData, its names the service's; a

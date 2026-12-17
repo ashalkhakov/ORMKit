@@ -178,8 +178,17 @@ finds tables):
   insert, owned objects and rows within), or a PATCH of what changed with
   the ETag, rows as a delta; a reference bound (`Vehicle@odata.bind`),
   every name the service's. A form with an `action` is submitted to it
-  (`-actionRequestFor:model:error:`) instead. An error body's details come back by element, by their
-  targets. Sending them is the host's.
+  (`-actionRequestFor:model:error:`) instead. An error body's details
+  come back by element, by their targets. Sending them is the host's.
+- **The parts.** The contract (`ORMForm.h`) reads the table and works out
+  instances and where an error is said; the store's side
+  (`ORMForm+Store.h`) and the service's (`ORMForm+Service.h`) are
+  categories of their own, so that an app, or a port of the runtime, takes
+  what it needs. `ORMFormSession` holds the values and asks its source:
+  `ORMFormStore` (a context) or `ORMFormService` (the service, its
+  requests sent by a transport). Each step has an asynchronous form, its
+  answer in a completion; the forms that wait for it turn the run loop
+  meanwhile, and a page, which cannot wait, has only the first.
 
 ## The generated code
 
