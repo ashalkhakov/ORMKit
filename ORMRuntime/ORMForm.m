@@ -473,8 +473,8 @@ ORMFormCollect(id value, NSArray<NSString *> *path, NSMutableArray<NSString *> *
 		NSDecimalNumber *sum = [NSDecimalNumber zero], *most = nil, *least = nil;
 		NSUInteger count = 0;
 		for (NSString *text in texts) {
-			NSDecimalNumber *number = [NSDecimalNumber decimalNumberWithString:text locale:@{ NSLocaleDecimalSeparator : @"." }];
-			if ([number isEqualToNumber:[NSDecimalNumber notANumber]]) {
+			NSDecimalNumber *number = ORMFormDecimal(text);
+			if (number == nil) {
 				continue;
 			}
 			count++;
