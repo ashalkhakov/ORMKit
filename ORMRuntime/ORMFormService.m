@@ -39,6 +39,20 @@ ORMFormServiceError(NSString *text)
 	return [NSError errorWithDomain:ORMFormErrorDomain code:2 userInfo:@{ NSLocalizedDescriptionKey : text }];
 }
 
+/* An anchor's errors, by its elements, its prefix before them. */
+static NSDictionary<NSString *, NSString *> *
+ORMFormErrorsAfter(NSString *prefix, NSDictionary<NSString *, NSString *> *errors)
+{
+	if ([prefix length] == 0) {
+		return errors;
+	}
+	NSMutableDictionary *said = [NSMutableDictionary dictionary];
+	for (NSString *key in errors) {
+		[said setObject:[errors objectForKey:key] forKey:[prefix stringByAppendingString:key]];
+	}
+	return said;
+}
+
 typedef void (^ORMFormRowsCompletion)(NSArray<NSArray *> *rows, NSArray *objects, NSError *error);
 typedef void (^ORMFormInstanceCompletion)(NSDictionary<NSString *, id> *instance, NSError *error);
 typedef void (^ORMFormSaveCompletion)(NSArray<NSString *> *keys, NSDictionary<NSString *, NSString *> *errors, NSError *error);
@@ -331,6 +345,7 @@ typedef void (^ORMFormSaveCompletion)(NSArray<NSString *> *keys, NSDictionary<NS
         instances:(NSArray<NSDictionary<NSString *, id> *> *)instances
         originals:(NSArray *)originals
             etags:(NSArray *)etags
+         prefixes:(NSArray<NSString *> *)prefixes
        completion:(ORMFormSaveCompletion)completion
 {
 	NSMutableArray<NSMutableDictionary *> *values = [NSMutableArray array];
@@ -344,27 +359,29 @@ typedef void (^ORMFormSaveCompletion)(NSArray<NSString *> *keys, NSDictionary<NS
 	/* What values entered find, asked of the service first; none found,
 	 * refused at the first of them. */
 	NSMutableDictionary *unfound = [NSMutableDictionary dictionary];
-	[self identify:finding index:0 forms:forms values:values unfound:unfound completion:^(NSError *error) {
+	[self identify:finding index:0 forms:forms values:values prefixes:prefixes unfound:unfound completion:^(NSError *error) {
 		if (error != nil) {
 			completion(nil, nil, error);
 		} else if ([unfound count] > 0) {
 			completion(nil, unfound, nil);
 		} else if ([forms count] == 1) {
 			[self saveForm:[forms firstObject] values:[values firstObject] original:[originals firstObject] etag:[etags firstObject]
-			    completion:completion];
+			      prefix:[prefixes firstObject] ?: @"" completion:completion];
 		} else {
-			[self saveAnchors:forms values:values originals:originals etags:etags completion:completion];
+			[self saveAnchors:forms values:values originals:originals etags:etags prefixes:prefixes completion:completion];
 		}
 	}];
 }
 
 /* Each reference found by values entered, from the one at the index on
  * (@[ the form's index, the reference's name ]), its key put in the form's
- * values; those none is found for, said in unfound. */
+ * values; those none is found for, said in unfound, after their form's
+ * prefix. */
 - (void)identify:(NSArray<NSArray *> *)finding
            index:(NSUInteger)index
            forms:(NSArray<ORMForm *> *)forms
           values:(NSArray<NSMutableDictionary *> *)values
+        prefixes:(NSArray<NSString *> *)prefixes
          unfound:(NSMutableDictionary *)unfound
       completion:(void (^)(NSError *error))completion
 {
@@ -384,18 +401,21 @@ typedef void (^ORMFormSaveCompletion)(NSArray<NSString *> *keys, NSDictionary<NS
 		[formValues setObject:key forKey:name];
 		NSString *first = [[form elementsIdentifying:name] firstObject];
 		if ([key length] == 0 && first != nil && [[[formValues objectForKey:first] description] length] > 0) {
-			[unfound setObject:[form unfoundMessageNamed:name] forKey:i == 0 ? first : [NSString stringWithFormat:@"%@/%@", form.name, first]];
+			NSString *prefix = i < [prefixes count] ? [prefixes objectAtIndex:i] : @"";
+			[unfound setObject:[form unfoundMessageNamed:name] forKey:[prefix stringByAppendingString:first]];
 		}
-		[self identify:finding index:index + 1 forms:forms values:values unfound:unfound completion:completion];
+		[self identify:finding index:index + 1 forms:forms values:values prefixes:prefixes unfound:unfound completion:completion];
 	}];
 }
 
 /* One anchor: submitted to the form's action, or saved by a POST of a new
- * object or a PATCH of what changed. */
+ * object or a PATCH of what changed; refused, by its elements after the
+ * prefix. */
 - (void)saveForm:(ORMForm *)form
           values:(NSDictionary *)values
         original:(id)original
             etag:(id)etag
+          prefix:(NSString *)prefix
       completion:(ORMFormSaveCompletion)completion
 {
 	NSError *error = nil;
@@ -423,8 +443,10 @@ typedef void (^ORMFormSaveCompletion)(NSArray<NSString *> *keys, NSDictionary<NS
 		}
 		if (status >= 400) {
 			NSDictionary *errors = [form elementErrorsOfResponse:exchange.data ?: [NSData data] model:self.model];
-			completion(nil, [errors count] > 0 ? errors : @{ @"" : [NSString stringWithFormat:@"The service refused it (%ld).", (long)status] },
-			           nil);
+			if ([errors count] == 0) {
+				errors = @{ @"" : [NSString stringWithFormat:@"The service refused it (%ld).", (long)status] };
+			}
+			completion(nil, ORMFormErrorsAfter(prefix, errors), nil);
 			return;
 		}
 		NSString *key = [values objectForKey:form.keyElement];
@@ -446,6 +468,7 @@ typedef void (^ORMFormSaveCompletion)(NSArray<NSString *> *keys, NSDictionary<NS
              values:(NSArray<NSDictionary *> *)values
           originals:(NSArray *)originals
               etags:(NSArray *)etags
+           prefixes:(NSArray<NSString *> *)prefixes
          completion:(ORMFormSaveCompletion)completion
 {
 	NSMutableArray *requests = [NSMutableArray array];
@@ -470,7 +493,7 @@ typedef void (^ORMFormSaveCompletion)(NSArray<NSString *> *keys, NSDictionary<NS
 	[http setValue:@"application/json" forHTTPHeaderField:@"Content-Type"];
 	[http setValue:@"application/json" forHTTPHeaderField:@"Accept"];
 	[self send:http completion:^(ODataExchange *exchange) {
-		[self anchors:forms values:values saved:exchange completion:completion];
+		[self anchors:forms values:values prefixes:prefixes saved:exchange completion:completion];
 	}];
 }
 
@@ -478,6 +501,7 @@ typedef void (^ORMFormSaveCompletion)(NSArray<NSString *> *keys, NSDictionary<NS
  * refused for. */
 - (void)anchors:(NSArray<ORMForm *> *)forms
          values:(NSArray<NSDictionary *> *)values
+       prefixes:(NSArray<NSString *> *)prefixes
           saved:(ODataExchange *)exchange
      completion:(ORMFormSaveCompletion)completion
 {
@@ -486,7 +510,9 @@ typedef void (^ORMFormSaveCompletion)(NSArray<NSString *> *keys, NSDictionary<NS
 	NSArray *responses = [answer isKindOfClass:[NSDictionary class]] ? [answer objectForKey:@"responses"] : nil;
 	if (exchange.error != nil || status == 0 || (status >= 400 && ![responses isKindOfClass:[NSArray class]])) {
 		if (status >= 400) {
-			completion(nil, [[forms firstObject] elementErrorsOfResponse:exchange.data ?: [NSData data] model:_model], nil);
+			completion(nil, ORMFormErrorsAfter([prefixes firstObject],
+			                                   [[forms firstObject] elementErrorsOfResponse:exchange.data ?: [NSData data] model:_model]),
+			           nil);
 			return;
 		}
 		completion(nil, nil, exchange.error ?: ORMFormServiceError(@"The service did not answer."));
@@ -506,9 +532,7 @@ typedef void (^ORMFormSaveCompletion)(NSArray<NSString *> *keys, NSDictionary<NS
 			NSData *data = body != nil ? [NSJSONSerialization dataWithJSONObject:body options:0 error:NULL] : nil;
 			NSDictionary *said = data != nil ? [form elementErrorsOfResponse:data model:_model]
 			                                 : @{ @"" : @"The service refused it." };
-			for (NSString *key in said) {
-				[errors setObject:[said objectForKey:key] forKey:i == 0 ? key : [NSString stringWithFormat:@"%@/%@", form.name ?: @"", key]];
-			}
+			[errors addEntriesFromDictionary:ORMFormErrorsAfter(i < [prefixes count] ? [prefixes objectAtIndex:i] : @"", said)];
 			[keys addObject:@""];
 			continue;
 		}

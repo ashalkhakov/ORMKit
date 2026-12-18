@@ -538,6 +538,17 @@ ORMFormMessage(NSError *error)
 	return [error localizedDescription] ?: @"";
 }
 
+/* What a session's anchors' refusals are said under (ORMFormPrivate.h). */
++ (NSArray<NSString *> *)errorPrefixesOf:(NSArray<ORMForm *> *)forms after:(NSString *)prefix
+{
+	NSMutableArray *prefixes = [NSMutableArray array];
+	for (NSUInteger i = 0; i < [forms count]; i++) {
+		NSString *name = [[forms objectAtIndex:i] name] ?: @"";
+		[prefixes addObject:i == 0 ? prefix : [NSString stringWithFormat:@"%@%@/", prefix, name]];
+	}
+	return prefixes;
+}
+
 /* What the error says, in the app's words where it is of a rule they say. */
 - (NSString *)messageOf:(NSError *)error
 {

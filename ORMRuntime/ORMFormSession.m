@@ -3,6 +3,7 @@
 #import "ORMForm.h"
 #import "ORMFormStore.h"
 #import "ORMFormService.h"
+#import "ORMFormPrivate.h"
 
 /* Until done says so, the current run loop turning meanwhile: a store's
  * answer has come already; a service's comes on the run loop. */
@@ -339,21 +340,83 @@ ORMFormSessionError(NSString *text)
 		completion(YES, nil);
 		return;
 	}
-	/* Every anchor, one save: the form's own first. */
+	[ORMFormSession saveSessions:@[ self ] completion:completion];
+}
+
+/* Every anchor of the session, the form's own first: its form, its values,
+ * as last read and their version, and what its refusals are said under. */
+- (NSArray<ORMForm *> *)addAnchorsTo:(NSMutableArray *)instances
+                           originals:(NSMutableArray *)originals
+                               etags:(NSMutableArray *)etags
+                            prefixes:(NSMutableArray *)prefixes
+                               after:(NSString *)prefix
+{
 	NSArray<ORMForm *> *forms = [@[ _form ] arrayByAddingObjectsFromArray:_form.parts];
-	NSMutableArray *instances = [NSMutableArray arrayWithObject:[_values copy]];
-	NSMutableArray *originals = [NSMutableArray arrayWithObject:_original ?: [NSNull null]];
-	NSMutableArray *etags = [NSMutableArray arrayWithObject:_etag ?: [NSNull null]];
+	[instances addObject:[_values copy]];
+	[originals addObject:_original ?: [NSNull null]];
+	[etags addObject:_etag ?: [NSNull null]];
 	for (ORMForm *part in _form.parts) {
 		NSString *name = part.name ?: @"";
 		[instances addObject:[[_partValues objectForKey:name] copy] ?: @{}];
 		[originals addObject:[_partOriginals objectForKey:name] ?: [NSNull null]];
 		[etags addObject:[_partEtags objectForKey:name] ?: [NSNull null]];
 	}
-	[_source saveForms:forms instances:instances originals:originals etags:etags
-	        completion:^(NSArray<NSString *> *keys, NSDictionary<NSString *, NSString *> *errors, NSError *error) {
+	[prefixes addObjectsFromArray:[ORMForm errorPrefixesOf:forms after:prefix]];
+	return forms;
+}
+
+/* What its sessions' save refused that is the session's, after its prefix:
+ * by its elements, as its own save says them. */
+- (void)takeErrors:(NSDictionary<NSString *, NSString *> *)errors after:(NSString *)prefix
+{
+	NSMutableDictionary *own = [NSMutableDictionary dictionary];
+	for (NSString *key in errors) {
+		if ([prefix length] == 0 || [key hasPrefix:prefix]) {
+			[own setObject:[errors objectForKey:key] forKey:[key substringFromIndex:[prefix length]]];
+		}
+	}
+	_errors = [own copy];
+}
+
+/* What the session's refusals are said under, of the sessions saved
+ * together: none for one alone, its place among several ("2/"). */
++ (NSString *)errorPrefixOf:(NSUInteger)index among:(NSUInteger)count
+{
+	return count == 1 ? @"" : [NSString stringWithFormat:@"%lu/", (unsigned long)index];
+}
+
++ (void)saveSessions:(NSArray<ORMFormSession *> *)sessions completion:(void (^)(BOOL saved, NSError *error))completion
+{
+	id<ORMFormSource> source = [[sessions firstObject] source];
+	for (ORMFormSession *session in sessions) {
+		if (source == nil || session.source != source || session.submitting != nil) {
+			completion(NO, ORMFormSessionError(@"Sessions are saved together through one source, and none is submitted."));
+			return;
+		}
+	}
+	if ([sessions count] == 0) {
+		completion(YES, nil);
+		return;
+	}
+	NSMutableArray<ORMForm *> *forms = [NSMutableArray array];
+	NSMutableArray *instances = [NSMutableArray array], *originals = [NSMutableArray array], *etags = [NSMutableArray array];
+	NSMutableArray *prefixes = [NSMutableArray array];
+	NSMutableArray<NSArray<ORMForm *> *> *anchors = [NSMutableArray array];
+	for (NSUInteger i = 0; i < [sessions count]; i++) {
+		ORMFormSession *session = [sessions objectAtIndex:i];
+		session->_errors = @{};
+		session->_savedKey = nil;
+		NSArray *own = [session addAnchorsTo:instances originals:originals etags:etags prefixes:prefixes
+		                               after:[self errorPrefixOf:i among:[sessions count]]];
+		[anchors addObject:own];
+		[forms addObjectsFromArray:own];
+	}
+	[source saveForms:forms instances:instances originals:originals etags:etags prefixes:prefixes
+	       completion:^(NSArray<NSString *> *keys, NSDictionary<NSString *, NSString *> *errors, NSError *error) {
 		if ([errors count] > 0) {
-			self->_errors = [errors copy];
+			for (NSUInteger i = 0; i < [sessions count]; i++) {
+				[[sessions objectAtIndex:i] takeErrors:errors after:[self errorPrefixOf:i among:[sessions count]]];
+			}
 			completion(NO, nil);
 			return;
 		}
@@ -361,10 +424,49 @@ ORMFormSessionError(NSString *text)
 			completion(NO, error);
 			return;
 		}
-		[self readBack:forms keys:keys index:0 completion:^{
+		[self readBack:sessions anchors:anchors keys:keys index:0 offset:0 completion:^{
 			completion(YES, nil);
 		}];
 	}];
+}
+
+/* Each session saved, from the one at the index on, read again: its
+ * anchors' keys from the offset in keys. */
++ (void)readBack:(NSArray<ORMFormSession *> *)sessions
+         anchors:(NSArray<NSArray<ORMForm *> *> *)anchors
+            keys:(NSArray<NSString *> *)keys
+           index:(NSUInteger)index
+          offset:(NSUInteger)offset
+      completion:(void (^)(void))completion
+{
+	if (index == [sessions count]) {
+		completion();
+		return;
+	}
+	NSArray<ORMForm *> *forms = [anchors objectAtIndex:index];
+	NSRange own = NSMakeRange(MIN(offset, [keys count]), MIN([forms count], [keys count] - MIN(offset, [keys count])));
+	[[sessions objectAtIndex:index] readBack:forms keys:[keys subarrayWithRange:own] index:0 completion:^{
+		[self readBack:sessions anchors:anchors keys:keys index:index + 1 offset:offset + [forms count] completion:completion];
+	}];
+}
+
++ (BOOL)saveSessions:(NSArray<ORMFormSession *> *)sessions error:(NSError **)error
+{
+	__block BOOL done = NO;
+	__block BOOL saved = NO;
+	__block NSError *failure = nil;
+	[self saveSessions:sessions completion:^(BOOL wasSaved, NSError *saveError) {
+		saved = wasSaved;
+		failure = saveError;
+		done = YES;
+	}];
+	ORMFormWait(^BOOL {
+		return done;
+	});
+	if (!saved && failure != nil && error != NULL) {
+		*error = failure;
+	}
+	return saved;
 }
 
 /* Each anchor saved, from the one at the index on, read again as its source

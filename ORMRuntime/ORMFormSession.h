@@ -100,6 +100,13 @@
  * NO where it is refused (errors) or cannot be sent (error). */
 - (void)saveWithCompletion:(void (^)(BOOL saved, NSError *error))completion;
 - (BOOL)save:(NSError **)error;
+/* Several sessions' values saved as one, through the source they share:
+ * the store saved once, the service sent one change set ($batch); refused,
+ * none is, and each session's errors say what it was refused for, as its
+ * own save would. YES, each one's key its result. A session that submits
+ * (below) is saved on its own. */
++ (void)saveSessions:(NSArray<ORMFormSession *> *)sessions completion:(void (^)(BOOL saved, NSError *error))completion;
++ (BOOL)saveSessions:(NSArray<ORMFormSession *> *)sessions error:(NSError **)error;
 /* What the last save refused, by element, "" for what is of none. */
 @property (nonatomic, readonly, copy) NSDictionary<NSString *, NSString *> *errors;
 /* What the last save saved: the object's key; nil before one is done. */
