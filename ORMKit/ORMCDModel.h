@@ -44,6 +44,10 @@ extern NSString * const ORMCDSourceKey;
  * an aggregate over a to-many ("employees.@count"). nil for one set as any
  * other. */
 @property (nonatomic, copy) NSString *derivation;
+/* Whether its minimum or maximum holds the bound as it is: of a Decimal
+ * or an integer, Xcode's momc keeps only a whole number's digits ("0.001"
+ * becomes 0), so such a bound is checked by the validation instead. */
+- (BOOL)holdsBound:(NSString *)bound;
 @end
 
 @interface ORMCDRelationship : ORMCDProperty

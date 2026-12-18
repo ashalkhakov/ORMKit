@@ -294,6 +294,46 @@
 	XCTAssertEqualObjects([self broken:cy by:validator], @[ @"isFullTime" ]);
 }
 
+/* A Decimal's bound with a fraction is the validation's, not Core Data's:
+ * Xcode's momc keeps only its whole part (issue #47). A whole bound stays
+ * Core Data's. */
+- (void)testAFractionalDecimalBoundIsChecked
+{
+	ORMEditor *editor = [self newEditor];
+	NSString *diagram = [self diagramOf:editor];
+	NSString *line = [editor.objectTypeEditor addEntityTypeNamed:@"OrderLine" referenceMode:@"id" kind:ORMReferenceModePopular
+	                                  onDiagram:diagram at:ORMAutomaticPlacement reason:NULL];
+	NSString *quantity = [editor.objectTypeEditor addValueTypeNamed:@"Quantity" dataType:@"DecimalNumericDataType"
+	                                     onDiagram:diagram at:ORMAutomaticPlacement reason:NULL];
+	NSString *price = [editor.objectTypeEditor addValueTypeNamed:@"Price" dataType:@"DecimalNumericDataType"
+	                                  onDiagram:diagram at:ORMAutomaticPlacement reason:NULL];
+	XCTAssertTrue(([editor.objectTypeEditor setValueConstraint:@"{0.001..}" of:quantity reason:NULL]));
+	XCTAssertTrue(([editor.objectTypeEditor setValueConstraint:@"{1..}" of:price reason:NULL]));
+	for (NSString *value in @[ quantity, price ]) {
+		NSArray *roles = [self rolesOf:[self fact:@[ line, value ] reading:@"{0} asks for {1}" in:editor] in:editor];
+		[editor.constraintEditor setUnique:YES role:[roles firstObject] reason:NULL];
+	}
+
+	ORMCoreDataMapper *mapper = [[ORMCoreDataMapper alloc] initWithModel:editor.model mapping:nil];
+	ORMCDEntity *entity = [[mapper map] entityNamed:@"OrderLine"];
+	XCTAssertNil([[entity attributeNamed:@"quantity"] minValue]);
+	XCTAssertEqualObjects([[entity attributeNamed:@"price"] minValue], @"1");
+	NSArray *unenforced = [[mapper.notes filteredArrayUsingPredicate:
+		[NSPredicate predicateWithFormat:@"kind == %d", ORMMappingUnenforced]] valueForKey:@"elementId"];
+	XCTAssertEqualObjects(unenforced, @[ quantity ]);
+
+	ORMValidationGenerator *generator = [self generatorFor:editor];
+	ORMTables *tables = [self tablesOf:generator];
+	XCTAssertEqualObjects([[tables.rules objectForKey:@"OrderLine"] valueForKeyPath:@"check.kind"], @[ @"within" ]);
+	ORMValidator *validator = [[ORMValidator alloc] initWithTables:tables];
+	NSManagedObject *ordered = [NSEntityDescription insertNewObjectForEntityForName:@"OrderLine"
+	                                                         inManagedObjectContext:[self contextFor:editor]];
+	[ordered setValue:[NSDecimalNumber decimalNumberWithString:@"0.001"] forKey:@"quantity"];
+	XCTAssertTrue([validator validate:ordered error:NULL]);
+	[ordered setValue:[NSDecimalNumber zero] forKey:@"quantity"];
+	XCTAssertEqualObjects([self broken:ordered by:validator], @[ @"quantity" ]);
+}
+
 /* Every example: code for what Core Data cannot enforce, and a note for
  * each constraint it cannot check. */
 - (void)testFixturesGenerate
