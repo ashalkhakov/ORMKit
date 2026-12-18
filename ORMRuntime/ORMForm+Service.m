@@ -79,6 +79,12 @@
 	NSString *problem = nil;
 	NSAttributeDescription *keyAttribute = [[entity attributesByName] objectForKey:self.keyElement ?: @""];
 	id key = ORMFormValue(keyText, keyAttribute, &problem);
+	/* A new object with no key: one made here where the key is a UUID or
+	 * text (the service makes only whole numbers), read back from the
+	 * service's answer. */
+	if (isNew && key == nil && [keyText length] == 0) {
+		key = ORMFormMadeKey(keyAttribute);
+	}
 	if (isNew && key != nil) {
 		[body setObject:[coder JSONForCoreDataValue:key attribute:keyAttribute] forKey:[mapper propertyForAttribute:keyAttribute]];
 	}

@@ -44,16 +44,18 @@
              completion:(void (^)(NSDictionary<NSString *, NSString *> *through))completion;
 
 /* The anchors' values saved as one (docs/FORMS.md: a form made or changed
- * with others, its first the form's own): each one's key, in order. Where
- * the save is refused, what each was refused for, the first form's by its
- * elements and each other's by its name before them
- * ("NewSupplier/contact/contactName"), "" for the form's own; where it
- * could not be sent, why. Each original is the values as last read (NSNull
- * for a new one), each etag their version (NSNull for none), for a source
- * that sends only what changed. */
+ * with others; several sessions saved together): each one's key, in order.
+ * Where the save is refused, what each was refused for, by its elements,
+ * each anchor's with its prefix before them (a session's own: "" for the
+ * form, "NewSupplier/" for a part, "NewSupplier/contact/contactName"), the
+ * prefix alone for what is of no element; where it could not be sent, why.
+ * Each original is the values as last read (NSNull for a new one), each
+ * etag their version (NSNull for none), for a source that sends only what
+ * changed. */
 - (void)saveForms:(NSArray<ORMForm *> *)forms
         instances:(NSArray<NSDictionary<NSString *, id> *> *)instances
         originals:(NSArray *)originals
             etags:(NSArray *)etags
+         prefixes:(NSArray<NSString *> *)prefixes
        completion:(void (^)(NSArray<NSString *> *keys, NSDictionary<NSString *, NSString *> *errors, NSError *error))completion;
 @end

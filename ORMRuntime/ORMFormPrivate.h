@@ -28,6 +28,11 @@ NSDecimalNumber *ORMFormDecimal(NSString *text);
  * is no attribute, or it is of a type kept as text. */
 id ORMFormValue(NSString *text, NSAttributeDescription *attribute, NSString **problem);
 
+/* A new object's key, made where the key is a UUID or text: a new UUID
+ * (its text for text); nil for a key of another type, which is the store's
+ * or the service's to make. */
+id ORMFormMadeKey(NSAttributeDescription *attribute);
+
 @interface ORMForm (ORMFormPrivate)
 /* A repeat's: the element of the form it is in that its rows are linked to
  * (nil: the anchor's key), and the owned object's group they are written
@@ -40,6 +45,12 @@ id ORMFormValue(NSString *text, NSAttributeDescription *attribute, NSString **pr
 - (ORMFormElement *)subtypeElement;
 /* Whether nothing that finds the reference is entered. */
 - (BOOL)noneIdentifying:(NSString *)name in:(NSDictionary<NSString *, id> *)values;
+
+/* What a session's anchors' refusals are said under (ORMFormSource.h):
+ * the first form's by its elements, each other's by its name before them
+ * ("NewSupplier/"); each after the prefix given ("2/" for the third of
+ * several sessions saved together). */
++ (NSArray<NSString *> *)errorPrefixesOf:(NSArray<ORMForm *> *)forms after:(NSString *)prefix;
 
 /* What the error says, in the app's words where it is of a rule they say. */
 - (NSString *)messageOf:(NSError *)error;

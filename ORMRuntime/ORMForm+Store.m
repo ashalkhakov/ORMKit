@@ -580,6 +580,18 @@
                                    errors:(NSDictionary<NSString *, NSString *> **)errors
                                     error:(NSError **)error
 {
+	return [self saveForms:forms instances:instances prefixes:[self errorPrefixesOf:forms after:@""] inContext:context saving:saving
+	                errors:errors error:error];
+}
+
++ (NSArray<NSManagedObject *> *)saveForms:(NSArray<ORMForm *> *)forms
+                                instances:(NSArray<NSDictionary *> *)instances
+                                 prefixes:(NSArray<NSString *> *)prefixes
+                                inContext:(NSManagedObjectContext *)context
+                                   saving:(BOOL (^)(NSManagedObjectContext *context, NSError **error))saving
+                                   errors:(NSDictionary<NSString *, NSString *> **)errors
+                                    error:(NSError **)error
+{
 	NSMutableArray<ORMFormWriting *> *writings = [NSMutableArray array];
 	BOOL wrong = NO;
 	for (NSUInteger i = 0; i < [forms count] && i < [instances count]; i++) {
@@ -614,14 +626,15 @@
 		[w putBackIn:context];
 	}
 	if (errors != NULL) {
-		/* The first form's by its elements; each other's by its name before
-		 * them ("NewSupplier/contact/contactName"). */
+		/* Each form's by its elements, its prefix before them
+		 * ("NewSupplier/contact/contactName"). */
 		NSMutableDictionary *problems = [NSMutableDictionary dictionary];
 		for (NSUInteger i = 0; i < [writings count]; i++) {
 			ORMFormWriting *w = [writings objectAtIndex:i];
-			[w.problems enumerateKeysAndObjectsUsingBlock:^(NSString *key, NSString *text, BOOL *stop) {
-				[problems setObject:text forKey:i == 0 ? key : [NSString stringWithFormat:@"%@/%@", w.form.name ?: @"", key]];
-			}];
+			NSString *prefix = i < [prefixes count] ? [prefixes objectAtIndex:i] : @"";
+			for (NSString *key in w.problems) {
+				[problems setObject:[w.problems objectForKey:key] forKey:[prefix stringByAppendingString:key]];
+			}
 		}
 		*errors = problems;
 	}
@@ -652,9 +665,8 @@
 {
 	switch ([key attributeType]) {
 	case NSStringAttributeType:
-		return [[NSUUID UUID] UUIDString];
 	case NSUUIDAttributeType:
-		return [NSUUID UUID];
+		return ORMFormMadeKey(key);
 	case NSInteger16AttributeType:
 	case NSInteger32AttributeType:
 	case NSInteger64AttributeType: {

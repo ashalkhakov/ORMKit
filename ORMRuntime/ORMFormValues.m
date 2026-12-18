@@ -124,6 +124,22 @@ ORMFormDecimal(NSString *text)
 	return [NSDecimalNumber decimalNumberWithDecimal:decimal];
 }
 
+/* A new object's key, made where the key is a UUID or text: a new UUID
+ * (its text for text); nil for a key of another type, which is the store's
+ * or the service's to make. */
+id
+ORMFormMadeKey(NSAttributeDescription *attribute)
+{
+	switch ([attribute attributeType]) {
+	case NSStringAttributeType:
+		return [[NSUUID UUID] UUIDString];
+	case NSUUIDAttributeType:
+		return [NSUUID UUID];
+	default:
+		return nil;
+	}
+}
+
 /* The instance's text as the attribute's value: nil for "", and why not
  * where it is no value of the attribute's type; the text itself where there
  * is no attribute, or it is of a type kept as text. */

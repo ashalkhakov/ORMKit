@@ -79,9 +79,10 @@
 }
 
 - (void)saveForms:(NSArray<ORMForm *> *)forms instances:(NSArray *)instances originals:(NSArray *)originals etags:(NSArray *)etags
+         prefixes:(NSArray<NSString *> *)prefixes
        completion:(void (^)(NSArray<NSString *> *, NSDictionary *, NSError *))completion
 {
-	[self.source saveForms:forms instances:instances originals:originals etags:etags
+	[self.source saveForms:forms instances:instances originals:originals etags:etags prefixes:prefixes
 	            completion:^(NSArray *keys, NSDictionary *errors, NSError *error) {
 		[self later:^{
 			completion(keys, errors, error);
@@ -1732,6 +1733,10 @@ static NSString *const ORMOrders = @"PurchaseOrder is an entity type.\n"
 	XCTAssertNotNil(post, @"%@", error);
 	XCTAssertEqualObjects(post.method, @"POST");
 	XCTAssertEqualObjects(post.path, @"FillUps");
+	/* A new fill-up's key, made here: the service makes only whole numbers. */
+	XCTAssertNotNil([[NSUUID alloc] initWithUUIDString:[[post.body objectForKey:@"Id"] description]], @"%@", post.body);
+	XCTAssertFalse([[[form saveRequestFor:instance original:nil etag:nil model:model error:&error].body objectForKey:@"Id"]
+	                   isEqual:[post.body objectForKey:@"Id"]], @"a new one each time");
 	XCTAssertEqualObjects([post.body objectForKey:@"Timestamp"], @"2026-11-10T08:30:00Z");
 	XCTAssertEqualObjects([[post.body objectForKey:@"MileageQuantity"] description], @"12345.5");
 	XCTAssertEqualObjects([post.body objectForKey:@"FilledTheTank"], @YES);
@@ -3353,6 +3358,77 @@ static NSString *const ORMInspections = @"Inspection is an entity type.\n"
 	XCTAssertTrue([served save:&error], @"%@ %@", served.errors, error);
 	XCTAssertEqual(count(@"Customer"), 2u);
 	XCTAssertEqual(count(@"Supplier"), 2u);
+}
+
+/* How many objects of the entity the store has, read afresh. */
+- (NSUInteger)countOf:(NSString *)entity in:(NSManagedObjectContext *)context
+{
+	NSManagedObjectContext *fresh = [[NSManagedObjectContext alloc] initWithConcurrencyType:NSMainQueueConcurrencyType];
+	[fresh setPersistentStoreCoordinator:[context persistentStoreCoordinator]];
+	return [[fresh executeFetchRequest:[NSFetchRequest fetchRequestWithEntityName:entity] error:NULL] count];
+}
+
+/* A session of the form over the source, opened, its contact named. */
+- (ORMFormSession *)session:(ORMForm *)form source:(id<ORMFormSource>)source named:(NSString *)name
+{
+	ORMFormSession *session = [[ORMFormSession alloc] initWithForm:form given:@{ @"catalog" : @"GAR" }];
+	[session useSource:source];
+	NSError *error = nil;
+	XCTAssertTrue([session open:&error], @"%@", error);
+	[session setValue:name forElement:@"contact/contactName"];
+	return session;
+}
+
+/* Several sessions saved as one (a catalog's services, each its own
+ * form): one refused, none is saved, each told what is its own; then all
+ * are. Over the store, then through the service, one change set. */
+- (void)testSeveralSessionsAreSavedAsOne
+{
+	ORMEditor *editor = [self onboarding];
+	ORMForm *supplier = [ORMForm formWithPropertyList:[[self form:@"NewSupplier" of:editor] tablePropertyList] error:NULL];
+	ORMForm *onboard = [ORMForm formWithPropertyList:[[self form:@"Onboard" of:editor] tablePropertyList] error:NULL];
+	NSManagedObjectContext *context = [self contextOf:editor];
+	[self insert:@"Catalog" values:@{ @"code" : @"GAR" } in:context];
+	NSError *error = nil;
+	XCTAssertTrue([context save:&error], @"%@", error);
+
+	ORMFormStore *store = [[ORMFormStore alloc] initWithContext:context saving:nil];
+	ORMFormSession *acme = [self session:supplier source:store named:@"Acme Parts"];
+	ORMFormSession *nameless = [self session:supplier source:store named:@""];
+	ORMFormSession *ann = [self session:onboard source:store named:@"Ann's Garage"];
+	[ann setValue:@"Bolt Ltd" forElement:@"contact/contactName" ofForm:@"NewSupplier"];
+	XCTAssertFalse(([ORMFormSession saveSessions:@[ acme, nameless, ann ] error:&error]));
+	XCTAssertEqual([acme.errors count], 0u, @"%@", acme.errors);
+	XCTAssertEqualObjects([nameless.errors allKeys], @[ @"contact/contactName" ], @"its own, as its own save says it");
+	XCTAssertEqual([ann.errors count], 0u, @"%@", ann.errors);
+	XCTAssertEqual([self countOf:@"Supplier" in:context], 0u, @"none saved");
+	XCTAssertEqual([self countOf:@"Customer" in:context], 0u);
+
+	[nameless setValue:@"Cog Co" forElement:@"contact/contactName"];
+	XCTAssertTrue(([ORMFormSession saveSessions:@[ acme, nameless, ann ] error:&error]), @"%@ %@", nameless.errors, error);
+	XCTAssertEqual([self countOf:@"Supplier" in:context], 3u);
+	XCTAssertEqual([self countOf:@"Customer" in:context], 1u);
+	XCTAssertTrue([acme.savedKey length] > 0 && [nameless.savedKey length] > 0 && ![acme.savedKey isEqualToString:nameless.savedKey]);
+	XCTAssertEqualObjects([nameless valueForElement:@"contact/contactName"], @"Cog Co", @"read again");
+	XCTAssertNotNil([ann savedKeyOfForm:@"NewSupplier"]);
+
+	/* Sessions of two sources are not saved together. */
+	ORMFormSession *elsewhere = [self session:supplier source:[[ORMFormStore alloc] initWithContext:context saving:nil] named:@"Dyn"];
+	XCTAssertFalse(([ORMFormSession saveSessions:@[ acme, elsewhere ] error:&error]));
+	XCTAssertNotNil(error);
+
+	/* Through the service: one change set (FormService.scenarios, in
+	 * ORMKit-Cappuccino, has it refused as a whole). */
+	NSURL *root = [NSURL URLWithString:@"http://example.test/odata/"];
+	ODataService *odata = [[ODataService alloc] initWithPersistentStoreCoordinator:[context persistentStoreCoordinator] serviceRoot:root];
+	ORMFormService *service = [[ORMFormService alloc] initWithServiceRoot:root model:[[context persistentStoreCoordinator] managedObjectModel]
+	                                                           transport:odata];
+	ORMFormSession *dyn = [self session:supplier source:service named:@"Dyn Ltd"];
+	ORMFormSession *gear = [self session:supplier source:service named:@"Gear Ltd"];
+	XCTAssertTrue(([ORMFormSession saveSessions:@[ dyn, gear ] error:&error]), @"%@ %@ %@", dyn.errors, gear.errors, error);
+	XCTAssertEqual([self countOf:@"Supplier" in:context], 5u);
+	XCTAssertTrue([dyn.savedKey length] > 0 && ![dyn.savedKey isEqualToString:gear.savedKey], @"%@ %@", dyn.savedKey, gear.savedKey);
+	XCTAssertEqualObjects([gear valueForElement:@"contact/contactName"], @"Gear Ltd", @"read again");
 }
 
 #pragma mark A customized copy

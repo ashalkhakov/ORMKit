@@ -61,15 +61,17 @@
         instances:(NSArray<NSDictionary<NSString *, id> *> *)instances
         originals:(NSArray *)originals
             etags:(NSArray *)etags
+         prefixes:(NSArray<NSString *> *)prefixes
        completion:(void (^)(NSArray<NSString *> *, NSDictionary<NSString *, NSString *> *, NSError *))completion
 {
 	(void)originals;
 	(void)etags;
 	NSDictionary *errors = nil;
 	NSError *failure = nil;
-	NSArray *saved = [ORMForm saveForms:forms instances:instances inContext:_context saving:_saving errors:&errors error:&failure];
+	NSArray *saved = [ORMForm saveForms:forms instances:instances prefixes:prefixes inContext:_context saving:_saving
+	                             errors:&errors error:&failure];
 	if (saved == nil) {
-		completion(nil, [errors count] > 0 ? errors : @{ @"" : failure.localizedDescription ?: @"Not saved." }, nil);
+		completion(nil, [errors count] > 0 ? errors : @{ [prefixes firstObject] ?: @"" : failure.localizedDescription ?: @"Not saved." }, nil);
 		return;
 	}
 	NSMutableArray *keys = [NSMutableArray array];

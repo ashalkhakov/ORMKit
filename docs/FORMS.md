@@ -124,6 +124,14 @@ element of the instance each, named as its form, read each by its key
 change set (`$batch`); refused, none is, each other one's refusals said
 under its name (`NewSupplier/contact/contactName`).
 
+**Several sessions saved as one.** An app that edits several objects of
+one form at once (a catalog's services, each in its own session) saves
+them together: `+[ORMFormSession saveSessions:completion:]`, the sessions
+sharing one source. Their anchors are saved as one form's are, the store
+once, the service one change set; refused, none is, and each session's
+`errors` say what is its own, as its own save would. A session that
+submits to a process (`submitting`) is saved on its own.
+
 A form is verbalized as a query is. In the `.orm` it is a query with
 `Kind="Form"`, a node's part `Part="Entered"` or `"Shown"`, a given one
 `Given="true"`, a unary's part on its step. **Save a Copy for NORMA**
@@ -402,7 +410,9 @@ where they run:
 
 - **The service.** Reads are OData requests (`$select`, `$expand`), a
   repeat's rows one of their own; a new object is a `POST` (with its owned
-  objects and its rows, a deep insert), an existing one a `PATCH` of what
+  objects and its rows, a deep insert; its key made where none is given
+  and the key is a UUID or text: the service makes only whole numbers),
+  an existing one a `PATCH` of what
   changed with `If-Match`, its rows a delta (`PurchaseLines@delta`: those
   added or changed, those taken away `@removed` as deleted); references
   as `@odata.bind`. Tried against ODataKit's `ODataService` over a store.

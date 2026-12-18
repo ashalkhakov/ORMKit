@@ -175,7 +175,9 @@ finds tables):
   `NSValidationKeyErrorKey`, and the object is put back as it was.
 - **The service:** the read and the choices as `ORMQueryOData` requests,
   a repeat's rows one each; the save as an `ORMFormRequest`: a POST (a deep
-  insert, owned objects and rows within), or a PATCH of what changed with
+  insert, owned objects and rows within; a new object with no key given
+  one where the key is a UUID or text, as the store does, the service's
+  answer read back), or a PATCH of what changed with
   the ETag, rows as a delta; a reference bound (`Vehicle@odata.bind`),
   every name the service's. A form with an `action` is submitted to it
   (`-actionRequestFor:model:error:`) instead. An error body's details

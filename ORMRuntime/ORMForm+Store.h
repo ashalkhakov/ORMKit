@@ -62,4 +62,13 @@
                                    saving:(BOOL (^)(NSManagedObjectContext *context, NSError **error))saving
                                    errors:(NSDictionary<NSString *, NSString *> **)errors
                                     error:(NSError **)error;
+/* The same, each form's errors with its prefix before them
+ * (ORMFormSource.h). */
++ (NSArray<NSManagedObject *> *)saveForms:(NSArray<ORMForm *> *)forms
+                                instances:(NSArray<NSDictionary<NSString *, id> *> *)instances
+                                 prefixes:(NSArray<NSString *> *)prefixes
+                                inContext:(NSManagedObjectContext *)context
+                                   saving:(BOOL (^)(NSManagedObjectContext *context, NSError **error))saving
+                                   errors:(NSDictionary<NSString *, NSString *> **)errors
+                                    error:(NSError **)error;
 @end
