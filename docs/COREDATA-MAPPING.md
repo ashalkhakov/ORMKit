@@ -33,7 +33,7 @@ mapping's treatment of identity and of many-to-many fact types.
 | External uniqueness, composite identifiers | a uniqueness constraint over the attributes involved |
 | Simple mandatory | `optional="NO"` |
 | Frequency on a single role | `minCount` / `maxCount` |
-| Value constraint (numbers, dates) | `minValueString` / `maxValueString` |
+| Value constraint (numbers, dates) | `minValueString` / `maxValueString`; a bound with a fraction on a Decimal or an integer is left to the validation (Xcode's momc keeps only its whole part) |
 | Value constraint (a list of text values) | `regularExpressionString` (`^(?:M|F)$`) |
 | A subtype derived by a rule, not stored | no entity of its own: its fact types are its supertype's entity's, optional there ([DERIVATION.md](DERIVATION.md#subtypes)) |
 | A value type's pattern (ORMKit's own, `-[ORMObjectType valuePattern]`) | `regularExpressionString` (`^(?:[A-Z]{3})$`); beside a list of values, as a lookahead (`^(?=(?:[A-Z]{3})$)(?:EUR|USD)$`). ODataKit serves it as `Validation.Pattern` |
@@ -266,7 +266,7 @@ beside it. It is regenerated with the model, so it is never edited:
 | subset; equality | the first is set only where the second is (both or neither); over pairs of roles, the related objects are a subset (equal) |
 | ring | each of its properties (irreflexive, asymmetric, acyclic, intransitive, ...) over the entity's relationship to itself |
 | value comparison | the two attributes compared, when both are set |
-| value constraint with several ranges or open bounds, on a number | the value is within one of the ranges |
+| value constraint with several ranges, open bounds, or a bound with a fraction on a Decimal, on a number | the value is within one of the ranges |
 | an absorbed value that may be left out (a Distance: its quantity and its unit, properties of what has it) | all its properties are set, or none is: a quantity is not saved without its unit (`MileageIsWhole`) |
 
 A violation is an `NSError` like Core Data's own: `NSCocoaErrorDomain`,

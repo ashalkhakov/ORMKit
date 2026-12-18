@@ -501,7 +501,8 @@ ORMNoteOf(NSString *note)
 }
 
 /* A numeric attribute's value constraint that Core Data's one inclusive
- * minimum and maximum cannot hold. */
+ * minimum and maximum cannot hold: several ranges, an open bound, or a
+ * bound with a fraction on a Decimal. */
 - (void)valuesOf:(ORMCDAttribute *)attribute on:(ORMCDEntity *)entity
 {
 	NSArray *numeric = @[ @"Integer 16", @"Integer 32", @"Integer 64", @"Decimal", @"Double", @"Float" ];
@@ -513,11 +514,12 @@ ORMNoteOf(NSString *note)
 		return;
 	}
 	ORMValueConstraint *values = role.valueConstraint ?: role.player.valueConstraint;
-	BOOL open = NO;
+	BOOL held = YES;
 	for (ORMValueRange *range in values.ranges) {
-		open = open || range.minInclusion == ORMRangeOpen || range.maxInclusion == ORMRangeOpen;
+		held = held && range.minInclusion != ORMRangeOpen && range.maxInclusion != ORMRangeOpen
+			&& [attribute holdsBound:range.minValue] && [attribute holdsBound:range.maxValue];
 	}
-	if ([values.ranges count] < 2 && !open) {
+	if ([values.ranges count] < 2 && held) {
 		return;
 	}
 	NSMutableArray *ranges = [NSMutableArray array];

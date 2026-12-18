@@ -1038,6 +1038,15 @@ ORMRegexEscape(NSString *value)
 	}
 	if (!text && [constraint.ranges count] == 1) {
 		ORMValueRange *range = [constraint.ranges firstObject];
+		if (![attribute holdsBound:range.minValue] || ![attribute holdsBound:range.maxValue]) {
+			/* The validation checks it: Core Data's would lose the fraction. */
+			[self note:ORMMappingUnenforced
+			      text:[NSString stringWithFormat:@"The values of %@ are limited to %@: Core Data keeps only the whole "
+			                                      @"part of a %@'s minimum and maximum.",
+			                                      attribute.name, [constraint displayText], attribute.attributeType]
+			   element:elementId];
+			return;
+		}
 		if (![attribute.attributeType isEqualToString:@"Boolean"]) {
 			attribute.minValue = [range.minValue length] > 0 ? range.minValue : attribute.minValue;
 			attribute.maxValue = [range.maxValue length] > 0 ? range.maxValue : attribute.maxValue;

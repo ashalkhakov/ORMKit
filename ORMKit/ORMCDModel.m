@@ -105,6 +105,17 @@ ORMCDUserInfo(NSXMLElement *element)
 	return [NSString stringWithFormat:@"%@: %@%@", self.name, self.attributeType, self.optional ? @"?" : @""];
 }
 
+- (BOOL)holdsBound:(NSString *)bound
+{
+	if ([bound length] == 0 || !([self.attributeType isEqualToString:@"Decimal"] || [self.attributeType hasPrefix:@"Integer"])) {
+		return YES;
+	}
+	NSUInteger start = [bound hasPrefix:@"-"] || [bound hasPrefix:@"+"] ? 1 : 0;
+	NSString *digits = [bound substringFromIndex:start];
+	return [digits length] > 0
+		&& [digits rangeOfCharacterFromSet:[[NSCharacterSet decimalDigitCharacterSet] invertedSet]].location == NSNotFound;
+}
+
 @end
 
 @implementation ORMCDRelationship
