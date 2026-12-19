@@ -1441,6 +1441,10 @@
 			isa = PBXBuildFile;
 			fileRef = 4ECFA44188876ABF8AD66F95 /* LanguageInfo.plist */;
 		};
+		06CC07B3811BC869BFDEC046 /* LanguageInfo.plist */ = {
+			isa = PBXBuildFile;
+			fileRef = 4ECFA44188876ABF8AD66F95 /* LanguageInfo.plist */;
+		};
 		FF5F3907A01D1896B4B241FE /* ORMDerivationPathTests.m */ = {
 			isa = PBXBuildFile;
 			fileRef = BC4FC4457D03EB06CA2CC9EB /* ORMDerivationPathTests.m */;
@@ -4152,6 +4156,7 @@
 			files = (
 				12D6693686895E94B4B7F9B2 /* ORM2Editor.xib */,
 				B7B2D4CD93CF11CFCFCB743A /* ORM2FlowEditor.xib */,
+				06CC07B3811BC869BFDEC046 /* LanguageInfo.plist */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

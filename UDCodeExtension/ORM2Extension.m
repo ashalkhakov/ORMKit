@@ -6,12 +6,30 @@
 #import "ORM2EditorViewController.h"
 #import "ORM2FlowEditorViewController.h"
 #import "ORMModelViewController.h"
+#import "ORMEditor.h"
+#import <UDCodeKit/UDCommands.h>
+#import <UDCodeKit/UDWorkbench.h>
+
+NSString *const ORM2NewModelCommand = @"orm.newModel";
 
 @implementation ORM2Extension
+
++ (NSString *)blankModelText
+{
+	ORMEditor *editor = [[ORMEditor alloc] initWithDocument:[ORMEditor newDocumentNamed:@"Untitled"] undoManager:nil];
+	return [[NSString alloc] initWithData:[editor dataForSaving] encoding:NSUTF8StringEncoding];
+}
 
 - (void)extensionDidLoad:(NSBundle *)bundle
 {
 	(void)bundle;
+	/* ORM2 Model: a new model, untitled, in the window's editor. */
+	[[UDCommandRegistry sharedRegistry] registerCommand:ORM2NewModelCommand
+	                                            handler:^id(id<UDWorkbench> workbench, NSArray *arguments) {
+		(void)arguments;
+		[workbench openUntitledDocumentWithText:[ORM2Extension blankModelText] languageMode:@"orm"];
+		return nil;
+	}];
 }
 
 - (void)extensionWillUnload:(NSBundle *)bundle

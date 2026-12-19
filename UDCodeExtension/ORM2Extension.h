@@ -10,4 +10,12 @@
  * mode's), written when it is asked for. The editor's menus (Model,
  * Diagram, Core Data, Query) are in UDCode's Editor menu. */
 @interface ORM2Extension : NSObject <UDExtension>
+
+/* A new model's text, as NORMA starts one (one diagram): what File › New ›
+ * File from Template…'s ORM2 Model (ORM2NewModelCommand) opens untitled. */
++ (NSString *)blankModelText;
+
 @end
+
+/* "orm.newModel" (LanguageInfo.plist's contributes). */
+extern NSString *const ORM2NewModelCommand;

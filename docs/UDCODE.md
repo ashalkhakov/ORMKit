@@ -27,6 +27,13 @@ another version or another platform.
 
 ## Using it
 
+**File › New › File from Template…** (⌘N) lists **ORM2 Model**, in its ORM2
+section: a new model as NORMA starts one, with one diagram, opened untitled
+in the editor; Save names it. The extension adds it as a VS Code extension
+adds to New File…: its LanguageInfo.plist's `contributes` puts the command
+`orm.newModel` in the `file/newFile` menu, and the extension registers the
+command's handler as it loads.
+
 Opening a `.orm` file from the project navigator shows the model in a tab
 of its own, and the editor's parts spread over UDCode's window the way an
 Xcode editor's do:

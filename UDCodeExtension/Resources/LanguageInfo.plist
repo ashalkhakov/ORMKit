@@ -33,5 +33,33 @@
 			<string>xml</string>
 		</dict>
 	</array>
+	<!-- File › New › File from Template…'s ORM2 Model (VS Code's contributes:
+	     the file/newFile menu's entry, its command ORM2Extension's). -->
+	<key>contributes</key>
+	<dict>
+		<key>commands</key>
+		<array>
+			<dict>
+				<key>command</key>
+				<string>orm.newModel</string>
+				<key>title</key>
+				<string>New ORM2 Model</string>
+				<key>shortTitle</key>
+				<string>ORM2 Model</string>
+			</dict>
+		</array>
+		<key>menus</key>
+		<dict>
+			<key>file/newFile</key>
+			<array>
+				<dict>
+					<key>command</key>
+					<string>orm.newModel</string>
+					<key>group</key>
+					<string>ORM2</string>
+				</dict>
+			</array>
+		</dict>
+	</dict>
 </dict>
 </plist>
