@@ -5,6 +5,7 @@
  * text that is no model says why. */
 #import <XCTest/XCTest.h>
 #import <UDCodeKit/UDCodeDocument.h>
+#import <UDCodeKit/UDCommands.h>
 #import <UDPieceTable/UDTextModel.h>
 #import "ORM2Document.h"
 #import "ORM2EditorViewController.h"
@@ -32,6 +33,23 @@
 	UDCodeDocument *document = [[UDCodeDocument alloc] initWithCustomDocument:model URL:url fileSystemProvider:nil languageMode:nil];
 	self.shown = [[ORM2EditorViewController alloc] initWithDocument:document workbench:nil];
 	[self.shown view];
+}
+
+@end
+
+/* A window that notes the untitled documents it is asked to open. */
+@interface ORM2UntitledWorkbench : NSObject
+@property (nonatomic, strong) NSMutableArray<NSArray<NSString *> *> *untitled;
+@end
+
+@implementation ORM2UntitledWorkbench
+
+- (void)openUntitledDocumentWithText:(NSString *)text languageMode:(NSString *)identifier
+{
+	if (!_untitled) {
+		_untitled = [NSMutableArray array];
+	}
+	[_untitled addObject:@[ text, identifier ]];
 }
 
 @end
@@ -394,6 +412,31 @@ ORM2Applied(NSString *old, NSArray<ORM2TextChange *> *changes)
 	NSArray *titles = [[[[ORM2Extension alloc] init] editorMenuItemsForWorkbench:nil] valueForKey:@"title"];
 	NSArray *expected = @[ @"Model", @"Diagram", @"Core Data", @"Query" ];
 	XCTAssertEqualObjects(titles, expected);
+}
+
+/* File › New › File from Template…'s ORM2 Model: its command in the
+ * file/newFile menu (LanguageInfo.plist), registered as the extension loads;
+ * run, a new model, untitled, in the window. */
+- (void)testNewModelIsInFileNewsMenu
+{
+	NSString *path = [[NSBundle bundleForClass:[ORM2Extension class]] pathForResource:@"LanguageInfo" ofType:@"plist"];
+	NSDictionary *contributes = [NSDictionary dictionaryWithContentsOfFile:path][@"contributes"];
+	XCTAssertNotNil(contributes, @"%@", path);
+	UDCommandRegistry *commands = [[UDCommandRegistry alloc] init];
+	[commands addContributions:contributes source:@"ORM2"];
+	NSArray<UDMenuEntry *> *entries = [commands entriesOfMenu:UDMenuNewFile];
+	XCTAssertEqualObjects([entries valueForKey:@"command"], @[ ORM2NewModelCommand ]);
+	XCTAssertEqualObjects([entries valueForKey:@"title"], @[ @"ORM2 Model" ]);
+	XCTAssertEqualObjects([entries valueForKey:@"group"], @[ @"ORM2" ]);
+
+	[[[ORM2Extension alloc] init] extensionDidLoad:[NSBundle bundleForClass:[ORM2Extension class]]];
+	ORM2UntitledWorkbench *workbench = [[ORM2UntitledWorkbench alloc] init];
+	[[UDCommandRegistry sharedRegistry] executeCommand:ORM2NewModelCommand workbench:(id<UDWorkbench>)workbench arguments:@[]];
+	XCTAssertEqual(workbench.untitled.count, 1u);
+	XCTAssertEqualObjects(workbench.untitled.firstObject.lastObject, @"orm");
+	NSString *problem = nil;
+	NSData *data = [workbench.untitled.firstObject.firstObject dataUsingEncoding:NSUTF8StringEncoding];
+	XCTAssertNotNil([ORM2Document editorOfData:data undoManager:nil problem:&problem], @"%@", problem);
 }
 
 @end
