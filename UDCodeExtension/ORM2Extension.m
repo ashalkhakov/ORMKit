@@ -70,7 +70,7 @@ NSString *const ORM2NewFlowCommand = @"orm.newFlow";
 			ORMFlow *flow = [ORMFlow flowNamed:name ofModelAtURL:chosen];
 			NSURL *file = [flow URLBesideModelAtURL:chosen];
 			NSError *error = nil;
-			if ([[flow XMLData] writeToURL:file options:NSDataWritingWithoutOverwriting error:&error]) {
+			if ([[flow XMLData] writeToURL:file options:NSDataWritingAtomic error:&error]) {
 				[weakWorkbench showURL:file];
 			} else if ([weakWorkbench window] != nil) {
 				[[NSAlert alertWithError:error] beginSheetModalForWindow:[weakWorkbench window] completionHandler:nil];

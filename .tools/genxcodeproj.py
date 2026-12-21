@@ -65,6 +65,7 @@ ORM2_SOURCES = [f for f in make_list("UDCodeExtension/GNUmakefile", "ORM2_OBJC_F
 ORM2_RESOURCES = [f for f in make_list("UDCodeExtension/GNUmakefile", "ORM2_RESOURCE_FILES") if "$" not in f and "," not in f]
 ORM2_HEADERS = headers_in("UDCodeExtension")
 ORM2_TESTS = [t for t in make_list("UDCodeExtension/Tests/GNUmakefile", "ORM2Tests_OBJC_FILES") if not t.startswith("../")]
+ORM2_TEST_RESOURCES = [r[len("../"):] for r in make_list("UDCodeExtension/Tests/GNUmakefile", "ORM2Tests_RESOURCE_FILES")]
 APP_SOURCES = [mac_half(s) for s in make_list("ORMDesigner/GNUmakefile", "ORMDesigner_OBJC_FILES")]
 APP_RESOURCES = make_list("ORMDesigner/GNUmakefile", "ORMDesigner_RESOURCE_FILES")
 APP_HEADERS = [h for h in headers_in("ORMDesigner") if h != "ORMDesignerCompat.h"]
@@ -285,7 +286,7 @@ orm2_tests_sources = phase("PBXSourcesBuildPhase", "ORM2Tests", "Sources",
                            [buildfile("ORM2Tests", orm2_test_refs[s]) for s in ORM2_TESTS]
                            + [buildfile("ORM2Tests.ext", orm2_refs[s]) for s in ORM2_SOURCES])
 orm2_tests_resources = phase("PBXResourcesBuildPhase", "ORM2Tests", "Resources",
-                             [buildfile("ORM2Tests.ext", orm2_refs[r]) for r in ORM2_RESOURCES if r.endswith(".xib")])
+                             [buildfile("ORM2Tests.ext", orm2_refs[r]) for r in ORM2_TEST_RESOURCES])
 orm2_tests_frameworks = phase("PBXFrameworksBuildPhase", "ORM2Tests", "Frameworks",
                               [buildfile("ORM2Tests", f) for f in (p_designerkit, p_kit, p_runtime, sdk["AppKit"], diagramkit,
                                                                    diagramkitui, udcodekit, udpiecetable, lspkit, sdk["XCTest"])])
