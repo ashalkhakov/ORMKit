@@ -16,7 +16,7 @@ libraries they use; this has who does what.
 | **Structurer** keeps objects and the links between them | `ORMModel` (every element by id, read from the XML), `ORMModelJournal` (the elements a change touched, as they were), `ORMXMLPlaces` (where the writer took nodes out of the document), `ORMSamplePopulation` |
 | **Service provider** does one kind of work on request | `ORMVerbalizer`, `ORMQueryPlanner`, `ORMValidationGenerator`, `ORMJoinedFacade`, `ORMCoreDataMapper`, `ORMODataAnnotator`, `ORMFormDocument`, `ORMFormCustomization`, `ORMPopulationChecker`, `ORMPopulationGenerator`, `ORMPopulationStore`, `ORMRuleChecker`, `ORMDeriver`, `ORMIssueFinder`, `ORMEntityMerger`, the readers of text (`ORMValueConstraintParser`, `ORMReadingText`, `ORMFactSentence`, `ORMConstraintSentence`, `ORMOutlineReader`, `ORMSchemaText`); in ORMRuntime, `ORMQueryInterpreter`, `ORMValidator`, `ORMQueryPlanChecker`, the cursors |
 | **Coordinator** runs a process by asking others, deciding little | `ORMEditor` (the editing session) and its parts (`ORMObjectTypeEditor`, `ORMFactTypeEditor`, `ORMConstraintEditor`, `ORMDiagramEditor`, `ORMElementEditor`, `ORMPopulationEditor`), the feature editors (`ORMQueryEditor`, `ORMMappingEditor`, `ORMFlowEditor`, `ORMSentenceEditor`, `ORMCoreDataImporter`), `ORMCoreDataSync`, `ORMFlowWalk`; in ORMRuntime, `ORMSaveHook`, `ORMFormSession`, `ORMFlowSession` |
-| **Controller** decides how a window answers the user | ORMDesignerKit's documents and window controllers: `ORMDocument`, `ORMWindowController`, `ORMModelViewController`, `ORMQueryController`, `ORMCoreDataController`, `ORMFlowDocument`, `ORMFlowWindowController`, `ORMFlowPlayController`; UDCode's ORM2 extension's: `ORM2Document` (an .orm file as UDCode's custom document), `ORM2EditorViewController`, `ORM2FlowEditorViewController` |
+| **Controller** decides how a window answers the user | ORMDesignerKit's documents and window controllers: `ORMDocument`, `ORMWindowController`, `ORMModelViewController`, `ORMQueryController`, `ORMCoreDataController`, `ORMFlowDocument`, `ORMFlowWindowController`, `ORMFlowPlayController`; UDCode's ORM2 extension's: `ORM2Document` (an .orm file as UDCode's custom document), `ORM2EditorViewController`, `ORM2FlowEditorViewController`, `ORM2NewFlowSheet` (File from Template…'s ORM2 Flow options) |
 | **Interfacer** turns objects into what a person or another system sees, and back | `ORMNormaWriter` and `ORMXML` (NORMA's file), `ORMCDModel`'s contents (Xcode's), `ORMDiagramPainter` (ORM2's notation, onto DiagramKit's surfaces), `ORMQueryOData` (the OData service), ORMRuntime's form sources (`ORMFormStore`, a Core Data context; `ORMFormService`, the OData service), ormtool; ORMDesignerKit's views and panes: `ORMCanvasView`, `ORMFlowCanvasView`, `ORMInspectorView`, `ORMModelBrowser`, `ORMInsertPalette`, `ORMSearchNavigator`, `ORMIssuesView`, `ORMPopulationView` |
 
 ## Where a responsibility goes
@@ -133,6 +133,7 @@ libraries they use; this has who does what.
 - **Knows:** its file, its editor and undo manager, the editor and version
   it had when read or saved.
 - **Decides:** whether it is edited (another editor, or another version).
+- **Finds (its class):** the models in a folder, for a new flow's options.
 - **Does:** reads the file into an editor once; writes it at saving and
   gives its text when asked; makes text typed its model, replacing the
   editor as an undoable step, or refuses it with the reason; reads the
@@ -267,7 +268,10 @@ libraries they use; this has who does what.
   against it.
 
 ### Flows (`ORMFlow`, `ORMFlowEditor`, `ORMFlowWalk`; `ORMFlowSession`)
-- **Knows (the flow):** its screens, entries and transitions.
+- **Knows (the flow):** its screens, entries and transitions; its model's
+  file, relative to its own, and so where its file goes beside a model.
+- **Makes:** a new flow of a model (`+flowNamed:ofModelAtURL:`), as File ›
+  New Flow and UDCode's ORM2 Flow template start one.
 - **Does:** the session goes through a flow from an entry, saying the
   screen to show and what it is given; the walk plays it over the sample
   population.

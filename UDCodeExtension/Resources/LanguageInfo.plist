@@ -33,8 +33,9 @@
 			<string>xml</string>
 		</dict>
 	</array>
-	<!-- File › New › File from Template…'s ORM2 Model (VS Code's contributes:
-	     the file/newFile menu's entry, its command ORM2Extension's). -->
+	<!-- File › New › File from Template…'s ORM2 Model and ORM2 Flow (VS Code's
+	     contributes: the file/newFile menu's entries, their commands
+	     ORM2Extension's). -->
 	<key>contributes</key>
 	<dict>
 		<key>commands</key>
@@ -47,6 +48,14 @@
 				<key>shortTitle</key>
 				<string>ORM2 Model</string>
 			</dict>
+			<dict>
+				<key>command</key>
+				<string>orm.newFlow</string>
+				<key>title</key>
+				<string>New ORM2 Flow</string>
+				<key>shortTitle</key>
+				<string>ORM2 Flow</string>
+			</dict>
 		</array>
 		<key>menus</key>
 		<dict>
@@ -55,6 +64,12 @@
 				<dict>
 					<key>command</key>
 					<string>orm.newModel</string>
+					<key>group</key>
+					<string>ORM2</string>
+				</dict>
+				<dict>
+					<key>command</key>
+					<string>orm.newFlow</string>
 					<key>group</key>
 					<string>ORM2</string>
 				</dict>

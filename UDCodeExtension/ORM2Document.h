@@ -12,6 +12,10 @@
  * model, as one step. */
 @interface ORM2Document : NSObject <UDCustomDocument>
 
+/* The .orm files in the folder and its folders (hidden ones and packages
+ * not looked in), by their path. */
++ (NSArray<NSURL *> *)modelURLsInFolder:(NSURL *)folderURL;
+
 /* The editor of a model's bytes, on the undo manager; a model NORMA saved
  * without a diagram given one to draw on, as no step. nil, and why, when
  * they are no model. */

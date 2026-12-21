@@ -82,10 +82,15 @@ extern NSString * const ORMFlowKindClose;
 @end
 
 @interface ORMFlow : NSObject
+/* A new flow, named as given, of the model at the URL: no screens yet, its
+ * file to be beside the model's (-URLBesideModelAtURL:). */
++ (instancetype)flowNamed:(NSString *)name ofModelAtURL:(NSURL *)modelURL;
 + (instancetype)flowWithData:(NSData *)data error:(NSError **)error;
 + (instancetype)flowWithContentsOfURL:(NSURL *)url error:(NSError **)error;
 /* The file's XML, as it is read back. */
 - (NSData *)XMLData;
+/* Its file beside the model's: its name, as a .flow. */
+- (NSURL *)URLBesideModelAtURL:(NSURL *)modelURL;
 
 @property (nonatomic, copy) NSString *name;
 /* The .orm it is of, relative to the flow's file. */

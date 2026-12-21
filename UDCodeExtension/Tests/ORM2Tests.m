@@ -13,6 +13,8 @@
 #import "ORMFlowWindowController.h"
 #import "ORMFlowCanvasView.h"
 #import "ORM2Extension.h"
+#import "ORM2NewFlowSheet.h"
+#import "ORMFlow.h"
 #import "ORM2TextDiff.h"
 #import "ORMModelViewController.h"
 
@@ -50,6 +52,42 @@
 		_untitled = [NSMutableArray array];
 	}
 	[_untitled addObject:@[ text, identifier ]];
+}
+
+@end
+
+/* A window on a folder, whose New Flow options are run: the URLs it is
+ * asked to show. */
+@interface ORM2FolderProject : NSObject
+@property (nonatomic, copy) NSURL *folderURL;
+@end
+
+@implementation ORM2FolderProject
+@end
+
+@interface ORM2FolderWorkbench : NSObject
+@property (nonatomic, strong) ORM2FolderProject *project;
+@property (nonatomic, strong) NSMutableArray<NSURL *> *shown;
+@end
+
+@implementation ORM2FolderWorkbench
+
+- (NSWindow *)window
+{
+	return nil;
+}
+
+- (id)selectedDocument
+{
+	return nil;
+}
+
+- (void)showURL:(NSURL *)url
+{
+	if (!_shown) {
+		_shown = [NSMutableArray array];
+	}
+	[_shown addObject:url];
 }
 
 @end
@@ -425,9 +463,9 @@ ORM2Applied(NSString *old, NSArray<ORM2TextChange *> *changes)
 	UDCommandRegistry *commands = [[UDCommandRegistry alloc] init];
 	[commands addContributions:contributes source:@"ORM2"];
 	NSArray<UDMenuEntry *> *entries = [commands entriesOfMenu:UDMenuNewFile];
-	XCTAssertEqualObjects([entries valueForKey:@"command"], @[ ORM2NewModelCommand ]);
-	XCTAssertEqualObjects([entries valueForKey:@"title"], @[ @"ORM2 Model" ]);
-	XCTAssertEqualObjects([entries valueForKey:@"group"], @[ @"ORM2" ]);
+	XCTAssertEqualObjects([entries valueForKey:@"command"], (@[ ORM2NewModelCommand, ORM2NewFlowCommand ]));
+	XCTAssertEqualObjects([entries valueForKey:@"title"], (@[ @"ORM2 Model", @"ORM2 Flow" ]));
+	XCTAssertEqualObjects([entries valueForKey:@"group"], (@[ @"ORM2", @"ORM2" ]));
 
 	[[[ORM2Extension alloc] init] extensionDidLoad:[NSBundle bundleForClass:[ORM2Extension class]]];
 	ORM2UntitledWorkbench *workbench = [[ORM2UntitledWorkbench alloc] init];
@@ -437,6 +475,105 @@ ORM2Applied(NSString *old, NSArray<ORM2TextChange *> *changes)
 	NSString *problem = nil;
 	NSData *data = [workbench.untitled.firstObject.firstObject dataUsingEncoding:NSUTF8StringEncoding];
 	XCTAssertNotNil([ORM2Document editorOfData:data undoManager:nil problem:&problem], @"%@", problem);
+}
+
+/* A folder with Fleet.orm and its Fleet.flow, and another model in a
+ * folder of its own. */
+- (NSURL *)flowFolder
+{
+	NSURL *folder = [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:[[NSUUID UUID] UUIDString]] isDirectory:YES];
+	NSFileManager *files = [NSFileManager defaultManager];
+	NSString *here = [[NSString stringWithUTF8String:__FILE__] stringByDeletingLastPathComponent];
+	if (![here isAbsolutePath]) {
+		here = [[files currentDirectoryPath] stringByAppendingPathComponent:here];
+	}
+	NSString *samples = [[[here stringByDeletingLastPathComponent] stringByDeletingLastPathComponent] stringByAppendingPathComponent:@"Samples"];
+	XCTAssertTrue([files createDirectoryAtURL:[folder URLByAppendingPathComponent:@"More"] withIntermediateDirectories:YES attributes:nil error:NULL]);
+	XCTAssertTrue([files copyItemAtPath:[samples stringByAppendingPathComponent:@"Fleet.orm"] toPath:[[folder path] stringByAppendingPathComponent:@"Fleet.orm"] error:NULL]);
+	XCTAssertTrue([files copyItemAtPath:[samples stringByAppendingPathComponent:@"Fleet.flow"] toPath:[[folder path] stringByAppendingPathComponent:@"Fleet.flow"] error:NULL]);
+	XCTAssertTrue([files copyItemAtPath:[samples stringByAppendingPathComponent:@"Company.orm"] toPath:[[folder path] stringByAppendingPathComponent:@"More/Company.orm"] error:NULL]);
+	return folder;
+}
+
+/* File › New › File from Template…'s ORM2 Flow: its options list the
+ * folder's models by their paths in it, the name a flow's file beside the
+ * model already has refused; Create writes the flow, of the model, beside
+ * it and shows it. */
+- (void)testNewFlowIsWrittenBesideItsModel
+{
+	NSURL *folder = [self flowFolder];
+	ORM2FolderWorkbench *workbench = [[ORM2FolderWorkbench alloc] init];
+	workbench.project = [[ORM2FolderProject alloc] init];
+	workbench.project.folderURL = folder;
+	ORM2Extension *extension = [[ORM2Extension alloc] init];
+	[extension extensionDidLoad:[NSBundle bundleForClass:[ORM2Extension class]]];
+
+	ORM2NewFlowSheet *sheet = [extension newFlowInWorkbench:(id<UDWorkbench>)workbench];
+	XCTAssertNotNil(sheet);
+	XCTAssertEqualObjects([sheet.modelPopup itemTitles], (@[ @"Fleet.orm", @"More/Company.orm" ]));
+	XCTAssertEqualObjects([sheet.nameField stringValue], @"Fleet");
+	XCTAssertFalse([sheet.createButton isEnabled]);
+	XCTAssertEqualObjects([sheet.problemLabel stringValue], @"Fleet.flow is already beside the model.");
+
+	[sheet.modelPopup selectItemAtIndex:1];
+	[sheet modelChosen:nil];
+	[sheet.nameField setStringValue:@"Staff"];
+	[sheet checkChoice];
+	XCTAssertTrue([sheet.createButton isEnabled], @"%@", [sheet.problemLabel stringValue]);
+	[sheet create:nil];
+
+	NSURL *written = [folder URLByAppendingPathComponent:@"More/Staff.flow"];
+	XCTAssertEqual(workbench.shown.count, 1u);
+	XCTAssertEqualObjects([[workbench.shown.firstObject URLByResolvingSymlinksInPath] path], [[written URLByResolvingSymlinksInPath] path]);
+	NSError *error = nil;
+	ORMFlow *flow = [ORMFlow flowWithContentsOfURL:written error:&error];
+	XCTAssertNotNil(flow, @"%@", error);
+	XCTAssertEqualObjects(flow.name, @"Staff");
+	XCTAssertEqualObjects(flow.modelPath, @"Company.orm");
+	[[NSFileManager defaultManager] removeItemAtURL:folder error:NULL];
+}
+
+/* A window whose folder has no model: nothing to make a flow of, said. */
+- (void)testNewFlowNeedsAModel
+{
+	ORM2NewFlowSheet *sheet = [[ORM2NewFlowSheet alloc] initWithModelURLs:@[] inFolder:nil model:nil];
+	XCTAssertFalse([sheet.modelPopup isEnabled]);
+	XCTAssertFalse([sheet.createButton isEnabled]);
+	XCTAssertTrue([[sheet.problemLabel stringValue] length] > 0);
+}
+
+/* The Flow options' Previous: the sheet ends, and the template chooser
+ * comes back with ORM2 Flow selected. */
+- (void)testNewFlowOptionsGoBackToTheChooser
+{
+	__block id ranFor = nil;
+	__block NSArray *ranWith = nil;
+	ORM2NewFlowSheet *plain = [[ORM2NewFlowSheet alloc] initWithModelURLs:@[] inFolder:nil model:nil];
+	[plain beginSheetForWindow:nil done:^(NSURL *model, NSString *name) {}];
+	XCTAssertTrue([[plain previousButton] isHidden]);
+	[plain cancel:nil];
+
+	[[UDCommandRegistry sharedRegistry] registerCommand:UDCommandShowNewFileEntries
+	                                            handler:^id(id<UDWorkbench> workbench, NSArray *arguments) {
+		ranFor = workbench;
+		ranWith = arguments;
+		return nil;
+	}];
+	ORM2FolderWorkbench *workbench = [[ORM2FolderWorkbench alloc] init];
+	ORM2Extension *extension = [[ORM2Extension alloc] init];
+	[extension extensionDidLoad:[NSBundle bundleForClass:[ORM2Extension class]]];
+	ORM2NewFlowSheet *sheet = [extension newFlowInWorkbench:(id<UDWorkbench>)workbench];
+	XCTAssertFalse([[sheet previousButton] isHidden]);
+	XCTAssertEqualObjects([[sheet previousButton] title], @"Previous");
+	[sheet goPrevious:nil];
+	XCTAssertFalse([[sheet sheet] isVisible]);
+	NSDate *until = [NSDate dateWithTimeIntervalSinceNow:5];
+	while (ranWith == nil && [until timeIntervalSinceNow] > 0) {
+		[[NSRunLoop currentRunLoop] runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.05]];
+	}
+	XCTAssertEqual(ranFor, workbench);
+	XCTAssertEqualObjects(ranWith, @[ ORM2NewFlowCommand ]);
+	XCTAssertEqual(workbench.shown.count, 0u);
 }
 
 @end

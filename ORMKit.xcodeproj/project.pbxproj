@@ -490,6 +490,10 @@
 			isa = PBXBuildFile;
 			fileRef = A713728B5C87BA20FD293B3E /* ORM2FlowEditor.xib */;
 		};
+		0A55F0D4D9CC8E0D09864841 /* ORM2NewFlowSheet.xib */ = {
+			isa = PBXBuildFile;
+			fileRef = BFDC0F5C35C6E7E38443F593 /* ORM2NewFlowSheet.xib */;
+		};
 		518DBCC667DC9D78EB92CD85 /* DMTabBar.m */ = {
 			isa = PBXBuildFile;
 			fileRef = 2FC2C0A0EFE39A814D4DF328 /* DMTabBar.m */;
@@ -831,6 +835,10 @@
 			isa = PBXBuildFile;
 			fileRef = 700F7A54C8A1F6A92C5E7120 /* ORM2FlowEditorViewController.m */;
 		};
+		811094F11A0D469029EF73B0 /* ORM2NewFlowSheet.m */ = {
+			isa = PBXBuildFile;
+			fileRef = ACCC5CFDBA4F795D648D0CCD /* ORM2NewFlowSheet.m */;
+		};
 		8F56173DC5D95CFE010CFA79 /* ORMConstraintEditor.h */ = {
 			isa = PBXBuildFile;
 			fileRef = 1D82E43D1955CDE932B8AEA7 /* ORMConstraintEditor.h */;
@@ -1023,9 +1031,17 @@
 			isa = PBXBuildFile;
 			fileRef = 700F7A54C8A1F6A92C5E7120 /* ORM2FlowEditorViewController.m */;
 		};
+		FCE0361580E74D162A62D1CF /* ORM2NewFlowSheet.m */ = {
+			isa = PBXBuildFile;
+			fileRef = ACCC5CFDBA4F795D648D0CCD /* ORM2NewFlowSheet.m */;
+		};
 		B7B2D4CD93CF11CFCFCB743A /* ORM2FlowEditor.xib */ = {
 			isa = PBXBuildFile;
 			fileRef = A713728B5C87BA20FD293B3E /* ORM2FlowEditor.xib */;
+		};
+		257F743DEF9927C23E94889D /* ORM2NewFlowSheet.xib */ = {
+			isa = PBXBuildFile;
+			fileRef = BFDC0F5C35C6E7E38443F593 /* ORM2NewFlowSheet.xib */;
 		};
 		B7C62818326B8846C7BEAB2D /* ORMConstraintSentence.m */ = {
 			isa = PBXBuildFile;
@@ -2200,6 +2216,12 @@
 			path = ORM2FlowEditorViewController.h;
 			sourceTree = "<group>";
 		};
+		7D851541C58DD372D6A4324A /* ORM2NewFlowSheet.h */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.c.h;
+			path = ORM2NewFlowSheet.h;
+			sourceTree = "<group>";
+		};
 		610261A1F6255374E308383E /* ORMSearchNavigator.h */ = {
 			isa = PBXFileReference;
 			lastKnownFileType = sourcecode.c.h;
@@ -2283,6 +2305,12 @@
 			isa = PBXFileReference;
 			lastKnownFileType = sourcecode.c.objc;
 			path = ORM2FlowEditorViewController.m;
+			sourceTree = "<group>";
+		};
+		ACCC5CFDBA4F795D648D0CCD /* ORM2NewFlowSheet.m */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.c.objc;
+			path = ORM2NewFlowSheet.m;
 			sourceTree = "<group>";
 		};
 		704F1A56EEFD639911B4F1A6 /* ORMUpdater.h */ = {
@@ -2641,6 +2669,12 @@
 			isa = PBXFileReference;
 			lastKnownFileType = file.xib;
 			path = ORM2FlowEditor.xib;
+			sourceTree = "<group>";
+		};
+		BFDC0F5C35C6E7E38443F593 /* ORM2NewFlowSheet.xib */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = file.xib;
+			path = ORM2NewFlowSheet.xib;
 			sourceTree = "<group>";
 		};
 		A723EAAAFCAB087278A51924 /* ORMModelView.xib */ = {
@@ -3517,12 +3551,15 @@
 				A1F5857FFC011FC851970678 /* ORM2Extension.h */,
 				D32AC0568492F06DA7DEC7AE /* ORM2Extension.m */,
 				5FD82A7E4FCCFBFBE3874114 /* ORM2FlowEditorViewController.h */,
+				7D851541C58DD372D6A4324A /* ORM2NewFlowSheet.h */,
 				700F7A54C8A1F6A92C5E7120 /* ORM2FlowEditorViewController.m */,
+				ACCC5CFDBA4F795D648D0CCD /* ORM2NewFlowSheet.m */,
 				372CF7BB5C207206EAF5E5DF /* ORM2TextDiff.h */,
 				EDBB1ECC8239EB7B43ECFC4B /* ORM2TextDiff.m */,
 				4ECFA44188876ABF8AD66F95 /* LanguageInfo.plist */,
 				1FB4A5F009C568F629504E4C /* ORM2Editor.xib */,
 				A713728B5C87BA20FD293B3E /* ORM2FlowEditor.xib */,
+				BFDC0F5C35C6E7E38443F593 /* ORM2NewFlowSheet.xib */,
 				E330EEBB009E22B269CF3D4F /* Info.plist */,
 				A00EFBA0280C1685B51B3502 /* package.json */,
 				63F801BCF97B146AA65BE7EA /* Tests */,
@@ -4156,6 +4193,7 @@
 			files = (
 				12D6693686895E94B4B7F9B2 /* ORM2Editor.xib */,
 				B7B2D4CD93CF11CFCFCB743A /* ORM2FlowEditor.xib */,
+				257F743DEF9927C23E94889D /* ORM2NewFlowSheet.xib */,
 				06CC07B3811BC869BFDEC046 /* LanguageInfo.plist */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -4186,6 +4224,7 @@
 				FE9D0E330689DD0666823F23 /* LanguageInfo.plist */,
 				11E31E30A4CA4D51798DC416 /* ORM2Editor.xib */,
 				50F0CF9044A0FCD8597E47CF /* ORM2FlowEditor.xib */,
+				0A55F0D4D9CC8E0D09864841 /* ORM2NewFlowSheet.xib */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -4273,6 +4312,7 @@
 				1CCB632834E31E636AF98577 /* ORM2Document.m */,
 				D52489AFF8D5A48B71F93023 /* ORM2EditorViewController.m */,
 				B740BE1E4C57DBB5211CC9D5 /* ORM2FlowEditorViewController.m */,
+				FCE0361580E74D162A62D1CF /* ORM2NewFlowSheet.m */,
 				3C86C9C86F44E2330A83EACE /* ORM2TextDiff.m */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -4369,6 +4409,7 @@
 				26C1A7CDF3BBB70D0891BD31 /* ORM2Document.m */,
 				4557B76BE1465A66EEBAA7FD /* ORM2EditorViewController.m */,
 				8EC6B69E2D2491282EBC20CE /* ORM2FlowEditorViewController.m */,
+				811094F11A0D469029EF73B0 /* ORM2NewFlowSheet.m */,
 				B2DEB2B16EBFFA7BF0CE9EAA /* ORM2TextDiff.m */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

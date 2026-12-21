@@ -78,6 +78,19 @@ ORMFlowNumber(double value)
 
 @implementation ORMFlow
 
++ (instancetype)flowNamed:(NSString *)name ofModelAtURL:(NSURL *)modelURL
+{
+	ORMFlow *flow = [[self alloc] init];
+	flow.name = name;
+	flow.modelPath = [modelURL lastPathComponent];
+	return flow;
+}
+
+- (NSURL *)URLBesideModelAtURL:(NSURL *)modelURL
+{
+	return [[modelURL URLByDeletingLastPathComponent] URLByAppendingPathComponent:[_name stringByAppendingPathExtension:@"flow"]];
+}
+
 + (instancetype)flowWithContentsOfURL:(NSURL *)url error:(NSError **)error
 {
 	NSData *data = [NSData dataWithContentsOfURL:url options:0 error:error];

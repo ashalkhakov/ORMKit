@@ -20,12 +20,14 @@ ORM2_OBJC_FILES = \
   ORM2Document.m \
   ORM2EditorViewController.m \
   ORM2FlowEditorViewController.m \
+  ORM2NewFlowSheet.m \
   ORM2TextDiff.m \
   $(addprefix ../ORMDesignerKit/,$(ORM_DESIGNERKIT_OBJC_FILES))
 ORM2_RESOURCE_FILES = \
   Resources/LanguageInfo.plist \
   ORM2Editor.xib \
   ORM2FlowEditor.xib \
+  ORM2NewFlowSheet.xib \
   $(addprefix ../ORMDesignerKit/,$(ORM_DESIGNERKIT_RESOURCE_FILES))
 # ORMDesignerCompat.h (ORMDesignerKit's): current AppKit names gnustep-gui
 # spells the old way.

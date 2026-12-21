@@ -13,6 +13,24 @@
 	NSUInteger _savedVersion;
 }
 
++ (NSArray<NSURL *> *)modelURLsInFolder:(NSURL *)folderURL
+{
+	NSMutableArray<NSURL *> *models = [NSMutableArray array];
+	NSDirectoryEnumerator *files = [[NSFileManager defaultManager] enumeratorAtURL:folderURL
+	                                                    includingPropertiesForKeys:nil
+	                                                                       options:NSDirectoryEnumerationSkipsHiddenFiles | NSDirectoryEnumerationSkipsPackageDescendants
+	                                                                  errorHandler:nil];
+	for (NSURL *file in files) {
+		if ([[file pathExtension] caseInsensitiveCompare:@"orm"] == NSOrderedSame) {
+			[models addObject:file];
+		}
+	}
+	[models sortUsingComparator:^NSComparisonResult(NSURL *a, NSURL *b) {
+		return [[a path] localizedStandardCompare:[b path]];
+	}];
+	return models;
+}
+
 + (ORMEditor *)editorOfData:(NSData *)data undoManager:(NSUndoManager *)undoManager problem:(NSString **)problem
 {
 	NSString *reason = nil;
