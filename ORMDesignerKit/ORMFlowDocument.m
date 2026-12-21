@@ -43,9 +43,7 @@ ORMFlowModelAt(NSURL *url, NSString **reason)
 + (instancetype)flowForModelAtURL:(NSURL *)modelURL model:(ORMModel *)model named:(NSString *)name
 {
 	ORMFlowDocument *document = [[self alloc] init];
-	ORMFlow *flow = [[ORMFlow alloc] init];
-	flow.name = name;
-	flow.modelPath = [modelURL lastPathComponent];
+	ORMFlow *flow = [ORMFlow flowNamed:name ofModelAtURL:modelURL];
 	document->_editor = [[ORMFlowEditor alloc] initWithFlow:flow model:model undoManager:[document undoManager]];
 	[document setFileType:ORMFlowDocumentType];
 	return document;

@@ -14,8 +14,9 @@ ORM2Tests_OBJC_FILES = \
   ../ORM2Document.m \
   ../ORM2EditorViewController.m \
   ../ORM2FlowEditorViewController.m \
+  ../ORM2NewFlowSheet.m \
   ../ORM2TextDiff.m
-ORM2Tests_RESOURCE_FILES = ../ORM2Editor.xib ../ORM2FlowEditor.xib
+ORM2Tests_RESOURCE_FILES = ../ORM2Editor.xib ../ORM2FlowEditor.xib ../ORM2NewFlowSheet.xib ../Resources/LanguageInfo.plist
 ORM2Tests_OBJCFLAGS += -fobjc-arc -fblocks -Wall -include ../../ORMDesignerKit/ORMDesignerCompat.h
 include ../../odatakit.make
 DESIGNERKIT = $(call ORM_DESIGNERKIT,../..)

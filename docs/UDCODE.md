@@ -27,6 +27,23 @@ another version or another platform.
 
 ## Using it
 
+**File › New › File from Template…** (⌘N) lists two entries in its ORM2
+section:
+
+- **ORM2 Model**: a new model as NORMA starts one, with one diagram, opened
+  untitled in the editor; Save names it.
+- **ORM2 Flow**: its options, as Xcode's "Choose options for your new
+  file", are one of the models in the window's folder (the open model to
+  start with) and the flow's name (the model's to start with). Create
+  writes `<name>.flow` beside the model, where the flow's `Model` finds it,
+  and opens it; a name a flow there already has is refused. Previous goes
+  back to the template chooser.
+
+The extension adds them as a VS Code extension adds to New File…: its
+LanguageInfo.plist's `contributes` puts the commands `orm.newModel` and
+`orm.newFlow` in the `file/newFile` menu, and the extension registers their
+handlers as it loads.
+
 Opening a `.orm` file from the project navigator shows the model in a tab
 of its own, and the editor's parts spread over UDCode's window the way an
 Xcode editor's do:
@@ -111,6 +128,12 @@ changed elsewhere is read again. `Samples/Fleet.flow` is one to try.
   and the model it names from beside the file, and shows
   `ORMFlowWindowController`'s view (`-hostedView`) in the tab, writing each
   change of the flow's editor back as edits of the text.
+- **`ORM2NewFlowSheet`**, the ORM2 Flow options, loaded from
+  `ORM2NewFlowSheet.xib`: the models `+[ORM2Document modelURLsInFolder:]`
+  finds, the name, and what keeps them from making a flow. The
+  extension's `-newFlowInWorkbench:` runs it, writes the flow
+  (`+[ORMFlow flowNamed:ofModelAtURL:]`, `-URLBesideModelAtURL:`) and shows
+  it.
 - **`ORM2TextDiff`**, a Myers line diff, for the flow's tab. It produces
   the runs of lines that differ, each starting and ending on a line
   boundary, so an edit never splits a CRLF.
